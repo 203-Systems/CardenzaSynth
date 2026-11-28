@@ -1533,6 +1533,15 @@ std::vector<std::string> GrooveApp::ListProjects() const
   return synth::ListProjects();
 }
 
+bool GrooveApp::ExportProject(const std::string& path, std::string& message) const
+{
+  synth::ProjectData project;
+  if (!CaptureProject(controller_.Settings(), project, message)) return false;
+  if (synth::SaveProjectFileAt(path, project) == synth::ProjectResult::Ok) return true;
+  message = "COULD NOT WRITE";
+  return false;
+}
+
 bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth::ProjectData& project, std::string& message, bool forSession) const
 {
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)

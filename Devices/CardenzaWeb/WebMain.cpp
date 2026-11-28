@@ -53,6 +53,8 @@ std::array<std::int16_t, 2 * kMaxRenderFrames> g_renderPcm{};
 std::array<float, 2 * kMaxRenderFrames> g_renderFloat{};
 std::string g_sampleDirectory;
 std::string g_projectDirectory;
+std::string g_exportPath;
+std::string g_exportMessage;
 
 // On every other target the sequencer runs on its own clock thread. Here the host drives it, on
 // the audio timeline: the time of the frame about to be rendered. Pulses then land on exact block
@@ -159,6 +161,27 @@ EMSCRIPTEN_KEEPALIVE int cardenza_web_open_project(const char* name)
   groove->Ui().OpenProject(name);
   return 1;
 }
+
+// The project as it is now, unsaved edits too, for the page's Export: written to MEMFS's /tmp under
+// the project's name (UNTITLED before it has one) and the path returned; the page reads it, offers it
+// as a download and deletes it. "" when it could not be written: cardenza_web_export_message says why.
+EMSCRIPTEN_KEEPALIVE const char* cardenza_web_export_project()
+{
+  g_exportPath.clear();
+  g_exportMessage.clear();
+  auto* groove = dynamic_cast<apps::GrooveApp*>(os::system::ActiveApplication());
+  if (!g_booted || groove == nullptr)
+  {
+    g_exportMessage = "NOT RUNNING";
+    return g_exportPath.c_str();
+  }
+  const std::string& name = groove->Ui().State().projectName;
+  const std::string path = "/tmp/" + (name.empty() ? std::string("UNTITLED") : name) + ".ccproj";
+  if (groove->ExportProject(path, g_exportMessage)) g_exportPath = path;
+  return g_exportPath.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* cardenza_web_export_message() { return g_exportMessage.c_str(); }
 
 // Writes pending settings and the groovebox's autosave now instead of after the next quiet moment.
 // The page calls it when it is hidden or closed; IDBFS (autoPersist) then commits the files to

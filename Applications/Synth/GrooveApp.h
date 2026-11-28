@@ -57,6 +57,9 @@ public:
   // Writes the autosave now if something changed (not during a sample recording). The web host calls
   // it when the page is hidden or closed, where waiting for the changes to settle would lose them.
   void FlushSession();
+  // Writes the project as it is now, unsaved edits too, to path (the browser simulator's Export).
+  // False with the reason in message (NO MEMORY, an unsaved sampler take, the file).
+  bool ExportProject(const std::string& path, std::string& message) const;
 
   groove::Controller& Ui() { return controller_; }
   const groove::Controller& Ui() const { return controller_; }

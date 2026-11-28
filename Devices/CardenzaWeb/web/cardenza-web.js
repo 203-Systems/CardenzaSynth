@@ -139,6 +139,7 @@
     audioInfo: $('audio-info'),
     audioHint: $('audio-hint'),
     projectButton: $('project-button'),
+    exportButton: $('export-button'),
     projectInput: $('project-input'),
     wavButton: $('wav-button'),
     wavInput: $('wav-input'),
@@ -757,7 +758,7 @@
     ui.home.addEventListener('contextmenu', (event) => event.preventDefault());
 
     // Buttons must not keep focus: Space / Enter belong to the device.
-    for (const button of [ui.audioButton, ui.projectButton, ui.wavButton, ui.midiButton]) {
+    for (const button of [ui.audioButton, ui.projectButton, ui.exportButton, ui.wavButton, ui.midiButton]) {
       button.addEventListener('mouseup', () => button.blur());
     }
     ui.midiButton.addEventListener('click', () => midi.enable());
@@ -775,6 +776,7 @@
       ui.projectInput.value = '';
       importProjectFiles(files);
     });
+    ui.exportButton.addEventListener('click', exportProject);
     ui.wavButton.addEventListener('click', () => ui.wavInput.click());
     ui.wavInput.addEventListener('change', () => {
       const files = Array.from(ui.wavInput.files || []);
@@ -1169,6 +1171,33 @@
     if (opening) mod.ccall('cardenza_web_open_project', 'number', ['string'], [opening]);
     persistNow();
     showStatus('Projects: ' + escapeHtml(done.join(' · ')) + (opening ? '  →  all in SETUP, FILES' : ''));
+  }
+
+  // The open project as a file, unsaved changes included (cardenza_web_export_project writes it to
+  // /tmp in the wasm file system); the browser saves it as a download.
+  function exportProject() {
+    if (!booted) return;
+    const path = mod.UTF8ToString(mod._cardenza_web_export_project());
+    if (!path) {
+      showStatus('Export: ' + escapeHtml(mod.UTF8ToString(mod._cardenza_web_export_message()) || 'could not write the project'));
+      return;
+    }
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    let bytes;
+    try {
+      bytes = mod.FS.readFile(path);
+    } finally {
+      try { mod.FS.unlink(path); } catch (error) { /* already gone */ }
+    }
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'text/plain' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    showStatus('Exported ' + escapeHtml(name) + '  →  copy it to the card: Apps/CardenzaSynth/Projects/');
   }
 
   // ---------------------------------------------------------------------------------------
