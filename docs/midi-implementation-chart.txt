@@ -47,8 +47,8 @@
 | Common       : Song Sel       | x                   | x                   |                           |
 |              : Tune           | x                   | x                   |                           |
 +-------------------------------+---------------------+---------------------+---------------------------+
-| System       : Clock          | x                   | x                   | Internal clock only       |
-| Real Time    : Commands       | x                   | o  *8               | Start, Continue, Stop     |
+| System       : Clock          | o  *11              | o  *12              | 24 PPQ; followed when in  |
+| Real Time    : Commands       | o  *11              | o  *8               | Start, Continue, Stop     |
 +-------------------------------+---------------------+---------------------+---------------------------+
 | Aux          : Local ON/OFF   | x                   | x                   |                           |
 | Messages     : All Notes OFF  | x                   | o  (CC 123)         | Ends the computer's notes |
@@ -91,8 +91,8 @@
 |     pads and step auditions (their note-off still goes out to the computer at once), not the arp's or  |
 |     the sequencer's. CC 120 / 123 and FN + ESC (all stop) end sustained notes too.                     |
 | *8  FA Start plays the sequencer from the beginning (restarting it when playing), FB Continue resumes  |
-|     from where it stopped, FC Stop stops it, as the PLAY key would (SONG / LOOP as set). The device    |
-|     keeps its own tempo: without MIDI clock it drifts from the DAW after the start. Ignored during a   |
+|     from where it stopped, FC Stop stops it, as the PLAY key would (SONG / LOOP as set). While MIDI    |
+|     clock leads (*12), Start and Continue begin on the first clock after them. Ignored during a        |
 |     Learn lesson.                                                                                      |
 | *9  Edits, as the track's knob on the device would make them (Controller::MidiControlChange): the      |
 |     project and the preset count as changed (autosaved once the input rests; loading another preset    |
@@ -108,6 +108,19 @@
 |     Drum tracks take 7, 91, 93, 94 and 95 of these (and CC 0, 11, 64, 121 and program change); the     |
 |     sound CCs (1, 71-77) do nothing there. These edits are ignored during a Learn lesson.              |
 | *10 Pitch bend to 0, sustain off (its notes end), expression full. Bank and the edits stay.            |
+| *11 Transmitted: the sequencer sends Start (FA) and its first clock together when it starts,           |
+|     then clock (F8, 24 a quarter note, from the device's own tempo) while it plays, and Stop (FC)      |
+|     when it stops (PLAY, FN + ESC, a song's end, a project load). Never Continue: the device always    |
+|     starts from the top. Nothing is sent back for the computer's own Start / Continue / Stop (*8),     |
+|     and no clock while stopped. Sent from the sequencer's clock task; USB adds about 1 ms of jitter.   |
+|     The browser simulator sends clock in bursts (once per screen frame): fine to watch, not to sync.   |
+| *12 Received: three steady clocks (20-400 BPM) and the device follows them until none came for 2 s:    |
+|     the sequencer's 96 pulses steer to the clocks (a phase-locked loop, so USB jitter does not reach   |
+|     the notes; it never runs more than two clocks ahead, so a slowing computer is waited for). The     |
+|     BPM becomes the clock's (status line: EXT beside it; BPM and TAP edits say TEMPO FROM MIDI         |
+|     CLOCK), arps follow it too, and the device sends no Start, clock or Stop back. When the clock      |
+|     stops, the last tempo stays. Clocks are timed as they arrive (a 1 ms timer in the device layer),   |
+|     not when the app reads MIDI. The simulators do not follow clock.                                   |
 | Also: when USB disconnects, every note the computer started is released, the controllers reset (*10)   |
 |     and bank select returns to 0.                                                                      |
 |     The browser simulator (make web) takes the page's Web MIDI ports for this USB MIDI: "Enable MIDI", |
@@ -117,7 +130,10 @@
   Mode 3: OMNI OFF, POLY   Mode 4: OMNI OFF, MONO    x : No
 
   Sources: Applications/Synth/GrooveApp.cpp (ReadComputerMidi: notes, sustain, bank, transport, expression,
-             reset; SendComputerMidi; NoteOff for the device's sustained notes)
+             reset; SendComputerMidi, SendSequencerTransport; NoteOff for the device's sustained notes)
+           Applications/Synth/Runtime/Sequencer/SynthSequencer.cpp (ProcessPulse: Start, clock, Stop out;
+             ExternalClock, ServiceExternalClock: clock in)
+           Devices/Cardenza/Device.cpp (DrainMidiIn: MIDI in timed every millisecond)
            Applications/Synth/UI/Groove/GrooveModals.cpp (Controller::ProgramChange, MidiControlChange)
            Library/Synth/Audio/Amy/SynthAudioRuntimeAmy.cpp (SetPitchBend, RenderBentVoiceRunNoLock)
            Library/Synth/Core/PagedSynthEngine.cpp (ProcessMidi: the other CCs)

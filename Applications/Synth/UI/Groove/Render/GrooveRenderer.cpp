@@ -193,6 +193,12 @@ void DrawHeader(Gfx& g, const Controller& controller, Animator& animator)
   right -= Gfx::Measure(bpm);
   const float beat = seq.playing ? fx::Decay(now, animator.BeatAt(), 150) : 0.0f;
   g.Text(right, kHeaderY, bpm, beat > 0.3f ? (animator.Downbeat() ? kPlay : kInk) : (seq.playing ? kInk : kDim));
+  // The tempo is an outside MIDI clock's: EXT before it, in yellow like the SONG mark.
+  if (seq.externalClock)
+  {
+    right -= Gfx::Measure("EXT") + 3;
+    g.Text(right, kHeaderY, "EXT", kFn);
+  }
   right -= 9;
   if (seq.playing) g.DrawGlyph(right, kHeaderY, Glyph::Play, kPlay);
   else g.DrawGlyph(right, kHeaderY, Glyph::Stop, kFaint);

@@ -935,6 +935,7 @@ private:
   void Quantize();
   void Duplicate();
   void TapTempo();
+  bool TempoFromClock();
   void QuickSave();
   // `announce` pops up the result (FN presses); grids that show the state themselves stay quiet.
   void ToggleMute(std::size_t track, bool announce = false);

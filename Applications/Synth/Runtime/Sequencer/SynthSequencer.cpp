@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <new>
 #include <string>
@@ -74,6 +75,28 @@ constexpr int kClockTaskCore = 0;
 // The clock catches up on late pulses, however many, so the tempo stays right; only further behind than
 // this (the whole device was stopped) it restarts from now.
 constexpr std::uint64_t kClockMaxLagMicros = 500000;
+
+// MIDI clock in (ExternalClock). The device follows once kExternalSteadyClocks came at a plausible
+// rate (20-400 BPM), until none came for kExternalTimeoutMicros. A second-order phase-locked loop: each
+// clock moves the model's phase by kExternalPhaseGain of its timing error and its period by
+// kExternalPeriodGain of it (settles in about two beats; USB's jitter, about a millisecond, reaches the
+// pulses at a fifth). Pulses never run more than kExternalLeadClocks past the last clock that came, so
+// a computer that slows down or stops is waited for.
+constexpr std::uint64_t kExternalTimeoutMicros = 2000000;
+constexpr std::uint32_t kExternalSteadyClocks = 3;
+constexpr std::uint32_t kExternalLeadClocks = 2;
+constexpr double kExternalPhaseGain = 0.2;
+constexpr double kExternalPeriodGain = 0.05;
+constexpr double kExternalMinPeriodMicros = 60000000.0 / (400.0 * 24.0);
+constexpr double kExternalMaxPeriodMicros = 60000000.0 / (20.0 * 24.0);
+constexpr std::uint64_t kPulsesPerMidiClock = kSequencerPulsesPerQuarter / 24;
+static_assert(kSequencerPulsesPerQuarter % 24 == 0, "MIDI clock is 24 a quarter note: a whole number of pulses each.");
+
+// A 32-bit arrival time (the low bits of the microseconds) back to the full clock: it came at or before now.
+std::uint64_t WidenMicros(std::uint64_t now, std::uint32_t micros)
+{
+  return now - static_cast<std::uint32_t>(static_cast<std::uint32_t>(now) - micros);
+}
 
 }  // namespace
 
@@ -402,6 +425,34 @@ void SynthSequencer::SetMidiSink(MidiSink sink, void* context)
   midiSinkContext_ = context;
 }
 
+void SynthSequencer::SetTransportSink(TransportSink sink, void* context)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  transportSink_ = sink;
+  transportSinkContext_ = context;
+}
+
+void SynthSequencer::TakeTransportStopLocked(TransportBytes& out)
+{
+  if (!transportStopDue_) return;
+  transportStopDue_ = false;
+  out.bytes[out.count++] = 0xFC;
+}
+
+void SynthSequencer::EmitTransport(const TransportBytes& out) const
+{
+  if (out.count == 0) return;
+  TransportSink sink = nullptr;
+  void* context = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    sink = transportSink_;
+    context = transportSinkContext_;
+  }
+  if (sink == nullptr) return;
+  for (std::size_t index = 0; index < out.count; ++index) sink(context, out.bytes[index]);
+}
+
 void SynthSequencer::SetActiveTrack(std::size_t trackIndex)
 {
   std::lock_guard<std::mutex> outputLock(outputMutex_);
@@ -426,7 +477,7 @@ void SynthSequencer::SetActiveTrack(std::size_t trackIndex)
   EmitPendingMidi(events, eventCount);
 }
 
-void SynthSequencer::Play()
+void SynthSequencer::Play(bool tellComputer, std::uint32_t atMicros)
 {
   EnsureClockWorkerStarted();
   std::lock_guard<std::mutex> outputLock(outputMutex_);
@@ -442,19 +493,32 @@ void SynthSequencer::Play()
   // Pulse 0 is a bar line: the song, when switched on, takes over there from its start row.
   LeaveSongLocked();
   playing_ = true;
+  // Start goes out with pulse 0's clock (ProcessPulse): a follower starts on the first clock after it.
+  // Following an outside clock, nothing goes back, and pulse 0 waits for its first clock from now.
+  transportStartDue_ = tellComputer && !externalFollowing_;
+  if (externalFollowing_)
+  {
+    const std::uint64_t now = NowMicros();
+    externalStartWaiting_ = true;
+    externalStartMicros_ = atMicros != 0 ? WidenMicros(now, atMicros) : now;
+  }
   // Running arps lock onto the transport grid from its first pulse.
   AlignArpsToTransportLocked(absolutePulse_);
 }
 
-void SynthSequencer::Stop()
+void SynthSequencer::Stop(bool tellComputer)
 {
   std::lock_guard<std::mutex> outputLock(outputMutex_);
   std::array<PendingMidiEvent, kMaxPendingMidiEvents> events{};
   std::size_t eventCount = 0;
+  TransportBytes transport;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     StopLocked(events, eventCount);
+    if (!tellComputer) transportStopDue_ = false;
+    TakeTransportStopLocked(transport);
   }
+  EmitTransport(transport);
   EmitPendingMidi(events, eventCount);
 }
 
@@ -466,6 +530,11 @@ void SynthSequencer::StopLocked(std::array<PendingMidiEvent, kMaxPendingMidiEven
   suppressedNotes_.fill(SuppressedNote{});
   // The song position survives for Resume(); a pending jump does not.
   songJumpPending_ = false;
+  // The computer hears Stop only if it heard Start (a Play() stopped before its first pulse says nothing).
+  if (playing_ && transportTold_) transportStopDue_ = true;
+  transportTold_ = false;
+  transportStartDue_ = false;
+  externalStartWaiting_ = false;
   playing_ = false;
   // The all-notes-off below silences the arp notes too; held arps run on, on their free clock.
   for (ArpVoice& arp : arps_) CutArpNoteLocked(arp, events, count);
@@ -488,7 +557,7 @@ bool SynthSequencer::Playing() const
   return playing_;
 }
 
-void SynthSequencer::Resume()
+void SynthSequencer::Resume(std::uint32_t atMicros)
 {
   EnsureClockWorkerStarted();
   std::lock_guard<std::mutex> outputLock(outputMutex_);
@@ -496,6 +565,130 @@ void SynthSequencer::Resume()
   const bool wasPlaying = playing_;
   playing_ = clockWorkerRunning_.load();
   if (playing_ && !wasPlaying) AlignArpsToTransportLocked(absolutePulse_);
+  // Following an outside clock, the position goes on from its first clock from now.
+  if (playing_ && !wasPlaying && externalFollowing_)
+  {
+    const std::uint64_t now = NowMicros();
+    externalStartWaiting_ = true;
+    externalStartMicros_ = atMicros != 0 ? WidenMicros(now, atMicros) : now;
+  }
+}
+
+void SynthSequencer::ExternalClock(std::uint32_t receivedMicros)
+{
+  const std::uint32_t index = externalClockWrites_.load(std::memory_order_relaxed);
+  externalClockTimes_[index % kExternalClockRing].store(receivedMicros, std::memory_order_relaxed);
+  externalClockWrites_.store(index + 1, std::memory_order_release);
+}
+
+bool SynthSequencer::FollowingExternalClock() const
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  return externalFollowing_;
+}
+
+void SynthSequencer::ServiceExternalClock(std::uint64_t)
+{
+  const std::uint32_t writes = externalClockWrites_.load(std::memory_order_acquire);
+  const std::uint64_t now = NowMicros();
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (writes - externalRead_ > kExternalClockRing) externalRead_ = writes - kExternalClockRing;
+  for (; externalRead_ != writes; ++externalRead_)
+    TakeExternalClockLocked(externalRead_, WidenMicros(now, externalClockTimes_[externalRead_ % kExternalClockRing].load(std::memory_order_relaxed)));
+
+  const bool following = externalSteady_ >= kExternalSteadyClocks && now - externalLastMicros_ < kExternalTimeoutMicros;
+  if (following != externalFollowing_)
+  {
+    externalFollowing_ = following;
+    externalStartWaiting_ = false;
+    if (following)
+    {
+      // The outside clock leads: the device's own transport stops going out, and a playing sequencer
+      // keeps its position and locks to the next clock.
+      transportStartDue_ = false;
+      transportTold_ = false;
+      if (playing_)
+      {
+        externalStartWaiting_ = true;
+        externalStartMicros_ = now;
+      }
+    }
+  }
+  if (!following) return;
+
+  // A start waiting for its first clock: the first that came at or after it, perhaps already read (the
+  // app hands over a Start up to a frame late). The slot the next write takes is left out.
+  if (playing_ && externalStartWaiting_)
+  {
+    const std::uint32_t back = std::min<std::uint32_t>(writes, kExternalClockRing - 1);
+    for (std::uint32_t clock = writes - back; clock != writes; ++clock)
+    {
+      if (WidenMicros(now, externalClockTimes_[clock % kExternalClockRing].load(std::memory_order_relaxed)) < externalStartMicros_) continue;
+      externalAnchorClock_ = clock;
+      externalAnchorPulse_ = absolutePulse_;
+      externalStartWaiting_ = false;
+      break;
+    }
+  }
+
+  // The tempo is the outside clock's: the pulse period for everything that runs on it (the arps), and
+  // the BPM shown and saved (moved only past 0.6 BPM, so jitter does not flicker it).
+  externalPulseMicros_ = static_cast<std::uint64_t>(externalPeriodMicros_ / kPulsesPerMidiClock + 0.5);
+  const double bpm = 60000000.0 / (externalPeriodMicros_ * 24.0);
+  if (std::abs(bpm - static_cast<double>(bpm_)) > 0.6)
+    bpm_ = static_cast<std::uint16_t>(std::clamp(static_cast<int>(bpm + 0.5), static_cast<int>(kMinTempo), static_cast<int>(kMaxTempo)));
+}
+
+void SynthSequencer::TakeExternalClockLocked(std::uint32_t index, std::uint64_t micros)
+{
+  const bool fresh = externalSteady_ == 0 || micros <= externalLastMicros_ || micros - externalLastMicros_ > kExternalTimeoutMicros;
+  const double interval = static_cast<double>(micros - externalLastMicros_);
+  externalLastMicros_ = micros;
+  externalLastClock_ = index;
+  if (fresh || interval < kExternalMinPeriodMicros || interval > kExternalMaxPeriodMicros)
+  {
+    // The first clock, or one too soon or too late to be a tempo: counting starts again from it.
+    externalSteady_ = 1;
+    externalPeriodMicros_ = 0.0;
+    externalModelClock_ = index;
+    externalModelMicros_ = static_cast<double>(micros);
+    return;
+  }
+  if (externalSteady_ < kExternalSteadyClocks) ++externalSteady_;
+  if (externalPeriodMicros_ <= 0.0)
+  {
+    externalPeriodMicros_ = interval;
+    externalModelClock_ = index;
+    externalModelMicros_ = static_cast<double>(micros);
+    return;
+  }
+  const double predicted =
+      externalModelMicros_ + static_cast<double>(static_cast<std::int32_t>(index - externalModelClock_)) * externalPeriodMicros_;
+  const double error = static_cast<double>(micros) - predicted;
+  externalModelClock_ = index;
+  if (std::abs(error) > externalPeriodMicros_ * 0.5)
+  {
+    // A jump (a new tempo at once, a gap): the model starts over from this clock and its interval. The
+    // anchor stays, so the pulses keep their place among the clocks.
+    externalPeriodMicros_ = interval;
+    externalModelMicros_ = static_cast<double>(micros);
+    return;
+  }
+  externalModelMicros_ = predicted + kExternalPhaseGain * error;
+  externalPeriodMicros_ = std::clamp(externalPeriodMicros_ + kExternalPeriodGain * error, kExternalMinPeriodMicros, kExternalMaxPeriodMicros);
+}
+
+bool SynthSequencer::ExternalPulseDueLocked(std::uint64_t& dueMicros) const
+{
+  if (externalStartWaiting_ || externalPeriodMicros_ <= 0.0 || absolutePulse_ < externalAnchorPulse_) return false;
+  const std::uint64_t pulses = absolutePulse_ - externalAnchorPulse_;
+  const std::uint32_t clock = externalAnchorClock_ + static_cast<std::uint32_t>(pulses / kPulsesPerMidiClock);
+  if (static_cast<std::int32_t>(clock - externalLastClock_) > static_cast<std::int32_t>(kExternalLeadClocks)) return false;
+  const double at = externalModelMicros_ +
+                    static_cast<double>(static_cast<std::int32_t>(clock - externalModelClock_)) * externalPeriodMicros_ +
+                    static_cast<double>(pulses % kPulsesPerMidiClock) * externalPeriodMicros_ / kPulsesPerMidiClock;
+  dueMicros = at <= 0.0 ? 0 : static_cast<std::uint64_t>(at);
+  return true;
 }
 
 std::uint16_t SynthSequencer::Tempo() const
@@ -507,6 +700,7 @@ std::uint16_t SynthSequencer::Tempo() const
 void SynthSequencer::AdjustTempo(int delta)
 {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (externalFollowing_) return;
   bpm_ = static_cast<std::uint16_t>(std::clamp(static_cast<int>(bpm_) + delta, 30, 300));
 }
 
@@ -1693,6 +1887,7 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
   state.playing = playing_;
   state.recordArmed = recordArmed_;
   state.bpm = bpm_;
+  state.externalClock = externalFollowing_;
   state.swing = swing_;
   state.currentStep = playbackStep_;
   state.patternProgress = playing_ ? static_cast<float>(absolutePulse_ % (kSequencerStepCount * kSequencerPulsesPerStep)) /
@@ -2895,6 +3090,8 @@ void SynthSequencer::CueSongRow(std::size_t row)
 void SynthSequencer::SetTempo(std::uint16_t bpm)
 {
   std::lock_guard<std::mutex> lock(mutex_);
+  // An outside clock sets the tempo while it leads.
+  if (externalFollowing_) return;
   bpm_ = std::clamp(bpm, kMinTempo, kMaxTempo);
 }
 
@@ -3056,8 +3253,10 @@ void SynthSequencer::ClockLoop()
 #endif
   std::uint64_t nextPulseMicros = NowMicros();
   bool idle = true;
+  bool followed = false;
   while (clockWorkerRunning_.load())
   {
+    ServiceExternalClock(0);
     std::uint64_t startMicros = 0;
     if (!ClockNeeded(startMicros))
     {
@@ -3078,10 +3277,31 @@ void SynthSequencer::ClockLoop()
       if (startMicros != 0 && startMicros <= wake && wake - startMicros < kClockMaxLagMicros) nextPulseMicros = startMicros;
     }
 
+    // Following an outside clock while playing, each pulse's time comes from it; with no clock to
+    // place the next pulse by (the start's first clock, or the clocks fell behind) it waits.
+    bool following = false;
+    bool waiting = false;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (externalFollowing_ && playing_)
+      {
+        following = true;
+        waiting = !ExternalPulseDueLocked(nextPulseMicros);
+      }
+    }
+    if (followed && !following) nextPulseMicros = NowMicros();
+    followed = following;
+    if (waiting)
+    {
+      SleepUntilMicros(NowMicros() + 1000);
+      continue;
+    }
+
     const std::uint64_t now = NowMicros();
     if (now < nextPulseMicros)
     {
-      SleepUntilMicros(nextPulseMicros);
+      // Not too long at a time while following: the clocks that come move the target.
+      SleepUntilMicros(following ? (std::min)(nextPulseMicros, now + 2000) : nextPulseMicros);
       continue;
     }
 
@@ -3090,6 +3310,7 @@ void SynthSequencer::ClockLoop()
     if (late > clockLatestMicros_.load(std::memory_order_relaxed)) clockLatestMicros_.store(late, std::memory_order_relaxed);
     if (late > kLatePulseMicros) clockLatePulses_.fetch_add(1, std::memory_order_relaxed);
     ProcessPulse();
+    if (!following)
     {
       std::lock_guard<std::mutex> lock(mutex_);
       nextPulseMicros += PulsePeriodMicrosLocked();
@@ -3133,6 +3354,7 @@ void SynthSequencer::ProcessPulse()
   std::lock_guard<std::mutex> outputLock(outputMutex_);
   std::array<PendingMidiEvent, kMaxPendingMidiEvents> events{};
   std::size_t eventCount = 0;
+  TransportBytes transport;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     const bool arpClock = AnyArpClockLocked();
@@ -3142,11 +3364,29 @@ void SynthSequencer::ProcessPulse()
     }
 
     const std::uint64_t pulse = absolutePulse_;
-    if (playing_) ProcessTransportPulseLocked(pulse, events, eventCount);
+    // MIDI clock: Start before the first clock, then a clock every 4th pulse (24 a quarter), ahead of
+    // this pulse's notes. A song that ends on this pulse sends Stop instead of its clock.
+    if (playing_)
+    {
+      if (transportStartDue_)
+      {
+        transportStartDue_ = false;
+        transportTold_ = true;
+        transport.bytes[transport.count++] = 0xFA;
+      }
+      if (transportTold_ && pulse % (kSequencerPulsesPerQuarter / 24) == 0) transport.bytes[transport.count++] = 0xF8;
+      ProcessTransportPulseLocked(pulse, events, eventCount);
+      if (transportStopDue_)
+      {
+        if (transport.count > 0 && transport.bytes[transport.count - 1] == 0xF8) --transport.count;
+        TakeTransportStopLocked(transport);
+      }
+    }
     if (arpClock)
       for (ArpVoice& arp : arps_)
         if (ArpClockLocked(arp)) ProcessArpPulseLocked(arp, pulse, events, eventCount);
   }
+  EmitTransport(transport);
   EmitPendingMidi(events, eventCount);
 }
 
@@ -3238,6 +3478,7 @@ SynthSequencer::ClockLateness SynthSequencer::TakeClockLateness()
 
 std::uint64_t SynthSequencer::PulsePeriodMicrosLocked() const
 {
+  if (externalFollowing_ && externalPulseMicros_ != 0) return externalPulseMicros_;
   return 60000000ULL / (static_cast<std::uint64_t>(std::max<std::uint16_t>(1, bpm_)) * kSequencerPulsesPerQuarter);
 }
 

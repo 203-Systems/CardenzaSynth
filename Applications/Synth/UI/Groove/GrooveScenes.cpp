@@ -209,11 +209,20 @@ bool Controller::SettingValue(const char* id, synth::SynthParameterInfo& info, s
   return true;
 }
 
+// An outside MIDI clock sets the tempo while it leads: tempo edits say so instead.
+bool Controller::TempoFromClock()
+{
+  if (!host_.Sequencer().FollowingExternalClock()) return false;
+  ShowToast("TEMPO FROM MIDI CLOCK", ToastKind::Error);
+  return true;
+}
+
 void Controller::AdjustSetting(const char* id, int delta)
 {
   synth::SynthParameterInfo info;
   std::string text;
   if (delta == 0 || !SettingValue(id, info, text)) return;
+  if (Is(id, "proj.bpm") && TempoFromClock()) return;
   const int value = Is(id, "keys.root") ? ((info.value + delta) % 12 + 12) % 12 : std::clamp(info.value + delta, info.minValue, info.maxValue);
   if (value == info.value) return;
   KeyboardSettings& keys = state_.keyboard;
@@ -424,6 +433,7 @@ void Controller::ProjectAdjust(int delta, bool coarse)
       const auto ui = sequencer.BuildUiState(state_.track);
       if (state_.projectFocus == kProjectBpm)
       {
+        if (TempoFromClock()) break;
         sequencer.SetTempo(static_cast<std::uint16_t>(std::clamp(static_cast<int>(ui.bpm) + delta * (coarse ? 10 : 1), 30, 300)));
         MarkDirty();
       }
@@ -1650,6 +1660,7 @@ void Controller::SequenceAdjust(int delta, bool coarse)
           break;
         case kTrackBpm:
         default:
+          if (TempoFromClock()) return;
           sequencer.SetTempo(static_cast<std::uint16_t>(std::clamp(static_cast<int>(ui.bpm) + delta * (coarse ? 10 : 1), 30, 300)));
           break;
       }
@@ -2371,6 +2382,7 @@ void Controller::Duplicate()
 
 void Controller::TapTempo()
 {
+  if (TempoFromClock()) return;
   const std::uint32_t now = state_.now;
   if (state_.tapCount > 0 && now - state_.taps[(state_.tapCount - 1) % state_.taps.size()] > 2000) state_.tapCount = 0;
   state_.taps[state_.tapCount % state_.taps.size()] = now;

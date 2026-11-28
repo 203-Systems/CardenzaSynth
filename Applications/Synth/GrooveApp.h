@@ -143,6 +143,7 @@ private:
   void MidiEdited();
   void ResetComputerControllers(std::size_t track);
   static void SendComputerMidi(std::uint8_t status, std::size_t track, std::uint8_t data1, std::uint8_t data2);
+  static void SendSequencerTransport(void* context, std::uint8_t realTime);
   std::uint32_t NowMs() const;
   void ApplyMix();
   void ApplyMasterFx(const std::array<std::uint8_t, synth::fx::kMasterParamCount>& values);
@@ -253,6 +254,7 @@ private:
   // 0 (zeroed) is full.
   std::array<std::uint8_t, synth::kSynthTrackCount> computerExpressionCut_{};
   bool computerConnected_ = false;
+  bool followingClock_ = false;
   bool orphanCandidates_ = false;
   std::uint32_t endedOrphanNotes_ = 0;
   std::uint32_t sessionChangedAt_ = 0;

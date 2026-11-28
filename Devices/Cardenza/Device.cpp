@@ -222,6 +222,55 @@ namespace {
 
 std::atomic<std::uint32_t> g_midiIn{0}, g_midiOut{0};
 
+// Incoming MIDI, taken off the HAL's queue every millisecond (an esp_timer, no task of its own) so that
+// each message carries when it arrived: a clock (F8) goes straight to the clock handler (the sequencer
+// follows it), the rest waits here for ReadMidi, read by the app once a frame. 64 messages, in PSRAM
+// (read and written by tasks only).
+struct TimedMidi {
+  std::uint8_t packet[4];
+  std::uint32_t micros;
+};
+constexpr std::uint32_t kMidiInQueue = 64;
+#if CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+EXT_RAM_BSS_ATTR
+#endif
+TimedMidi g_midiInQueue[kMidiInQueue];
+std::atomic<std::uint32_t> g_midiInHead{0}, g_midiInTail{0};
+std::atomic<MidiClockHandler> g_clockHandler{nullptr};
+std::atomic<void*> g_clockContext{nullptr};
+esp_timer_handle_t g_midiInTimer = nullptr;
+
+void DrainMidiIn(void*)
+{
+  std::uint8_t packet[4];
+  while (CardenzaHAL::USB::MidiRead(packet))
+  {
+    g_midiIn.fetch_add(1, std::memory_order_relaxed);
+    const auto micros = static_cast<std::uint32_t>(esp_timer_get_time());
+    if ((packet[0] & 0x0F) == 0x0F && packet[1] == 0xF8)
+    {
+      const MidiClockHandler handler = g_clockHandler.load(std::memory_order_acquire);
+      if (handler != nullptr) handler(g_clockContext.load(std::memory_order_relaxed), micros);
+      continue;
+    }
+    const std::uint32_t tail = g_midiInTail.load(std::memory_order_relaxed);
+    if (tail - g_midiInHead.load(std::memory_order_acquire) >= kMidiInQueue) continue;  // full: the newest goes
+    TimedMidi& slot = g_midiInQueue[tail % kMidiInQueue];
+    std::memcpy(slot.packet, packet, 4);
+    slot.micros = micros;
+    g_midiInTail.store(tail + 1, std::memory_order_release);
+  }
+}
+
+void StartMidiIn()
+{
+  esp_timer_create_args_t args{};
+  args.callback = &DrainMidiIn;
+  args.name = "midi_in";
+  if (esp_timer_create(&args, &g_midiInTimer) != ESP_OK || esp_timer_start_periodic(g_midiInTimer, 1000) != ESP_OK)
+    std::printf("Cardenza: MIDI input timer failed: no MIDI from the computer\n");
+}
+
 // App messages from the computer, from the USB task (HandleAppReport) to the app (ReadAppMessage).
 constexpr std::size_t kAppQueue = 8;
 AppMessage g_appMessages[kAppQueue];
@@ -262,11 +311,23 @@ void HandleAppReport(const std::uint8_t* report, std::size_t length)
 
 bool Connected() { return CardenzaHAL::USB::Mounted(); }
 
-bool ReadMidi(std::uint8_t packet[4])
+bool ReadMidi(std::uint8_t packet[4], std::uint32_t* receivedMicros)
 {
-  if (!CardenzaHAL::USB::MidiRead(packet)) return false;
-  g_midiIn.fetch_add(1, std::memory_order_relaxed);
+  const std::uint32_t head = g_midiInHead.load(std::memory_order_relaxed);
+  if (head == g_midiInTail.load(std::memory_order_acquire)) return false;
+  const TimedMidi& slot = g_midiInQueue[head % kMidiInQueue];
+  std::memcpy(packet, slot.packet, 4);
+  if (receivedMicros != nullptr) *receivedMicros = slot.micros;
+  g_midiInHead.store(head + 1, std::memory_order_release);
   return true;
+}
+
+bool ReadMidi(std::uint8_t packet[4]) { return ReadMidi(packet, nullptr); }
+
+void SetMidiClockHandler(MidiClockHandler handler, void* context)
+{
+  g_clockContext.store(context, std::memory_order_relaxed);
+  g_clockHandler.store(handler, std::memory_order_release);
 }
 
 bool WriteMidi(const std::uint8_t packet[4])
@@ -291,7 +352,11 @@ bool WriteAppMessage(const char* data, std::size_t length)
   return CardenzaHAL::USB::SendAppReport(reinterpret_cast<const std::uint8_t*>(data), std::min(length, kAppMessageSize));
 }
 
-void InstallAppChannel() { CardenzaHAL::USB::SetAppReportHandler(&HandleAppReport); }
+void InstallAppChannel()
+{
+  CardenzaHAL::USB::SetAppReportHandler(&HandleAppReport);
+  StartMidiIn();
+}
 
 }  // namespace USB
 

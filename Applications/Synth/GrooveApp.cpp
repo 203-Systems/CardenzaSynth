@@ -165,6 +165,7 @@ GrooveApp::GrooveApp() : controller_(*this) {}
 
 GrooveApp::~GrooveApp()
 {
+  Device::USB::SetMidiClockHandler(nullptr, nullptr);
   // Silence the engines and hand the sample memory back before the next app starts.
   sampler_.KeepTakesOnCard();
   sequencer_.ArpReleaseAll();
@@ -195,6 +196,10 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   // SETUP > SYSTEM > OUTPUT, a device setting the system read at boot.
   synth::audio::SetMonoOutput(os::storage::AudioOutputMode() == os::storage::AudioOutput::Mono);
   sequencer_.SetMidiSink(&GrooveApp::SendSequencerMidi, this);
+  sequencer_.SetTransportSink(&GrooveApp::SendSequencerTransport, this);
+  // MIDI clock from the computer goes straight to the sequencer, which follows it (lock-free).
+  Device::USB::SetMidiClockHandler([](void* context, std::uint32_t micros) { static_cast<synth::SynthSequencer*>(context)->ExternalClock(micros); },
+                                   &sequencer_);
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
     rack_.AttachEngine(track, kDefaultKinds[track]);
@@ -1027,6 +1032,14 @@ void GrooveApp::SendComputerMidi(std::uint8_t status, std::size_t track, std::ui
   (void)Device::USB::WriteMidi(packet);
 }
 
+// The sequencer's transport to the computer (SynthSequencer::SetTransportSink): Start, clock and Stop,
+// from the clock task, so a DAW can follow the device's tempo.
+void GrooveApp::SendSequencerTransport(void*, std::uint8_t realTime)
+{
+  const std::uint8_t packet[4] = {0x0F, realTime, 0, 0};
+  (void)Device::USB::WriteMidi(packet);
+}
+
 // A computer plays the device over USB: MIDI channels 1-4 are tracks 1-4, any other channel the current
 // track. Its notes are owned here (EndOrphanNotes) and end when it disconnects. As AMY reads MIDI
 // (docs/midi-implementation-chart.txt): notes, sustain (CC 64), all notes off (CC 120 / 123), bank
@@ -1041,27 +1054,38 @@ void GrooveApp::ReadComputerMidi()
     computerBank_ = {};
   }
   computerConnected_ = connected;
+  // MIDI clock in (the sequencer follows it, SynthSequencer::ExternalClock): the log says when it
+  // starts and stops leading.
+  const bool following = sequencer_.FollowingExternalClock();
+  if (following != followingClock_)
+  {
+    followingClock_ = following;
+    if (following) printf("Groove: following MIDI clock from the computer\n");
+    else printf("Groove: MIDI clock stopped: own tempo again (%u BPM)\n", static_cast<unsigned>(sequencer_.Tempo()));
+  }
   std::uint8_t packet[4];
-  for (int count = 0; count < 64 && Device::USB::ReadMidi(packet); ++count)
+  std::uint32_t received = 0;
+  for (int count = 0; count < 64 && Device::USB::ReadMidi(packet, &received); ++count)
   {
     const std::uint8_t code = packet[0] & 0x0F;
-    // System real time, one byte (code index number F): the transport. The device keeps its own
-    // tempo (MIDI clock, F8, is not followed), so a DAW's Start and the device's bar lines meet only
-    // at the start. A lesson's practice project follows the lesson page alone.
+    // System real time, one byte (code index number F): the transport. Clocks (F8) went to the
+    // sequencer as they came (Device::USB::SetMidiClockHandler): while they lead, a Start or Continue
+    // plays from the first clock after it came. A lesson's practice project follows the lesson page alone.
     if (code == 0xF)
     {
       if (guide_) continue;
       switch (packet[1])
       {
+        // The computer's own transport is not sent back to it (no Start, Stop or clock: it leads).
         case 0xFA:  // Start: from the beginning, also when already playing.
-          if (sequencer_.Playing()) sequencer_.Stop();
-          sequencer_.Play();
+          if (sequencer_.Playing()) sequencer_.Stop(false);
+          sequencer_.Play(false, received);
           break;
         case 0xFB:  // Continue: on from where Stop left the position.
-          if (!sequencer_.Playing()) sequencer_.Resume();
+          if (!sequencer_.Playing()) sequencer_.Resume(received);
           break;
         case 0xFC:  // Stop
-          if (sequencer_.Playing()) sequencer_.Stop();
+          if (sequencer_.Playing()) sequencer_.Stop(false);
           break;
         default: break;
       }
