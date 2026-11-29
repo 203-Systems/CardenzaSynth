@@ -92,7 +92,7 @@ Projects, presets, samples and settings are on the SD card, below `CardenzaSynth
 ## More
 
 - **Learn**: the lessons at [cardenza.203.io](https://cardenza.203.io). With the Cardenza on USB, the device follows each step of a lesson and lights the keys it asks for.
-- **USB**: MIDI in and out (channels 1 to 4 play tracks 1 to 4, and what the Cardenza plays goes out on its track's channel) and USB audio: your computer records what it plays.
+- **USB**: MIDI in and out (channels 1 to 4 play tracks 1 to 4, and what the Cardenza plays goes out on its track's channel) and USB audio: your computer records its stereo mix at 44.1 kHz.
 - **Web simulator**: the same firmware in a browser, at [cardenza-synth.vercel.app](https://cardenza-synth.vercel.app).
 - **Screen themes**: DARK, LIGHT and RETRO (SETUP > SYSTEM > THEME).
 

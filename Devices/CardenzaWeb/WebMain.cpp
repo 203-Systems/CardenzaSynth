@@ -49,8 +49,8 @@ double g_nextFrameMs = 0.0;
 std::uint32_t g_frameCounter = 0;
 std::uint64_t g_renderedFrames = 0;
 std::array<std::uint8_t, kLedSnapshotSize> g_ledSnapshot{};
-std::array<std::int16_t, kMaxRenderFrames> g_renderPcm{};
-std::array<float, kMaxRenderFrames> g_renderFloat{};
+std::array<std::int16_t, 2 * kMaxRenderFrames> g_renderPcm{};
+std::array<float, 2 * kMaxRenderFrames> g_renderFloat{};
 std::string g_sampleDirectory;
 std::string g_projectDirectory;
 
@@ -224,17 +224,17 @@ EMSCRIPTEN_KEEPALIVE void cardenza_web_release_all()
   RunDeviceFrame();
 }
 
-// Renders the next `frames` mono frames of the device output at cardenza_web_sample_rate() and
+// Renders the next `frames` interleaved stereo frames of the device output at cardenza_web_sample_rate() and
 // returns them as floats in -1..1 with the device output volume applied (the firmware applies it
 // after the synth mix). The page calls this for the audio output and, while no output runs, at
 // the wall-clock rate with the result discarded, so the synth and sequencer always run in real
 // time.
-EMSCRIPTEN_KEEPALIVE const float* cardenza_web_render(int frames)
+EMSCRIPTEN_KEEPALIVE const float* cardenza_web_render_stereo(int frames)
 {
   const int count = std::clamp(frames, 0, kMaxRenderFrames);
   if (!g_booted)
   {
-    std::fill(g_renderFloat.begin(), g_renderFloat.begin() + count, 0.0f);
+    std::fill(g_renderFloat.begin(), g_renderFloat.begin() + 2 * count, 0.0f);
     return g_renderFloat.data();
   }
 
@@ -247,16 +247,26 @@ EMSCRIPTEN_KEEPALIVE const float* cardenza_web_render(int frames)
     {
       PumpSequencerClock();
     }
-    synth::audio::RenderFrames(g_renderPcm.data() + done, static_cast<std::size_t>(length));
+    synth::audio::RenderStereoFrames(g_renderPcm.data() + 2 * done, static_cast<std::size_t>(length));
     done += length;
     g_renderedFrames += static_cast<std::uint64_t>(length);
   }
 
   const float gain = static_cast<float>(Device::Audio::OutputVolume()) / (100.0f * 32768.0f);
-  for (int index = 0; index < count; ++index)
+  for (int index = 0; index < 2 * count; ++index)
   {
     g_renderFloat[static_cast<std::size_t>(index)] = static_cast<float>(g_renderPcm[static_cast<std::size_t>(index)]) * gain;
   }
+  return g_renderFloat.data();
+}
+
+// Keep the original one-sample-per-frame ABI for existing hosts.
+EMSCRIPTEN_KEEPALIVE const float* cardenza_web_render(int frames)
+{
+  const int count = std::clamp(frames, 0, kMaxRenderFrames);
+  cardenza_web_render_stereo(count);
+  for (int i = 0; i < count; ++i)
+    g_renderFloat[i] = 0.5f * (g_renderFloat[2 * i] + g_renderFloat[2 * i + 1]);
   return g_renderFloat.data();
 }
 

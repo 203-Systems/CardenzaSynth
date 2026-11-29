@@ -690,8 +690,8 @@
     }
 
     function render(frames) {
-      const pointer = mod._cardenza_web_render(frames) >> 2;
-      return mod.HEAPF32.subarray(pointer, pointer + frames);
+      const pointer = mod._cardenza_web_render_stereo(frames) >> 2;
+      return mod.HEAPF32.subarray(pointer, pointer + 2 * frames);
     }
 
     function feed() {
@@ -746,30 +746,36 @@
     }
 
     function scriptProcess(event) {
-      const output = event.outputBuffer.getChannelData(0);
+      const left = event.outputBuffer.getChannelData(0);
+      const right = event.outputBuffer.getChannelData(1);
       const step = sourceRate / context.sampleRate;
-      const needed = Math.ceil(output.length * step) + 2;
+      const needed = Math.ceil(left.length * step) + 2;
       if (fifoEnd - fifoStart < needed) {
         // Compact, then render enough for this callback plus one chunk of slack.
-        fifo.copyWithin(0, fifoStart, fifoEnd);
+        fifo.copyWithin(0, 2 * fifoStart, 2 * fifoEnd);
         fifoEnd -= fifoStart;
         fifoPosition -= fifoStart;
         fifoStart = 0;
         const frames = Math.ceil((needed - fifoEnd) / CHUNK) * CHUNK + CHUNK;
-        if (fifoEnd + frames > fifo.length) {
+        if (2 * (fifoEnd + frames) > fifo.length) {
           const bigger = new Float32Array((fifoEnd + frames) * 2);
-          bigger.set(fifo.subarray(0, fifoEnd));
+          bigger.set(fifo.subarray(0, 2 * fifoEnd));
           fifo = bigger;
         }
-        fifo.set(render(frames), fifoEnd);
-        fifoEnd += frames;
+        for (let remaining = frames; remaining > 0;) {
+          const count = Math.min(remaining, 8192);
+          fifo.set(render(count), 2 * fifoEnd);
+          fifoEnd += count;
+          remaining -= count;
+        }
       }
       let position = fifoPosition;
-      for (let index = 0; index < output.length; index++) {
+      for (let index = 0; index < left.length; index++) {
         const base = Math.floor(position);
         const frac = position - base;
-        const a = fifo[base];
-        output[index] = frac === 0 ? a : a + (fifo[base + 1] - a) * frac;
+        const at = 2 * base;
+        left[index] = fifo[at] + (fifo[at + 2] - fifo[at]) * frac;
+        right[index] = fifo[at + 1] + (fifo[at + 3] - fifo[at + 1]) * frac;
         position += step;
       }
       fifoPosition = position;
@@ -818,7 +824,7 @@
           clearInterval(feedTimer);
           feedTimer = setInterval(feed, 10);
         } else {
-          node = context.createScriptProcessor(2048, 0, 1);
+          node = context.createScriptProcessor(2048, 0, 2);
           fifoStart = fifoEnd = fifoPosition = 0;
           node.onaudioprocess = scriptProcess;
           node.connect(context.destination);

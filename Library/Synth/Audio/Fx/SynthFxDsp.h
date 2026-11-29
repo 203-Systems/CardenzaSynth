@@ -11,8 +11,8 @@
 // Effects DSP for the groovebox mixer (parameters in SynthFx.h). Pure single-precision code with
 // no AMY dependency, so every processor can be unit-tested on its own.
 //
-// Signal domain: mono float at 44.1 kHz in the runtime's mix units ((L + R) / 65536 of AMY's
-// output; 1.0 is about 10 dB over full scale at the output stage). Processors take blocks of at most kMaxBlockFrames
+// Each channel uses float samples at 44.1 kHz in the runtime's mix units.
+// Processors take blocks of at most kMaxBlockFrames
 // frames and update their coefficients once per block, or every 16..32 frames while a smoothed
 // control moves (DJ filter, chorus taps, master shelves and compressor), interpolating gains
 // within the block so knob moves do not zipper.
@@ -45,7 +45,7 @@ namespace synth::fx::dsp {
 inline constexpr float kSampleRate = 44100.0f;
 inline constexpr std::size_t kMaxBlockFrames = 256;
 
-inline constexpr std::size_t kChorusLineFrames = 512;  // int16, 11.6 ms: 1 KB per track
+inline constexpr std::size_t kChorusLineFrames = 512;  // int16, 11.6 ms: 1 KB per channel
 inline constexpr int kBusDecimation = 4;                // delay and reverb run at 11.025 kHz
 inline constexpr float kBusRate = kSampleRate / static_cast<float>(kBusDecimation);
 inline constexpr std::size_t kDelayLineFrames = 8192;   // int16 at 11.025 kHz, 743 ms: 16 KB
@@ -147,7 +147,7 @@ class TrackInserts {
   void Reset();
   // Processes `frames` (<= kMaxBlockFrames) samples in place. A silent block on a quiet chain
   // costs only the parameter update.
-  void Process(float* io, std::size_t frames, const TrackInsertSettings& settings);
+  void Process(float* io, std::size_t frames, const TrackInsertSettings& settings, bool rightChannel);
   // Every stage has reached bypass and the chorus has faded out: the track may leave the effects path.
   bool Settled() const;
 
@@ -160,7 +160,7 @@ class TrackInserts {
   void ProcessCrush(float* io, std::size_t frames, float target);
   void ProcessFilter(float* io, std::size_t frames, float targetPosition, float targetResonance);
   void UpdateFilterCoefficients();
-  void ProcessChorus(float* io, std::size_t frames, int mode);
+  void ProcessChorus(float* io, std::size_t frames, int mode, bool rightChannel);
   void ClearChorus();
   DriveStage DriveFor(float amount);
 
@@ -219,8 +219,8 @@ class SendBuses {
   bool AllocateReverb();
   bool ReverbAllocated() const { return reverbMemory_ != nullptr; }
   // Feeds `frames` samples of both sends (all zero for a bus without memory) and adds the summed
-  // returns, each times its LEVEL gain, to `mix`.
-  void Process(const float* delaySend, const float* reverbSend, float* mix, std::size_t frames, const SendBusSettings& settings);
+  // returns, each times its LEVEL gain, to both output channels.
+  void Process(const float* delaySend, const float* reverbSend, float* left, float* right, std::size_t frames, const SendBusSettings& settings);
   // No input and a tail below -100 dBFS for a second: the bus may stop processing. The delay also waits
   // as long as its line holds: an echo longer than a second is silence until it comes out.
   bool DelayIdle() const { return delayQuietFrames_ >= DelayIdleFrames(); }

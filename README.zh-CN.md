@@ -90,7 +90,7 @@ Cardenza Synth 通过 203 Launcher（启动器，每台鸣片都有）安装和�
 ## 更多
 
 - **教程**：[cardenza.203.io](https://cardenza.203.io/zh-Hans/) 上的课程。鸣片用 USB 接上电脑时，机器会跟着课程的每一步走，并点亮这一步要按的键。
-- **USB**：MIDI 输入和输出（通道 1–4 弹轨道 1–4，鸣片弹出的音从它那条轨道的通道发出），以及 USB 音频：电脑可以录下鸣片的声音。
+- **USB**：MIDI 输入和输出（通道 1–4 弹轨道 1–4，鸣片弹出的音从它那条轨道的通道发出），以及 USB 音频：电脑可以录下鸣片的 44.1 kHz 立体声混音。
 - **浏览器模拟器**：同一份固件在浏览器里运行：[cardenza-synth.vercel.app](https://cardenza-synth.vercel.app)。
 - **屏幕主题**：DARK、LIGHT、RETRO（SETUP > SYSTEM > THEME）。
 
