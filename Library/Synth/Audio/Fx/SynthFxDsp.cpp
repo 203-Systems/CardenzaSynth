@@ -44,8 +44,8 @@ constexpr std::array<float, 4> kChorusDepths{{0.0f, 0.5f, 0.5f, 0.08f}};
 constexpr float kChorusCentreFrames = 256.0f;
 constexpr float kChorusFadeFrames = 882.0f;
 constexpr float kChorusDryCut = 0.2f;   // dry 1.0 -> 0.8 at full chorus
-constexpr float kChorusTapGain = 0.35f; // each of the two taps 180 degrees apart
-// One pole at 150 Hz on the taps keeps the bass out of the chorus comb (mono sum of both taps).
+constexpr float kChorusTapGain = 0.70f; // one modulated tap per channel, opposite LFO phases
+// One pole at 150 Hz on the taps keeps the bass out of the chorus.
 constexpr float kChorusHighPass = 0.021145f;
 
 // Polyphase FIR (20 taps, Kaiser beta 4, -6 dB at 4.5 kHz) between 44.1 kHz and the bus rate.
@@ -247,7 +247,7 @@ bool TrackInserts::Settled() const
          std::fabs(filterPosition_ - static_cast<float>(kFilterCenter)) <= kFilterDeadZone;
 }
 
-SYNTH_FX_HOT void TrackInserts::Process(float* io, std::size_t frames, const TrackInsertSettings& settings)
+SYNTH_FX_HOT void TrackInserts::Process(float* io, std::size_t frames, const TrackInsertSettings& settings, bool rightChannel)
 {
   frames = std::min(frames, kMaxBlockFrames);
   if (frames == 0) return;
@@ -263,7 +263,7 @@ SYNTH_FX_HOT void TrackInserts::Process(float* io, std::size_t frames, const Tra
   ProcessDrive(io, frames, Normalized127(settings.drive));
   ProcessCrush(io, frames, Normalized127(settings.crush));
   ProcessFilter(io, frames, static_cast<float>(std::clamp(settings.filter, 0, 127)), static_cast<float>(std::clamp(settings.resonance, 0, 127)));
-  ProcessChorus(io, frames, std::clamp(settings.chorus, 0, 3));
+  ProcessChorus(io, frames, std::clamp(settings.chorus, 0, 3), rightChannel);
 
   if (!silent)
   {
@@ -500,7 +500,7 @@ void TrackInserts::ClearChorus()
   chorusLow_ = 0.0f;
 }
 
-SYNTH_FX_HOT void TrackInserts::ProcessChorus(float* io, std::size_t frames, int mode)
+SYNTH_FX_HOT void TrackInserts::ProcessChorus(float* io, std::size_t frames, int mode, bool rightChannel)
 {
   if (!chorusLine_)
   {
@@ -534,6 +534,7 @@ SYNTH_FX_HOT void TrackInserts::ProcessChorus(float* io, std::size_t frames, int
   const float dryStep = -kChorusDryCut * mixStep;
   const float wetStep = kChorusTapGain * kInverseLineScale * mixStep;
   const float highPass = kChorusHighPass;
+  const float direction = rightChannel ? -1.0f : 1.0f;
   const float phaseStep = chorusRate_ * (1.0f / kSampleRate);
   constexpr std::uint32_t kMask = kChorusLineFrames - 1;
   constexpr float kFixedOne = 65536.0f;  // read heads in 16.16 fixed point
@@ -552,8 +553,8 @@ SYNTH_FX_HOT void TrackInserts::ProcessChorus(float* io, std::size_t frames, int
     if (phaseEnd >= 1.0f) phaseEnd -= 1.0f;
     const float depthStart = depthFrom + (depthTo - depthFrom) * (static_cast<float>(offset) * inverseFrames);
     const float depthEnd = depthFrom + (depthTo - depthFrom) * (static_cast<float>(offset + count) * inverseFrames);
-    const float sweepStart = sweepAt(phase, depthStart);
-    const float sweepEnd = sweepAt(phaseEnd, depthEnd);
+    const float sweepStart = direction * sweepAt(phase, depthStart);
+    const float sweepEnd = direction * sweepAt(phaseEnd, depthEnd);
     phase = phaseEnd;
     const auto head = [&](float delay) {
       float position = static_cast<float>(write) - delay;
@@ -561,27 +562,21 @@ SYNTH_FX_HOT void TrackInserts::ProcessChorus(float* io, std::size_t frames, int
       return static_cast<std::uint32_t>(static_cast<std::int32_t>(position * kFixedOne));
     };
     // Each frame the write head advances by one and the delay by (end - start) / count.
-    std::uint32_t headA = head(kChorusCentreFrames + sweepStart);
-    std::uint32_t headB = head(kChorusCentreFrames - sweepStart);
+    std::uint32_t read = head(kChorusCentreFrames + sweepStart);
     const float slope = (sweepEnd - sweepStart) * inverseCount;
-    const std::uint32_t stepA = static_cast<std::uint32_t>(static_cast<std::int32_t>((1.0f - slope) * kFixedOne));
-    const std::uint32_t stepB = static_cast<std::uint32_t>(static_cast<std::int32_t>((1.0f + slope) * kFixedOne));
+    const auto step = static_cast<std::uint32_t>((1.0f - slope) * kFixedOne);
     float* samples = io + offset;
     for (std::size_t index = 0; index < count; ++index)
     {
       const float x = samples[index];
-      const std::uint32_t a0 = (headA >> 16) & kMask;
-      const std::uint32_t b0 = (headB >> 16) & kMask;
-      const float a = line[a0];
-      const float b = line[b0];
-      const float taps = a + static_cast<float>(headA & 0xFFFFu) * (1.0f / kFixedOne) * (static_cast<float>(line[(a0 + 1) & kMask]) - a) +
-                         b + static_cast<float>(headB & 0xFFFFu) * (1.0f / kFixedOne) * (static_cast<float>(line[(b0 + 1) & kMask]) - b);
+      const std::uint32_t at = (read >> 16) & kMask;
+      const float a = line[at];
+      const float tap = a + static_cast<float>(read & 0xFFFFu) * (1.0f / kFixedOne) * (static_cast<float>(line[(at + 1) & kMask]) - a);
       line[write] = ToLine(x);
       write = (write + 1) & kMask;
-      headA += stepA;
-      headB += stepB;
-      low += highPass * (taps - low);
-      samples[index] = x * dry + wet * (taps - low);
+      read += step;
+      low += highPass * (tap - low);
+      samples[index] = x * dry + wet * (tap - low);
       dry += dryStep;
       wet += wetStep;
     }
@@ -666,7 +661,7 @@ SYNTH_FX_NOINLINE SYNTH_FX_HOT std::size_t Decimate(const float* in, std::size_t
 // Polyphase interpolation by kBusDecimation of the bus-rate samples `in` into `mix` (added),
 // mirroring Decimate's phases: the frame that completes a group first takes the group's new bus
 // sample into the history (newest first).
-SYNTH_FX_NOINLINE SYNTH_FX_HOT void Interpolate(const float* in, float* mix, std::size_t frames, int phase, float* history, const float* coefficients)
+SYNTH_FX_NOINLINE SYNTH_FX_HOT void Interpolate(const float* in, float* left, float* right, std::size_t frames, int phase, float* history, const float* coefficients)
 {
   float u0 = history[0], u1 = history[1], u2 = history[2], u3 = history[3], u4 = history[4];
   std::size_t next = 0;
@@ -678,29 +673,30 @@ SYNTH_FX_NOINLINE SYNTH_FX_HOT void Interpolate(const float* in, float* mix, std
     u1 = u0;
     u0 = in[next++];
   };
-  const auto single = [&](std::size_t at, int rowIndex) {
-    const float* row = coefficients + rowIndex * 5;
-    mix[at] += row[0] * u0 + row[1] * u1 + row[2] * u2 + row[3] * u3 + row[4] * u4;
+  const auto add = [&](std::size_t at, const float* row) {
+    const float wet = row[0] * u0 + row[1] * u1 + row[2] * u2 + row[3] * u3 + row[4] * u4;
+    left[at] += wet;
+    right[at] += wet;
   };
   for (; index < frames && phase != 0; ++index)
   {
     if (phase == kBusDecimation - 1) push();
-    single(index, phase);
+    add(index, coefficients + 5 * phase);
     phase = phase == kBusDecimation - 1 ? 0 : phase + 1;
   }
   const float* c = coefficients;
   for (; index + kBusDecimation <= frames; index += kBusDecimation)
   {
     SYNTH_FX_RELOAD(c);
-    mix[index] += c[0] * u0 + c[1] * u1 + c[2] * u2 + c[3] * u3 + c[4] * u4;
-    mix[index + 1] += c[5] * u0 + c[6] * u1 + c[7] * u2 + c[8] * u3 + c[9] * u4;
-    mix[index + 2] += c[10] * u0 + c[11] * u1 + c[12] * u2 + c[13] * u3 + c[14] * u4;
+    add(index, c);
+    add(index + 1, c + 5);
+    add(index + 2, c + 10);
     push();
-    mix[index + 3] += c[15] * u0 + c[16] * u1 + c[17] * u2 + c[18] * u3 + c[19] * u4;
+    add(index + 3, c + 15);
   }
   for (; index < frames; ++index)
   {
-    single(index, phase++);
+    add(index, coefficients + 5 * phase++);
   }
   history[0] = u0;
   history[1] = u1;
@@ -960,7 +956,7 @@ SYNTH_FX_NOINLINE SYNTH_FX_HOT void SendBuses::RunReverb(const float* inputs, fl
   for (float& state : reverbDamping_) state = Flush(state);
 }
 
-SYNTH_FX_HOT void SendBuses::Process(const float* delaySend, const float* reverbSend, float* mix, std::size_t frames, const SendBusSettings& settings)
+SYNTH_FX_HOT void SendBuses::Process(const float* delaySend, const float* reverbSend, float* left, float* right, std::size_t frames, const SendBusSettings& settings)
 {
   delayPeak_ = reverbPeak_ = 0.0f;
   frames = std::min(frames, kMaxBlockFrames);
@@ -1032,7 +1028,7 @@ SYNTH_FX_HOT void SendBuses::Process(const float* delaySend, const float* reverb
   }
 
   // 3. Back to 44.1 kHz, summed into the mix.
-  Interpolate(returns.data(), mix, frames, phase_, returns_.data(), interpolation_.data());
+  Interpolate(returns.data(), left, right, frames, phase_, returns_.data(), interpolation_.data());
   phase_ = static_cast<int>((static_cast<std::size_t>(phase_) + frames) % kBusDecimation);
 }
 

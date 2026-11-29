@@ -71,9 +71,12 @@ void NoteOn(std::size_t engineIndex, std::uint8_t note, std::uint8_t velocity);
 void NoteOff(std::size_t engineIndex, std::uint8_t note);
 void AllNotesOff(std::size_t engineIndex);
 void WarmUp();
+// Stereo output is interleaved L/R, two int16 samples per frame.
+std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount);
+// Mono fold-down for callers with one sample of storage per frame.
 std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount);
 
-// Track mixer (mono output, so there is no pan). The state belongs to the track: it survives
+// Track mixer. The state belongs to the track: it survives
 // engine switches and preset loads. Setters are queued like every other call above and take
 // effect from the next rendered block, ramping over about four AMY blocks (~23 ms) to avoid
 // clicks; getters return the last requested value immediately. Out-of-range tracks are ignored
@@ -94,7 +97,7 @@ bool TrackMuted(std::size_t engineIndex);
 // decays with a ~300 ms time constant per rendered block. True per-track RMS is not available
 // because AMY renders every AMY-based track (DX7, Juno, Drums) into one shared mixed buffer.
 float TrackActivity(std::size_t engineIndex);
-// Decaying (~300 ms) peak of the final mono output after the soft clipper, 0..1 of full scale.
+// Decaying (~300 ms) peak across both output channels after the limiter, 0..1 of full scale.
 float OutputPeak();
 
 // Effects (see SynthFx.h). Track inserts and sends arrive as "fx.*" engine parameters through

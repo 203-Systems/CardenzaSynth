@@ -325,6 +325,42 @@ int main()
 
   if (std::getenv("PRINT_PRESET_LEVELS") != nullptr) PrintPresetLevels();
   if (std::getenv("PRINT_PRESET_PROFILE") != nullptr) PrintPresetProfiles();
+  {
+    device::SynthAudioRenderProvider provider;
+    provider.renderFrames = [](std::int16_t* out, std::size_t) -> std::size_t {
+      out[0] = 10; out[1] = -20;
+      return 2;
+    };
+    std::array<std::int16_t, 6> block;
+    provider.RenderStereo(block.data(), 3);
+    assert((block == std::array<std::int16_t, 6>{10, 10, -20, -20, 0, 0}));
+    provider.renderStereoFrames = [](std::int16_t* out, std::size_t) -> std::size_t {
+      out[0] = -40; out[1] = 70;
+      return 1;
+    };
+    provider.RenderStereo(block.data(), 3);
+    assert((block == std::array<std::int16_t, 6>{-40, 70, 0, 0, 0, 0}));
+  }
+  // An asymmetric line signal must keep its channel order and frame count across a block boundary.
+  {
+    SetLineInput([](std::int16_t* out, std::size_t frames) {
+      for (std::size_t i = 0; i < frames; ++i) {
+        out[2 * i] = 3000;
+        out[2 * i + 1] = -7000;
+      }
+      return frames;
+    });
+    constexpr std::size_t frames = kAmyFramesPerBlock + 7;
+    std::array<std::int16_t, 2 * frames + 2> out{};
+    out.front() = out.back() = 1234;
+    assert(RenderStereoFrames(out.data() + 1, frames) == frames);
+    for (std::size_t i = 0; i < frames; ++i) {
+      assert(std::abs(out[1 + 2 * i] - 3000) <= 2);
+      assert(std::abs(out[2 + 2 * i] + 7000) <= 2);
+    }
+    assert(out.front() == 1234 && out.back() == 1234);
+    SetLineInput(nullptr);
+  }
   EnsureEngine(0, SynthEngineKind::Sampler);
   NoteOn(0, 60, 127);
   RenderFrames(pcm.data(), pcm.size());
@@ -699,6 +735,29 @@ int main()
     settle(1);
   };
 
+  // A panned AMY note reaches only its selected output, including through a track insert.
+  resetMixTracks();
+  setupTrack(SynthEngineKind::Dx7, "dx7.rom1a.01", {});
+  NoteOn(0, 60, 110);
+  settle(1);
+  for (int drive : {0, 40}) {
+    SetEngineParameter(0, "fx.drive", drive);
+    for (int channel : {0, 1}) {
+      std::array<std::uint16_t, MAX_VOICES_PER_INSTRUMENT> voices{};
+      const int count = amy_embed::instrument_get_num_voices(1, voices.data());
+      for (int v = 0; v < count; ++v) {
+        auto* osc = amy_embed::synth[amy_embed::voice_to_base_osc[voices[v]]];
+        osc->pan_coefs[amy_embed::COEF_CONST] = static_cast<float>(channel);
+      }
+      settle(1);
+      std::array<std::int16_t, 2 * 257> stereo;
+      assert(RenderStereoFrames(stereo.data(), 257) == 257);
+      int peaks[2]{};
+      for (std::size_t i = 0; i < stereo.size(); ++i)
+        peaks[i % 2] = (std::max)(peaks[i % 2], std::abs(static_cast<int>(stereo[i])));
+      assert(peaks[channel] > 100 && peaks[1 - channel] <= 1);
+    }
+  }
   resetMixTracks();
   SetTrackGain(0, 2.0f);
   assert(TrackGain(0) == 1.0f);
@@ -900,7 +959,8 @@ int main()
     return !g_fx.floatPath;
   };
   const auto finiteFx = []() {
-    return !g_fx.core || (std::all_of(g_fx.core->mix.begin(), g_fx.core->mix.end(), [](float v) { return std::isfinite(v); }) &&
+    return !g_fx.core || (std::all_of(g_fx.core->mix.left.begin(), g_fx.core->mix.left.end(), [](float v) { return std::isfinite(v); }) &&
+                          std::all_of(g_fx.core->mix.right.begin(), g_fx.core->mix.right.end(), [](float v) { return std::isfinite(v); }) &&
                           std::isfinite(FxReturnLevel(fx::kBusDelay)) && std::isfinite(FxReturnLevel(fx::kBusReverb)));
   };
   const auto difference = [](const auto& audio, const auto& reference) {
@@ -952,7 +1012,7 @@ int main()
   SetEngineParameter(0, "fx.reverb", 0);
   AllNotesOff(0);
   assert(drainFx(4) && FxBusAvailable(fx::kBusReverb) == false && fxHit(36) == dryKick);
-  assert(!g_fx.bus[1] && !g_fx.bus[2] && !g_fx.core->inserts[1].HasChorus() && !g_fx.core->inserts[2].HasChorus());
+  assert(!g_fx.bus[1] && !g_fx.bus[2] && !g_fx.core->inserts[1][0].HasChorus() && !g_fx.core->inserts[2][0].HasChorus());
   SetMasterFx(MasterParam::DelayLevel, 0);
   SetEngineParameter(0, "fx.delay", 100);
   settle(1);
@@ -1065,7 +1125,7 @@ int main()
   assert(difference(driven, plainTone) > 0.05 && rmsOf(driven) > 0.5 * rmsOf(plainTone));
   assert(g_engines[0].sampler.drive == 0);
   const auto chorused = toneThrough("fx.chorus", 2);
-  assert(difference(chorused, plainTone) > 0.05 && g_fx.core->inserts[0].HasChorus() && !g_fx.core->inserts[2].HasChorus());
+  assert(difference(chorused, plainTone) > 0.05 && g_fx.core->inserts[0][0].HasChorus() && !g_fx.core->inserts[2][0].HasChorus());
 
   // A routed Juno track: muting still silences it, unmuting brings it back, and presets and
   // engine switches reset the track effects (the Juno chorus follows the patch).
@@ -1077,6 +1137,15 @@ int main()
   NoteOn(0, 60, 100);
   settle(3);
   assert(g_fx.routed[0] && g_fx.bus[0] && energy() > 0 && finiteFx());
+  {
+    std::array<std::int16_t, 2 * 257> stereo;
+    RenderStereoFrames(stereo.data(), 257);
+    int separation = 0;
+    for (std::size_t i = 0; i < stereo.size(); i += 2)
+      separation = (std::max)(separation, std::abs(stereo[i] - stereo[i + 1]));
+    assert(separation > 32);
+  }
+
   SetTrackMuted(0, true);
   settle(1);
   RenderFrames(pcm.data(), pcm.size());
@@ -1376,7 +1445,7 @@ int main()
       settings.delaySeconds = seconds;
       settings.delayFeedback = 0;
       settings.reverbLevel = 0;
-      std::array<float, 256> send{}, none{}, mix{};
+      std::array<float, 256> send{}, none{}, mix{}, right{};
       std::size_t loudest = 0;
       float peak = 0.0f;
       for (std::size_t block = 0; block < 400; ++block)
@@ -1384,7 +1453,9 @@ int main()
         send.fill(0.0f);
         if (block == 20) send[0] = 1.0f;
         mix.fill(0.0f);
-        buses.Process(send.data(), none.data(), mix.data(), send.size(), settings);
+        right.fill(0.0f);
+        buses.Process(send.data(), none.data(), mix.data(), right.data(), send.size(), settings);
+        assert(mix == right);
         for (std::size_t frame = 0; frame < mix.size(); ++frame)
           if (block >= 20 && std::fabs(mix[frame]) > peak) { peak = std::fabs(mix[frame]); loudest = (block - 20) * 256 + frame; }
       }

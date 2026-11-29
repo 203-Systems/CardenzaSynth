@@ -125,7 +125,7 @@ bool PagedSynthEngine::Init(const SynthEngineInit& init)
   }
 
   audio::EnsureEngine(engineIndex_, descriptor_.kind);
-  device::SetSynthAudioRenderProvider({audio::kSampleRate, audio::RenderFrames});
+  device::SetSynthAudioRenderProvider({audio::kSampleRate, nullptr, audio::RenderStereoFrames});
   SyncRuntimeState();
   audio::WarmUp();
   const device::SynthAudioPipelineBinding audioBinding = device::ConnectSynthAudioPipeline(init.engineIndex);
