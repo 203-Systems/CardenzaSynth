@@ -322,6 +322,27 @@ std::vector<DirectoryEntry> ListDirectory(const std::string& path)
   return entries;
 }
 
+bool HoldsFile(const std::string& path, int depth)
+{
+  DIR* directory = Refused(path) ? nullptr : opendir(path.c_str());
+  if (directory == nullptr) return false;
+  bool found = false;
+  std::vector<std::string> folders;
+  while (const dirent* entry = found ? nullptr : readdir(directory))
+  {
+    const std::string name = entry->d_name;
+    if (name.empty() || name == "." || name == "..") continue;
+    const std::string child = JoinPath(path, name);
+    if (!IsDirectory(child)) found = true;
+    else if (depth > 0) folders.push_back(child);
+  }
+  // The folders below once this one is closed: one open at a time.
+  closedir(directory);
+  for (const std::string& folder : folders)
+    if (!found) found = HoldsFile(folder, depth - 1);
+  return found;
+}
+
 #else
 
 namespace fs = std::filesystem;
@@ -379,6 +400,19 @@ std::vector<DirectoryEntry> ListDirectory(const std::string& path)
   }
   std::sort(entries.begin(), entries.end(), [](const DirectoryEntry& a, const DirectoryEntry& b) { return a.name < b.name; });
   return entries;
+}
+
+bool HoldsFile(const std::string& path, int depth)
+{
+  if (Refused(path)) return false;
+  std::error_code error;
+  for (fs::directory_iterator it(fs::u8path(path), error), end; !error && it != end; it.increment(error))
+  {
+    std::error_code typeError;
+    if (!it->is_directory(typeError)) return true;
+    if (depth > 0 && HoldsFile(it->path().u8string(), depth - 1)) return true;
+  }
+  return false;
 }
 
 #endif

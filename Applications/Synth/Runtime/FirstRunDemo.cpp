@@ -8,17 +8,6 @@
 
 namespace synth::demo {
 
-namespace {
-
-bool HasFile(const std::string& folder)
-{
-  for (const auto& entry : os::storage::ListDirectory(folder))
-    if (!entry.directory) return true;
-  return false;
-}
-
-}  // namespace
-
 std::string_view ProjectText()
 {
   return {reinterpret_cast<const char*>(kFirstRunDemoProject), kFirstRunDemoProjectSize};
@@ -29,12 +18,9 @@ bool IsFirstRun()
   if (os::storage::CardMissingThisRun()) return true;
   if (!os::storage::CardMounted()) return false;
   const auto& app = storage::AppFolder();
-  if (HasFile(app.Session()) || HasFile(app.Projects())) return false;
   const std::string settings = app.SettingsPath();
-  if (os::storage::Exists(settings) || os::storage::Exists(settings + ".bak")) return false;
-  for (const auto& group : os::storage::ListDirectory(app.Presets()))
-    if (!group.directory || HasFile(os::storage::JoinPath(app.Presets(), group.name))) return false;
-  return true;
+  return !os::storage::Exists(settings) && !os::storage::Exists(settings + ".bak") && !os::storage::HoldsFile(app.Session()) &&
+         !os::storage::HoldsFile(app.Projects()) && !os::storage::HoldsFile(app.Presets(), 1);
 }
 
 ProjectResult Load(ProjectData& project)

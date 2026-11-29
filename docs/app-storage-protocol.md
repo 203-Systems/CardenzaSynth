@@ -308,6 +308,7 @@ wherever this firmware looks.
 | `EnsureSystemLayout()`, `EnsureAppLayout(app, groups)` | create the folders on a writable card |
 | `WriteFileAtomic`, `ReadFileWithBackup`, `RemoveFile` | file replacement, the interrupted-write fallback, removal |
 | `JoinPath`, `Exists`, `IsDirectory`, `IsFile`, `FileSize`, `CreateDirectories`, `RemoveEmptyDirectory`, `ListDirectory` | portable path and file helpers |
+| `HoldsFile(path, depth)` | whether a folder holds a file (or its folders do, `depth` levels down): the groovebox's first-start check |
 
 `OS/Storage/Settings.h`: `Settings` (`Load`, `RefreshFromCard`, `Has`, `GetString` / `GetInt` /
 `GetBool` with defaults and ranges, `SetString` / `SetInt` / `SetBool` / `Remove` in RAM, `Dirty`,

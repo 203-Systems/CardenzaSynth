@@ -344,6 +344,11 @@ void TestLegacyLayoutsRemainUntouched()
   assert(ListDirectory(synth.Projects()).empty() && ListDirectory(SharedSamplesDirectory()).empty());
   assert(ListDirectory(synth.Presets("DX7")).empty() && ListDirectory(synth.Presets("Juno")).empty());
   assert(ListDirectory(synth.Session()).empty());
+  // Empty folders hold no file; a file a level down counts only within `depth`.
+  assert(!HoldsFile(synth.Projects()) && !HoldsFile(synth.Presets(), 1) && !HoldsFile(JoinPath(Root(), "Missing"), 3));
+  WriteText(fs::path(synth.Presets("DX7")) / "user.ccpreset", "x");
+  assert(!HoldsFile(synth.Presets()) && HoldsFile(synth.Presets(), 1) && HoldsFile(synth.Presets("DX7")));
+  assert(RemoveFile(JoinPath(synth.Presets("DX7"), "user.ccpreset")) && !HoldsFile(synth.Presets(), 1));
   // The layout before 0.1.0 was in the same folder as protocol 2 (<card>/CardenzaSynth): it moved along
   // with it into Root(), unread and byte for byte. The development builds' Cardenza/ stays where it is.
   for (const auto& file : legacyFiles)
@@ -400,7 +405,7 @@ void TestRunWithoutCard()
   assert(!DecideCardAtStart() && CardMissingThisRun());
   CardenzaSim::Input::SetCardInserted(true);
   assert(!CardPresent() && !CardMounted() && CardCapacityBytes() == 0 && !EnsureSystemLayout());
-  assert(!Exists(settingsPath) && !IsDirectory(Root()) && ListDirectory(SystemDirectory()).empty());
+  assert(!Exists(settingsPath) && !IsDirectory(Root()) && ListDirectory(SystemDirectory()).empty() && !HoldsFile(SystemDirectory()));
   std::string text;
   assert(!ReadFileWithBackup(settingsPath, text, 1024) && !WriteFileAtomic(settingsPath, "x=1\n"));
   assert(!CreateDirectories(JoinPath(Root(), "New")) && !RemoveFile(settingsPath));

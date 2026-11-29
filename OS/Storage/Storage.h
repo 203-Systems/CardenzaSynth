@@ -117,6 +117,9 @@ struct DirectoryEntry {
 };
 // Entries of `path` without "." and "..", sorted by name. Empty when the folder is missing.
 std::vector<DirectoryEntry> ListDirectory(const std::string& path);
+// Whether `path` holds a file, or one of its folders does down to `depth` levels below it. Stops at
+// the first one; false when the folder is missing.
+bool HoldsFile(const std::string& path, int depth = 0);
 
 // Writes `contents` to `path` without ever leaving it half written: <path>.tmp is written and
 // closed first; an existing file stays as <path>.bak until the new one is in place, because FAT and
