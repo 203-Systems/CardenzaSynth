@@ -38,13 +38,15 @@ constexpr std::size_t kRows = static_cast<std::size_t>(Device::Keyboard::kRows);
 constexpr std::size_t kColumns = static_cast<std::size_t>(Device::Keyboard::kColumns);
 
 constexpr const char* kUsage =
-    "usage: CardenzaSimShot --script <file> --out <dir> [--scale N] [--root <dir>] [--no-card]\n"
+    "usage: CardenzaSimShot --script <file> --out <dir> [--scale N] [--root <dir>] [--no-card] [--app-arg <arg>]...\n"
     "  --script <file>  key script (.script/.simdebug format: wait/tap/down/up/screenshot/quit)\n"
     "  --out <dir>      directory for <name>.png and <name>.leds.txt (created if missing)\n"
     "  --scale N        nearest-neighbour upscale factor 1..4 (default 1)\n"
     "  --root <dir>     chdir here before boot; the card is <dir>/sdcard (docs/app-storage-protocol.md)\n"
     "                   (default: the caller's working directory)\n"
-    "  --no-card        start without the card: the run touches no card, as on the device\n";
+    "  --no-card        start without the card: the run touches no card, as on the device\n"
+    "  --app-arg <arg>  passed to the boot app's Setup (os::system::BootOptions; the device passes none),\n"
+    "                   e.g. --app-arg --no-first-run-demo: an empty card starts with an empty project\n";
 
 struct Options {
   fs::path scriptPath;
@@ -52,6 +54,7 @@ struct Options {
   fs::path rootDirectory;
   int scale = 1;
   bool noCard = false;
+  std::vector<std::string> appArgs;
 };
 
 bool ParseArguments(int argc, char** argv, Options& options, std::string& errorMessage)
@@ -78,7 +81,7 @@ bool ParseArguments(int argc, char** argv, Options& options, std::string& errorM
       options.noCard = true;
       continue;
     }
-    if (argument != "--script" && argument != "--out" && argument != "--scale" && argument != "--root")
+    if (argument != "--script" && argument != "--out" && argument != "--scale" && argument != "--root" && argument != "--app-arg")
     {
       errorMessage = "unknown argument '" + argument + "'";
       return false;
@@ -104,6 +107,10 @@ bool ParseArguments(int argc, char** argv, Options& options, std::string& errorM
     else if (argument == "--root")
     {
       options.rootDirectory = value;
+    }
+    else if (argument == "--app-arg")
+    {
+      options.appArgs.push_back(value);
     }
     else
     {
@@ -446,7 +453,9 @@ int main(int argc, char** argv)
   // The device's storage root is fixed on first use, so it follows the directory chosen above. The
   // system looks for the card once, as it starts.
   if (options.noCard) CardenzaSim::Input::SetCardInserted(false);
-  if (!os::system::Begin())
+  os::system::BootOptions boot;
+  boot.applicationArgs = options.appArgs;
+  if (!os::system::Begin(boot))
   {
     std::cerr << "CardenzaSimShot: failed to boot Cardenza runtime\n";
     return 1;

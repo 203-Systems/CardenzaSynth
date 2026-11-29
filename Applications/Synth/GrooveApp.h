@@ -26,7 +26,8 @@ namespace apps {
 // (volume, key lights and screen are the board's: CardenzaHAL's settings, the HOME menu's)
 // (os::storage). Neither changes when a project is loaded or created. The working state is the
 // autosave in Session/ (SessionStore): written once changes settle and on Suspend, restored by Setup.
-// A run that starts without a card says so and saves nothing (os::storage::CardMissingThisRun).
+// A start that finds nothing of this app opens the demo project LOFI RAIN instead (synth::demo). A
+// run that starts without a card says so and saves nothing (os::storage::CardMissingThisRun).
 class GrooveApp : public app::Application, public groove::Host {
 public:
   GrooveApp();
@@ -98,6 +99,10 @@ public:
 
   static constexpr std::array<synth::SynthEngineKind, synth::kSynthTrackCount> kDefaultKinds{{
       synth::SynthEngineKind::Drums, synth::SynthEngineKind::Juno, synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Sampler}};
+  // An app argument at boot (os::system::BootOptions): a first start opens an empty project, not the
+  // demo. For host tests and tools that script the screens from an empty project; the device never
+  // passes it.
+  static constexpr const char* kNoFirstRunDemoArg = "--no-first-run-demo";
 
 private:
   void ReadComputerMidi();
@@ -159,6 +164,9 @@ private:
   bool MakeRoom(std::string& message);
   bool RestoreSessionPatterns();
   bool RestoreSessionState();
+  // The first start (synth::demo::IsFirstRun): the demo project instead of an empty one, copied to
+  // Projects/ with a card. False when it could not be opened (the empty project stays).
+  bool OpenFirstRunDemo();
   bool Quiet(std::uint32_t now) const;
   void CheckCard(std::uint32_t now);
   void ApplyPendingSamples();

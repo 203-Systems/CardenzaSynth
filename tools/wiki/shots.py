@@ -193,7 +193,9 @@ def run_shots(sim_build, out_dir, work):
     # A fresh card every run: settings, projects and the autosaved working state from the last run
     # would change the screens.
     shutil.rmtree(work / "sdcard", ignore_errors=True)
-    subprocess.run([str(shot_tool), "--script", str(script), "--out", str(raw), "--scale", "2"], check=True,
+    subprocess.run([str(shot_tool), "--script", str(script), "--out", str(raw), "--scale", "2",
+                    # The screens start from an empty project, not the first-run demo a new card gets.
+                    "--app-arg", "--no-first-run-demo"], check=True,
                    cwd=work, stdout=subprocess.DEVNULL)
     leds = {}
     img = out_dir / "img"

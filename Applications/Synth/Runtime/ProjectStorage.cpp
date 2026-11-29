@@ -11,6 +11,7 @@
 #include <ostream>
 #include <set>
 #include <streambuf>
+#include <string_view>
 #include <sys/stat.h>
 #if defined(ESP_PLATFORM)
 #include <dirent.h>
@@ -276,6 +277,18 @@ ProjectResult WriteProject(const std::string& path, const ProjectData& project, 
   return ProjectResult::Ok;
 }
 
+// Reads bytes kept elsewhere (the first-run demo, in flash) as a stream without copying them.
+class ViewBuffer : public std::streambuf {
+public:
+  explicit ViewBuffer(std::string_view text) {
+    // The get area is only read: nothing puts characters back into it.
+    char* begin = const_cast<char*>(text.data());
+    setg(begin, begin, begin + text.size());
+  }
+};
+
+ProjectResult ReadProjectText(std::istream& file, ProjectData& destination);
+
 ProjectResult ReadProject(const std::string& path, ProjectData& destination) {
   // A backup is recoverable after interruption between the two rename operations.
   const std::string source = Exists(path) ? path : path + ".bak";
@@ -284,6 +297,10 @@ ProjectResult ReadProject(const std::string& path, ProjectData& destination) {
   if (info.st_size <= 0 || static_cast<std::size_t>(info.st_size) > kMaxProjectBytes) return ProjectResult::Invalid;
   std::ifstream file(source);
   if (!file) return ProjectResult::StorageError;
+  return ReadProjectText(file, destination);
+}
+
+ProjectResult ReadProjectText(std::istream& file, ProjectData& destination) {
   ProjectData project;
   project.sequence.reset(new (memory::slow) SynthSequencer::ProjectState);
   if (!project.sequence) return ProjectResult::NoMemory;
@@ -496,6 +513,13 @@ std::uint32_t ProjectFingerprint(const ProjectData& project) {
 ProjectResult LoadProjectFileAt(const std::string& path, ProjectData& destination) {
   if (path.empty()) return ProjectResult::Invalid;
   return ReadProject(path, destination);
+}
+
+ProjectResult LoadProjectText(std::string_view text, ProjectData& destination) {
+  if (text.empty() || text.size() > kMaxProjectBytes) return ProjectResult::Invalid;
+  ViewBuffer buffer(text);
+  std::istream stream(&buffer);
+  return ReadProjectText(stream, destination);
 }
 
 #if defined(CARDENZA_PROJECT_TEST_HOOKS)

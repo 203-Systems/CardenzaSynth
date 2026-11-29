@@ -69,6 +69,10 @@ if(DEFINED COMPONENT_DIR)
 
     # CardenzaBuildInfo.h: version, Git hash and build time (SETUP > SYSTEM, the log).
     cardenza_target_build_info(${COMPONENT_LIB} "${CARDENZA_ROOT}")
+    # LOFI RAIN, the project a new device opens with: read-only data in flash (nothing is written to
+    # internal flash; the card gets a copy at the first start).
+    include(${CARDENZA_ROOT}/cmake/EmbeddedFile.cmake)
+    cardenza_target_first_run_demo(${COMPONENT_LIB} "${CARDENZA_ROOT}")
     target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
     # A crash goes into the log ring before ESP-IDF prints it (Devices/Cardenza/DeviceLog.cpp).
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

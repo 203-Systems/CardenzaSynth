@@ -141,7 +141,8 @@ int main()
   std::filesystem::remove_all(root);
   std::filesystem::create_directories(root);
   std::filesystem::current_path(root);
-  if (!os::system::Begin()) return 1;
+  // The reference tables describe the default tracks, not the first-run demo's.
+  if (!os::system::Begin({{apps::GrooveApp::kNoFirstRunDemoArg}})) return 1;
   auto* app = dynamic_cast<apps::GrooveApp*>(os::system::ActiveApplication());
   if (app == nullptr) return 1;
   const groove::Controller& ui = app->Ui();

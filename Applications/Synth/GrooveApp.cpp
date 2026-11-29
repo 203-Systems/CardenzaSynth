@@ -22,6 +22,7 @@
 #include <filesystem>
 #endif
 
+#include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Applications/Synth/Runtime/SynthStorage.h"
 #include "Applications/Synth/UI/Groove/Render/Gfx.h"
@@ -166,7 +167,6 @@ std::uint32_t GrooveApp::NowMs() const
 
 void GrooveApp::Setup(const std::vector<std::string>& args)
 {
-  (void)args;
   if (initialized_) return;
   os::midi::Initialize();
   // What a computer plays over USB is not heard for now: the device is its microphone only (the user,
@@ -185,8 +185,11 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   ApplyMasterFx(synth::ProjectData::DefaultMasterFx());
   // Volume, key LEDs and screen are device settings: the system applied them at boot.
   RestorePlaySettings();
-  // The autosave is on the card: the working state comes back with it.
-  (void)RestoreSessionState();
+  // The autosave is on the card: the working state comes back with it. A start that finds nothing of
+  // this app (a new device, or a run without a card) opens the demo instead of an empty project; tests
+  // and tools that script the screens from an empty project boot with kNoFirstRunDemoArg.
+  const bool demo = std::find(args.begin(), args.end(), kNoFirstRunDemoArg) == args.end();
+  if (!RestoreSessionState() && demo && synth::demo::IsFirstRun()) (void)OpenFirstRunDemo();
   cardWasMounted_ = os::storage::CardMounted();
   if (cardWasMounted_)
   {
@@ -308,6 +311,34 @@ bool GrooveApp::RestoreSessionState()
   }
   synth::SessionStore::FinishRestore();
   return restored;
+}
+
+bool GrooveApp::OpenFirstRunDemo()
+{
+  // With a card, first a copy in Projects/ (FILES lists it, and the next start finds a project there,
+  // so even a demo that crashed the start would not be opened again).
+  const bool card = os::storage::CardMounted();
+  const bool copied = card && storageReady_ && synth::demo::CopyToProjects();
+  synth::ProjectData project;
+  std::string message = "unreadable";
+  const std::string name(synth::demo::kProjectName);
+  const bool opened = synth::demo::Load(project) == synth::ProjectResult::Ok && ReplaceSession(name, project, false, message, true);
+  std::printf("Groove: first start: demo %s %s%s\n", name.c_str(), opened ? "opened" : message.c_str(),
+              !card ? ", no card" : copied ? ", copied to Projects" : ", not copied");
+  if (!opened) return false;
+  groove::ProjectUiSettings ui = controller_.Settings();
+  ui.activeTrack = synth::kDefaultActiveTrack;
+  ApplyPlaySettings(project, ui);
+  // LOOP (the play mode is not project data): PLAY plays every track's first pattern, the main groove.
+  // Unsaved only when the card did not take the copy.
+  controller_.Restore(ui, name, card && !copied);
+  // Written to the autosave once the keys rest, as after a key: the next start goes on from there.
+  if (card)
+  {
+    sessionChanged_ = true;
+    sessionChangedAt_ = NowMs();
+  }
+  return true;
 }
 
 // Nothing that could be heard, and no finger on a key.

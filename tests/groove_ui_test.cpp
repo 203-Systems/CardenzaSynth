@@ -3979,7 +3979,9 @@ int main()
   std::filesystem::create_directories(root);
   std::filesystem::current_path(root);
 
-  assert(os::system::Begin());
+  // The workflows start from an empty project, not the first-run demo an empty card gets
+  // (app_lifecycle_test.cpp --first-run tests that).
+  assert(os::system::Begin({{apps::GrooveApp::kNoFirstRunDemoArg}}));
   auto* app = dynamic_cast<apps::GrooveApp*>(os::system::ActiveApplication());
   assert(app != nullptr);
   // Before the first Tick starts the boot animation, no working-keyboard frame may flash onto the

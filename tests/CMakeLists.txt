@@ -130,6 +130,8 @@ if(CARDENZA_GROOVE_UI)
   target_link_libraries(CardenzaAppLifecycleTests PRIVATE CardenzaSystem CardenzaSimDevice)
   add_test(NAME CardenzaAppLifecycleTests COMMAND CardenzaAppLifecycleTests)
   add_test(NAME CardenzaNoCardLifecycleTests COMMAND CardenzaAppLifecycleTests --no-card)
+  # A new device's first start: the demo project (LOFI RAIN) opens, plays, and is copied to the card once.
+  add_test(NAME CardenzaFirstRunTests COMMAND CardenzaAppLifecycleTests --first-run)
   list(APPEND cardenza_ui_tests CardenzaAppLifecycleTests)
 endif()
 
@@ -145,6 +147,7 @@ add_test(NAME CardenzaLedTests COMMAND CardenzaLedTests)
 add_test(NAME CardenzaSimShotSmoke
   COMMAND CardenzaSimShot --script ${CMAKE_CURRENT_SOURCE_DIR}/groove/tour.script
           --out ${CMAKE_CURRENT_BINARY_DIR}/shot-smoke --root ${CMAKE_CURRENT_BINARY_DIR}/shot-smoke-root --scale 2
+          --app-arg --no-first-run-demo
 )
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/shot-unknown-key.script "wait 1\ntap nosuchkey\n")
 add_test(NAME CardenzaSimShotRejectsUnknownKey

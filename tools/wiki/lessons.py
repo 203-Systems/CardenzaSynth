@@ -204,7 +204,9 @@ def run(guide, sim_build, work, img):
     shutil.rmtree(raw, ignore_errors=True)
     shutil.rmtree(work / "sdcard", ignore_errors=True)
     (work / "guide.script").write_text(script(guide))
-    subprocess.run([str(shot_tool), "--script", str(work / "guide.script"), "--out", str(raw), "--scale", "2"], check=True,
+    subprocess.run([str(shot_tool), "--script", str(work / "guide.script"), "--out", str(raw), "--scale", "2",
+                    # The screens start from an empty project, not the first-run demo a new card gets.
+                    "--app-arg", "--no-first-run-demo"], check=True,
                    cwd=work, stdout=subprocess.DEVNULL)
     failures = check(guide, (raw / "app.log").read_text())
     if failures:

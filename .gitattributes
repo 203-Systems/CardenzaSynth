@@ -1,0 +1,2 @@
+# The first-run demo is embedded byte for byte (cmake/EmbeddedFile.cmake): LF on every checkout.
+Applications/Synth/Demo/*.ccproj text eol=lf

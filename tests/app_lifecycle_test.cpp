@@ -2,26 +2,30 @@
 // boot on a card the 0.1.0 release wrote, change device settings, play settings and the session in the
 // groovebox, keep the working state on the card through power cuts, card trouble and app switches, and
 // check where everything was stored. `--no-card`: a start without a card, which touches no card for the
-// whole run and says so.
+// whole run and says so. `--first-run`: a new device's empty card, which opens the demo project.
 #include <algorithm>
 #include <array>
 #include <cassert>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Applications/Application.h"
 #include "Applications/Synth/GrooveApp.h"
+#include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
 #include "Applications/Synth/UI/Groove/Render/Animator.h"
 #include "Devices/CardenzaSim/SimulatorInput.h"
 #include "Devices/Device.h"
+#include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "OS/Storage/DeviceSettings.h"
 #include "OS/Storage/Settings.h"
 #include "OS/Storage/Storage.h"
@@ -141,6 +145,175 @@ void QuickSave()
   Key(2, 0, false);
 }
 
+// The first-run demo (synth::demo): what the groovebox holds after a start, LOFI RAIN as it is in the image.
+bool IsDemo(apps::GrooveApp& groove)
+{
+  using Kind = synth::SynthEngineKind;
+  const std::array<Kind, 4> kinds{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Dx7}};
+  const std::array<const char*, 4> presets{{"drums.808", "juno.a55", "dx7.rom1a.11", "dx7.rom1a.21"}};
+  for (std::size_t track = 0; track < kinds.size(); ++track)
+    if (groove.EngineKind(track) != kinds[track] || groove.Engine(track)->CurrentPresetId() != presets[track] ||
+        groove.Sequencer().ActivePattern(track) != 0)
+      return false;
+  return groove.Ui().State().projectName == "LOFI RAIN" && groove.Sequencer().Swing() == 62 && !groove.Sequencer().SongMode() &&
+         groove.Ui().State().track == 0 && groove.TrackLevel(0) == 58 && groove.TrackLevel(3) == 46;
+}
+
+// PLAY plays it: every track sounds within the first bar (the sequencer's clock runs in real time).
+void PlayDemo(apps::GrooveApp& groove)
+{
+  assert(!groove.Sequencer().Playing());
+  const std::uint32_t orphans = groove.EndedOrphanNotes();
+  std::array<std::int16_t, 256> block{};
+  // Frames with the audio they would have on the device (the notes reach the engines as blocks render).
+  const auto play = [&]() {
+    Frames();
+    synth::audio::RenderFrames(block.data(), block.size());
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  };
+  Tap(3, 13);  // PLAY
+  assert(groove.Sequencer().Playing());
+  std::array<bool, 4> heard{};
+  int peak = 0;
+  const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(4);
+  while (std::chrono::steady_clock::now() < until && !(heard[0] && heard[1] && heard[2] && heard[3] && peak > 3000))
+  {
+    play();
+    for (const std::int16_t sample : block) peak = std::max(peak, std::abs(static_cast<int>(sample)));
+    for (std::size_t track = 0; track < heard.size(); ++track) heard[track] = heard[track] || groove.TrackActivity(track) > 0.0f;
+  }
+  assert(heard[0] && heard[1] && heard[2] && heard[3] && peak > 3000);
+  Tap(3, 13);
+  assert(!groove.Sequencer().Playing());
+  // Stopped, every note ends with it (the safety net for notes nobody owns had nothing to do).
+  for (int frame = 0; frame < 40; ++frame) play();
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    const synth::audio::NoteSet held = synth::audio::HeldNotes(track);
+    assert(std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; }));
+  }
+  assert(groove.EndedOrphanNotes() == orphans);
+}
+
+// A start that finds nothing of the groovebox on the card opens the demo and copies it to Projects once;
+// the autosave takes over from there. A card with anything of the app on it keeps its behaviour.
+void TestFirstRun(const fs::path& root)
+{
+  const fs::path card = root / "sdcard";
+  const fs::path product = card / "Apps" / "CardenzaSynth";
+  const fs::path copy = product / "Projects" / "LOFI RAIN.ccproj";
+  const fs::path sessionFolder = product / "Session";
+  const fs::path autosave = sessionFolder / "autosave.ccproj";
+  const std::string demo(synth::demo::ProjectText());
+  // The image carries the bundled file as it is, and it reads as a project of this firmware.
+  assert(demo.rfind("CARDENZA_PROJECT 7\n", 0) == 0 && demo.size() > 6000 && demo.back() == '\n');
+  {
+    synth::ProjectData project;
+    assert(synth::demo::Load(project) == synth::ProjectResult::Ok && project.sequence->bpm == 82 && project.sequence->songLength == 9);
+  }
+
+  // A new device: an empty card.
+  RegisterBlankApp();
+  os::system::UseClock(&FakeClock);
+  assert(os::system::Begin());
+  auto* groove = &Groove();
+  assert(IsDemo(*groove) && groove->Sequencer().Tempo() == 82 && !groove->Ui().State().dirty);
+  assert(groove->Ui().TopModal() == nullptr && groove->Ui().State().scene == groove::Scene::Instrument);
+  // In FILES, as it is in the image.
+  assert(ReadText(copy) == demo && !fs::exists(fs::path(copy).concat(".bak")));
+  const auto projects = groove->ListProjects();
+  assert(projects.size() == 1 && projects[0] == "LOFI RAIN");
+  const auto copied = fs::last_write_time(copy);
+  PlayDemo(*groove);
+
+  // Untouched, it is in the autosave a moment later: the next start goes on with it.
+  const fs::path cut = root / "power-cut";
+  const auto restart = [&](bool powerCut) {
+    // The switch stands in for the restart. A power cut: the card is put back to what it held before
+    // (the switch itself writes the autosave, as Suspend does).
+    if (powerCut) CopyFolder(sessionFolder, cut);
+    SwitchTo(kBlankId);
+    if (powerCut) CopyFolder(cut, sessionFolder);
+    SwitchTo("Cardenza/Synth");
+    groove = &Groove();
+    Frames();
+  };
+  gNow += 2000;
+  Frames(4);
+  assert(Contains(ReadText(autosave), "\nSEQ 82 62\n") && Contains(ReadText(sessionFolder / "autosave.txt"), "name=LOFI RAIN\n"));
+  // Worked on, then the power goes: the next start restores the autosave, not the demo again.
+  Key(2, 0, true);
+  Tap(0, 6);  // FN + 6: BPM + 1
+  Key(2, 0, false);
+  assert(groove->Sequencer().Tempo() == 83 && groove->Ui().State().dirty);
+  Frames(140);
+  assert(Contains(ReadText(autosave), "\nSEQ 83 62\n"));
+  restart(true);
+  assert(groove->Ui().State().projectName == "LOFI RAIN" && groove->Sequencer().Tempo() == 83 && groove->Ui().State().dirty);
+  // The copy was made once: the starts after the first one leave it alone.
+  assert(ReadText(copy) == demo && fs::last_write_time(copy) == copied);
+  // NEW is the empty project, as ever.
+  {
+    groove::ProjectUiSettings ui;
+    std::string message;
+    assert(groove->NewProject(ui, message));
+    for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track) assert(groove->EngineKind(track) == apps::GrooveApp::kDefaultKinds[track]);
+    groove->Ui().Restore(ui, "");
+  }
+
+  // Anything of the app on the card is not a first start: no demo, no copy, the working state as before.
+  const auto startWith = [&](const std::map<std::string, std::string>& files) {
+    SwitchTo(kBlankId);
+    for (const char* folder : {"Projects", "Presets", "Session"}) fs::remove_all(product / folder);
+    fs::remove(product / "Settings" / "synth.cfg");
+    for (const auto& [path, text] : files) WriteText(product / path, text);
+    SwitchTo("Cardenza/Synth");
+    groove = &Groove();
+    Frames();
+  };
+  const auto emptyProject = [&]() {
+    for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+      if (groove->EngineKind(track) != apps::GrooveApp::kDefaultKinds[track]) return false;
+    return groove->Ui().State().projectName.empty() && !fs::exists(copy);
+  };
+  // Empty again (a new card): the demo again. A lesson sets it aside and brings it back like any other
+  // working state.
+  startWith({});
+  assert(IsDemo(*groove) && ReadText(copy) == demo);
+  CardenzaSim::Input::SendComputerApp("GE");
+  Frames(2);
+  std::string reply, said;
+  while (CardenzaSim::Input::TakeDeviceApp(said)) reply += said + "|";
+  assert(Contains(reply, "GE1") && groove->Ui().State().projectName.empty() && groove->EngineKind(3) == synth::SynthEngineKind::Sampler);
+  CardenzaSim::Input::SendComputerApp("GX");
+  Frames(2);
+  assert(IsDemo(*groove));
+  // An autosave alone (the demo's copy deleted): restored.
+  Frames(140);
+  const std::string kept = ReadText(autosave);
+  const std::string keptInfo = ReadText(sessionFolder / "autosave.txt");
+  assert(Contains(kept, "\nSEQ 82 62\n"));
+  startWith({{"Session/autosave.ccproj", kept}, {"Session/autosave.txt", keptInfo}});
+  assert(IsDemo(*groove) && !fs::exists(copy));
+  // The app's settings alone, a project alone, a preset alone, a sample take alone: an empty project.
+  startWith({{"Settings/synth.cfg", "keys.select=1\n"}});
+  assert(emptyProject() && groove->Ui().Settings().keyboard.multiSelect);
+  startWith({{"Projects/MINE.ccproj", "CARDENZA_PROJECT 4\n"}});
+  assert(emptyProject() && ReadText(product / "Projects" / "MINE.ccproj") == "CARDENZA_PROJECT 4\n");
+  startWith({{"Presets/DX7/user.ccpreset", "x"}});
+  assert(emptyProject());
+  startWith({{"Session/take-2.wav", "RIFF not really a wave"}});
+  assert(emptyProject());
+  // A file of that name is never replaced.
+  WriteText(copy, "mine\n");
+  assert(!synth::demo::CopyToProjects() && ReadText(copy) == "mine\n");
+  fs::remove(copy);
+  assert(synth::demo::CopyToProjects() && ReadText(copy) == demo);
+
+  os::system::Shutdown();
+  std::cout << "First-run lifecycle passed\n";
+}
+
 // No card at the start: the whole run makes no card operation, even after a card goes in, and the
 // screen says that nothing will be saved.
 void TestNoCardBoot(const fs::path& root)
@@ -163,7 +336,9 @@ void TestNoCardBoot(const fs::path& root)
   auto* groove = &Groove();
   // The defaults, not the card's (the volume is the board's: never the card's 47).
   assert(groove->MasterVolume() != 47 && groove->ScreenTheme() == os::storage::kDefaultTheme);
-  assert(!groove->Ui().Settings().keyboard.multiSelect && groove->Ui().State().projectName.empty());
+  assert(!groove->Ui().Settings().keyboard.multiSelect);
+  // Nothing to restore: every start without a card is a first one, with the demo (copied nowhere).
+  assert(IsDemo(*groove) && groove->Sequencer().Tempo() == 82 && !groove->Ui().State().dirty);
   assert(!groove->QuerySystem().storageReady);
 
   // The notice is there at the start and still there after the boot animation, until ENTER.
@@ -190,7 +365,7 @@ void TestNoCardBoot(const fs::path& root)
   groove::ProjectUiSettings ui;
   assert(!groove->LoadProject("ON CARD", ui, message) && message == "NO SD CARD");
   QuickSave();
-  assert(groove->Ui().State().toast.text == "NO SD CARD" && groove->Ui().State().projectName.empty());
+  assert(groove->Ui().State().toast.text == "NO SD CARD" && groove->Ui().State().projectName == "LOFI RAIN");
   // The guide has nowhere to keep the working state.
   CardenzaSim::Input::SendComputerApp("GE");
   Frames(2);
@@ -240,6 +415,13 @@ int main(int argc, char** argv)
     std::cerr << "Lifecycle tests require an isolated card under their temporary working directory\n";
     return 1;
   }
+  if (argc == 2 && std::string(argv[1]) == "--first-run")
+  {
+    TestFirstRun(root);
+    fs::current_path(fs::temp_directory_path());
+    fs::remove_all(root);
+    return 0;
+  }
   if (argc == 2 && std::string(argv[1]) == "--no-card")
   {
     TestNoCardBoot(root);
@@ -277,6 +459,9 @@ int main(int argc, char** argv)
   auto* groove = &Groove();
   assert(!fs::exists(legacy) && fs::is_regular_file(product / "Projects" / "OLD SONG.ccproj"));
   assert(groove->Ui().TopModal() == nullptr);  // no notice with a card
+  // The card of an older firmware (moved into the app's folder first) is not a first start: no demo.
+  assert(groove->Ui().State().projectName.empty() && groove->EngineKind(3) == synth::SynthEngineKind::Sampler);
+  assert(!fs::exists(product / "Projects" / "LOFI RAIN.ccproj"));
   assert(groove->MasterVolume() != 85 && Device::LED::GlobalBrightness() != 9 && os::storage::kDefaultOutputVolume == 70);
   assert(groove->Ui().Settings().keyboard.multiSelect);
 

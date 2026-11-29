@@ -20,3 +20,11 @@ The output includes the score, MIDI, composition metadata, four mono stems, a na
 Run `build/demo/CardenzaDemo outputs/neon-circuit/score.txt export` to save and read back four `.ccproj` loop projects. They are written under `sdcard/Apps/CardenzaSynth/Projects/` in the current working directory. Each project contains eight patterns per track, with Drop, Intro, Break or Build selected initially. Copy the projects to the card's `Apps/CardenzaSynth/Projects/` directory (see `docs/app-storage-protocol.md`) and load them through `SYS > PROJ`. Hardware playback loops the selected patterns; the firmware has no automatic Song/Chain arrangement.
 
 Generated audio, captures, firmware and backups under `outputs/` are local artifacts and are ignored by Git.
+
+# LOFI RAIN (the first-run demo)
+
+`lofi_rain.py` (plain Python, no NumPy) writes LOFI RAIN, the four-track lo-fi project (82 BPM; 808 drums, Juno bass, DX7 e-piano and vibes) a new device opens with. The firmware and the simulators carry its output, `Applications/Synth/Demo/lofi-rain.ccproj`, read-only in the image (AGENT.md, Storage Rules). After a change, write it again and run the host tests (`CardenzaFirstRunTests` loads and plays it):
+
+```sh
+python3 tools/demo/lofi_rain.py Applications/Synth/Demo/lofi-rain.ccproj
+```

@@ -20,7 +20,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     system.cfg                 device settings and the storage protocol version (the OS's)
     synth.cfg                  the groovebox's settings (SELECT, rec.gain)
   Projects/
-    <name>.ccproj              projects
+    <name>.ccproj              projects (LOFI RAIN.ccproj: the demo, copied there at the first start)
   Presets/
     DX7/user.ccpreset          the user preset bank of each engine
     Juno/user.ccpreset
@@ -250,6 +250,18 @@ project under the name of the one before.
   writes nothing while its practice project runs, and restores it when it ends. Without a card the
   guide does not start.
 - Without a card at the start there is no autosave: nothing is restored and nothing written.
+
+**First start.** A start that finds nothing of the groovebox opens the demo project LOFI RAIN instead
+of an empty one (the user, 2026-11-29), so that PLAY plays music on a new device: a run without a card,
+or a card whose app folder (after an older firmware's folder moved into it, section 8) holds no file
+in `Session/`, no `Settings/synth.cfg`, no file in `Projects/` and none below `Presets/`. It is checked
+only when no autosave was restored; `Settings/system.cfg` and `Logs/` do not count (the system writes
+them before the app starts), and a card that was there at the start but does not answer is not a first
+start. The demo is a format 7 project kept read-only in the firmware image, never in internal flash.
+With a card it is first written to `Projects/LOFI RAIN.ccproj` (atomically, and never over a file of
+that name), so FILES lists it and the next start is not a first one; then the autosave is written
+once the keys rest, as after any change, and every later start restores it. A run without a card
+opens it at every start and writes nothing. NEW makes the empty project as always.
 
 The 0.1.0 release wrote `Session/session.ccproj` and `session.cfg` on suspend instead. They are
 neither read nor removed.

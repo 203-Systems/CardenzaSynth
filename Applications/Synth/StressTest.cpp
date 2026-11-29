@@ -3,6 +3,7 @@
 #if defined(CARDENZA_STRESS_TEST) && defined(ESP_PLATFORM)
 
 #include "Applications/Synth/GrooveApp.h"
+#include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
 #include "Devices/Device.h"
@@ -18,6 +19,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -327,7 +329,7 @@ synth::ProjectData MakeProject(Variant variant)
   return project;
 }
 
-bool WriteFixture(const std::string& name, const char* text)
+bool WriteFixture(const std::string& name, std::string_view text)
 {
   const std::string path = synth::storage::ProjectDirectory() + "/" + name + ".ccproj";
   std::ofstream file(path, std::ios::trunc);
@@ -362,6 +364,8 @@ std::vector<Scenario> BuildScenarios()
   add("idle-new", Kind::Idle, Variant::None, 10);
   add("old-v1", Kind::Fixture, Variant::None, 8, std::string(kPrefix) + "OLD-V1");
   add("old-0.1.0", Kind::Fixture, Variant::None, 15, std::string(kPrefix) + "OLD-DEMO2");
+  // LOFI RAIN, the project a new device opens with (synth::demo), played as PLAY plays it there.
+  add("demo", Kind::Fixture, Variant::None, 30, std::string(kPrefix) + "DEMO");
   add("dx7-chords", Kind::Generated, Variant::Dx7Chords, 30);
   add("juno-pads", Kind::Generated, Variant::JunoPads, 30);
   add("drums-300bpm", Kind::Generated, Variant::DrumsFast, 25);
@@ -930,7 +934,13 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
     case Kind::Card:
     {
       if (scenario.kind == Kind::Fixture)
-        (void)WriteFixture(scenario.project, scenario.name == "old-v1" ? kStressFixtureV1 : kStressFixtureRelease);
+      {
+        // By the project's name, which a repeated scenario (`old-v1#2`) keeps.
+        const std::string& project = scenario.project;
+        (void)WriteFixture(project, project == std::string(kPrefix) + "OLD-V1" ? std::string_view(kStressFixtureV1)
+                                    : project == std::string(kPrefix) + "DEMO" ? synth::demo::ProjectText()
+                                                                               : std::string_view(kStressFixtureRelease));
+      }
       bool loaded = false;
       Operation([&] { loaded = Load(app, scenario.project, message); });
       if (!loaded)

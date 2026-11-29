@@ -30,6 +30,7 @@ function(cardenza_collect_synth_app_cpp_sources root_dir out_var)
             ${root_dir}/Applications/Synth/GrooveApp.cpp
             ${root_dir}/Applications/Synth/GrooveAppGuide.cpp
             ${root_dir}/Applications/Synth/StressTest.cpp
+            ${root_dir}/Applications/Synth/Runtime/FirstRunDemo.cpp
             ${root_dir}/Applications/Synth/Runtime/SessionStore.cpp
             ${root_dir}/Applications/Synth/UI/Groove/GrooveController.cpp
             ${root_dir}/Applications/Synth/UI/Groove/GrooveGuide.cpp

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Applications/Synth/Runtime/Sequencer/SynthSequencer.h"
@@ -93,6 +94,8 @@ ProjectResult RenameProjectFile(const std::string& from, const std::string& to);
 // and keeps a backup until the new file is in place; loading falls back to that backup.
 ProjectResult SaveProjectFileAt(const std::string& path, const ProjectData& project);
 ProjectResult LoadProjectFileAt(const std::string& path, ProjectData& project);
+// The same format from bytes in memory (the first-run demo, read-only in the image), not copied.
+ProjectResult LoadProjectText(std::string_view text, ProjectData& project);
 // A hash of the bytes the project's file would hold, never 0: tells whether a file written from it would
 // change anything. Costs about what writing the file costs, without the card.
 std::uint32_t ProjectFingerprint(const ProjectData& project);
