@@ -96,6 +96,14 @@ protected:
   virtual bool ShouldSyncParameterToRuntime(const SynthParameterInfo& parameter) const;
   virtual bool ShouldSyncParameterOnPresetLoad(const SynthParameterInfo& parameter) const;
   virtual int FactoryParameterValue(const std::string& presetId, const SynthParameterInfo& parameter) const;
+  // The runtime was just given this engine's kind, preset and parameters: an engine that has more to
+  // hand it (the SoundFont engine's patch) does it here.
+  virtual void OnRuntimeSynced();
+  // The track this engine plays on, static_cast<std::size_t>(-1) before Init.
+  std::size_t EngineIndex() const { return engineIndex_; }
+  // The factory or registered preset the state is based on (a user preset's base, else the current
+  // preset itself): what the runtime was told to load (the SoundFont engine's patch).
+  const std::string& BasePresetId() const { return basePresetId_; }
 
 private:
   static constexpr std::size_t kNoFactoryPreset = static_cast<std::size_t>(-1);

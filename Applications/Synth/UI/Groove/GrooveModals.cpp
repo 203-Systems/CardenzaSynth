@@ -1,5 +1,7 @@
 #include "Applications/Synth/UI/Groove/GrooveController.h"
+#include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 
 #include <algorithm>
 #include <cctype>
@@ -99,7 +101,10 @@ void Controller::ApplyPreset(const std::string& presetId)
   if (!previewed && !engine->LoadPreset(presetId))
   {
     EndPresetPreview(true);
-    ShowToast("PRESET UNAVAILABLE", ToastKind::Error);
+    // A SoundFont patch says why it was not loaded (too big for the memory, the card): the track goes
+    // on with the one it had.
+    const auto* font = synth::SoundFontSynthEngine::From(engine);
+    ShowToast(font != nullptr && !font->LoadMessage().empty() ? font->LoadMessage() : std::string("PRESET UNAVAILABLE"), ToastKind::Error);
     return;
   }
   preview_.reset();
@@ -139,6 +144,7 @@ std::string Controller::PresetHeard() const
 void Controller::QueuePresetAudition()
 {
   state_.presetAudition.dueAt = std::max<std::uint32_t>(1, state_.now + kPresetAuditionRestMs);
+  state_.presetAudition.waitsForPatch = false;
 }
 
 void Controller::EndPresetAuditionNote()
@@ -155,7 +161,23 @@ void Controller::PresetAuditionTick()
   const Modal* modal = TopModal();
   const bool browsing = modal != nullptr && modal->kind == ModalKind::PresetBrowser;
   if (audition.note != kNoNote && (!browsing || state_.now >= audition.offAt)) EndPresetAuditionNote();
-  if (!browsing) audition.dueAt = 0;
+  if (!browsing)
+  {
+    audition.dueAt = 0;
+    audition.waitsForPatch = false;
+  }
+  const auto* font = synth::SoundFontSynthEngine::From(ActiveEngine());
+  if (audition.waitsForPatch)
+  {
+    // A SoundFont patch on trial is read in the background: its note once it is there. One that did
+    // not load (the sound before came back, the toast says why) plays none.
+    if (font != nullptr && font->Loading()) return;
+    audition.waitsForPatch = false;
+    const ListItem* row = modal->Row(modal->cursor);
+    if (font == nullptr || row == nullptr || row->id != font->CurrentPresetId()) return;
+    PlayAuditionNote();
+    return;
+  }
   if (audition.dueAt == 0 || state_.now < audition.dueAt) return;
   audition.dueAt = 0;
   // The last audition's note ends before another preset goes on the track (as pads do before a load).
@@ -164,6 +186,17 @@ void Controller::PresetAuditionTick()
   // note the bottom-left pad plays there: the keyboard's lowest key, or the first drum on a drum track.
   // It waits behind the preset's voices on the render thread, as a pad's note would.
   PreviewPreset();
+  if (font != nullptr && font->Loading())
+  {
+    audition.waitsForPatch = true;
+    return;
+  }
+  PlayAuditionNote();
+}
+
+void Controller::PlayAuditionNote()
+{
+  PresetAudition& audition = state_.presetAudition;
   int note = 0;
   // A chop plays its picked slice (on 16 slices the bottom-left pad plays none).
   if (ChopTrack()) note = synth::ChopSliceNote(ChopSlice());
@@ -200,7 +233,8 @@ void Controller::PreviewPreset()
   if (!engine->LoadPreset(id))
   {
     EndPresetPreview(true);
-    ShowToast("PRESET UNAVAILABLE", ToastKind::Error);
+    const auto* font = synth::SoundFontSynthEngine::From(engine);
+    ShowToast(font != nullptr && !font->LoadMessage().empty() ? font->LoadMessage() : std::string("PRESET UNAVAILABLE"), ToastKind::Error);
     return;
   }
   preview_->loaded = id;
@@ -240,6 +274,20 @@ void Controller::ShowNoCardNotice()
 {
   OpenConfirm(ConfirmPurpose::Notice, "NO SD CARD", "NOTHING WILL BE SAVED\nINSERT A CARD AND RESTART TO SAVE", false);
   std::printf("ui: no SD card: nothing will be saved\n");
+}
+
+bool Controller::ShowMissingFiles(const MissingProjectFiles& missing)
+{
+  Modal notice;
+  notice.kind = ModalKind::Confirm;
+  notice.confirmPurpose = ConfirmPurpose::Notice;
+  notice.title = "MISSING FILES";
+  for (std::size_t track = 0; track < missing.size(); ++track)
+    if (!missing[track].empty()) notice.items.push_back({"T" + std::to_string(track + 1), missing[track], false});
+  if (notice.items.empty()) return false;
+  for (const ListItem& row : notice.items) std::printf("ui: missing file: %s %s\n", row.id.c_str(), row.label.c_str());
+  OpenModal(std::move(notice));
+  return true;
 }
 
 void Controller::OpenPresetBrowser()
@@ -300,16 +348,51 @@ void Controller::OpenEnginePicker()
   Modal modal;
   modal.kind = ModalKind::EnginePicker;
   const auto current = ActiveKind();
-  // Four to a row of the GRID (the title takes the first row): FM7 HERA SAMPLE DRUMS / CHOP.
-  const std::array<synth::SynthEngineKind, 5> kinds{{synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Juno,
+  // Four to a row of the GRID (the title takes the first row): FM7 HERA SAMPLE DRUMS / CHOP SFONT.
+  const std::array<synth::SynthEngineKind, 6> kinds{{synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Juno,
                                                       synth::SynthEngineKind::Sampler, synth::SynthEngineKind::Drums,
-                                                      synth::SynthEngineKind::Chop}};
+                                                      synth::SynthEngineKind::Chop, synth::SynthEngineKind::SoundFont}};
   for (std::size_t index = 0; index < kinds.size(); ++index)
   {
     modal.items.push_back({std::to_string(static_cast<int>(kinds[index])), std::string(EngineShortName(kinds[index])), kinds[index] == current});
     if (kinds[index] == current) modal.cursor = index;
   }
   OpenModal(std::move(modal));
+}
+
+// The file of a SoundFont track: the .sf2 files on the card.
+void Controller::OpenFontBrowser()
+{
+  const synth::SoundFontSynthEngine* font = synth::SoundFontSynthEngine::From(ActiveEngine());
+  if (font == nullptr) return;
+  Modal modal;
+  modal.kind = ModalKind::FontBrowser;
+  modal.title = "FONT";
+  for (const std::string& file : host_.ListSoundFonts()) modal.items.push_back({file, synth::SoundFontLabel(file), file == font->FontFileName()});
+  if (modal.items.empty())
+  {
+    // Nothing to choose from: where the files go, instead of an empty list.
+    ShowToast("NO .SF2 IN SOUNDFONTS FOLDER", ToastKind::Error);
+    return;
+  }
+  for (std::size_t index = 0; index < modal.items.size(); ++index)
+    if (modal.items[index].marked) modal.cursor = index;
+  OpenModal(std::move(modal));
+}
+
+void Controller::ApplySoundFont(const std::string& fileName)
+{
+  ReleaseAllPads();
+  std::string message;
+  const bool loaded = host_.SetSoundFont(state_.track, fileName, message);
+  // The file is the track's from here on even when its first patch did not fit.
+  MarkDirty();
+  if (!loaded)
+  {
+    ShowToast(message.empty() ? "FONT NOT LOADED" : message, ToastKind::Error);
+    return;
+  }
+  ShowToast("FONT " + synth::SoundFontLabel(fileName), ToastKind::Ok);
 }
 
 void Controller::OpenSampleBrowser()
@@ -356,6 +439,7 @@ void Controller::ModalAdjust(int delta, bool coarse)
     case ModalKind::EnginePicker:
     case ModalKind::SampleBrowser:
     case ModalKind::SampleOptions:
+    case ModalKind::FontBrowser:
     {
       if (modal->Count() == 0) return;
       const int count = static_cast<int>(modal->Count());
@@ -463,6 +547,16 @@ void Controller::ModalEnter()
         Top()->payload = file;
       }
       else OpenConfirm(ConfirmPurpose::DeleteSample, "DELETE " + Upper(file) + "?", "THE WAV FILE IS REMOVED FROM THE CARD", true, file);
+      return;
+    }
+    case ModalKind::FontBrowser:
+    {
+      if (modal->items.empty()) return;
+      const std::string file = modal->items[modal->cursor].id;
+      CloseModal();
+      // Nothing is lost by another file (the TONE settings stay, the track goes on with the patch of
+      // the same number): no question.
+      ApplySoundFont(file);
       return;
     }
     case ModalKind::SampleRecord:

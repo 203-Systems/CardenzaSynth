@@ -18,9 +18,12 @@ enum class SynthEngineKind {
   Drums = 4,
   // One sample cut into slices: a pad plays a part of the file, never a pitch (ChopSynthEngine).
   Chop = 8,
+  // One patch of a SoundFont (.sf2) file on the card, rendered by the runtime itself
+  // (SoundFontSynthEngine, Library/Synth/Audio/SoundFont, docs/sf2-engine-design.md).
+  SoundFont = 9,
 };
 // One more than the highest kind: tables indexed by kind.
-inline constexpr std::size_t kSynthEngineKindCount = 9;
+inline constexpr std::size_t kSynthEngineKindCount = 10;
 // The kinds every firmware since 0.1.0 knows.
 constexpr bool IsLegacyEngineKind(SynthEngineKind kind)
 {
@@ -29,12 +32,18 @@ constexpr bool IsLegacyEngineKind(SynthEngineKind kind)
 // The kinds this firmware builds.
 constexpr bool IsKnownEngineKind(SynthEngineKind kind)
 {
-  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Chop;
+  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Chop || kind == SynthEngineKind::SoundFont;
 }
 // Engines whose track plays a file of the card (Samples/): the sampler and the chop.
 constexpr bool EnginePlaysSample(SynthEngineKind kind)
 {
   return kind == SynthEngineKind::Sampler || kind == SynthEngineKind::Chop;
+}
+// Engines whose track names a file of the card by file name (ProjectData::samples): a sample, or the
+// SoundFont engine's .sf2 (in SoundFonts/, never a sample: no sampler plays it).
+constexpr bool EngineNamesFile(SynthEngineKind kind)
+{
+  return EnginePlaysSample(kind) || kind == SynthEngineKind::SoundFont;
 }
 
 enum class OverlayPage {

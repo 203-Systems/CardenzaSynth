@@ -9,6 +9,10 @@
 #include "Library/Synth/Audio/SynthFx.h"
 #include "Library/Synth/Core/SynthTypes.h"
 
+namespace synth::audio::sf2 {
+class Program;
+}
+
 namespace synth::audio {
 
 inline constexpr std::uint32_t kSampleRate = 44100;
@@ -27,6 +31,14 @@ void EnsureEngine(std::size_t engineIndex, SynthEngineKind kind);
 void SetEnginePreset(std::size_t engineIndex, std::string_view presetId);
 void SetEngineParameter(std::size_t engineIndex, std::string_view parameterId, int value);
 void SetSamplerFrames(std::size_t engineIndex, SharedSampleBuffer frames, std::uint32_t sampleRate);
+// A SoundFont track's patch (Library/Synth/Audio/SoundFont/Sf2Program.h), null for none. The notes it
+// plays fade out (a control step) and the next ones play the new patch; the track's events wait
+// meanwhile, so none is lost. Queued like every other call; dropped when the track is no SoundFont
+// track by then. The caller may let go of its own references at once: the render thread never frees a
+// patch, it hands the ones it lets go of back to CollectSoundFontPrograms.
+void SetSoundFontProgram(std::size_t engineIndex, std::shared_ptr<const sf2::Program> program);
+// Frees the patches the render thread let go of. The UI thread, every frame (SynthRack does).
+void CollectSoundFontPrograms();
 // Sound from outside the synth (a computer playing over USB), mixed in before the output stage at
 // unity gain: interleaved stereo int16 frames, the number given back. Null for none.
 using LineInput = std::size_t (*)(std::int16_t* stereoFrames, std::size_t frameCount);
@@ -56,6 +68,8 @@ struct RenderModel {
   float dx7Micros = 0.0f;
   float junoMicros = 0.0f;
   float drumsMicros = 0.0f;
+  // A voice of the dearest SoundFont track (each track learns its own: its patch decides it); 0 with none.
+  float soundFontMicros = 0.0f;
   float overheadMicros = 0.0f;
   float budgetScale = 1.0f;
 };

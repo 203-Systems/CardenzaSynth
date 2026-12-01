@@ -91,8 +91,10 @@ struct StoredTrack {
 };
 
 // What older firmware plays in place of an engine it does not have: a chop's file on the sampler (the
-// whole file, a key a pitch), any other engine a HERA pad. The sound keeps its name (at most 48
-// characters, what older engines accept), nothing else: older engines refuse parameters they do not have.
+// whole file, a key a pitch), any other engine a HERA pad (a SoundFont track too: its .sf2 is no sample
+// a sampler could play, so its file name stays in the engine file). The sound keeps its name (at most
+// 48 characters, what older engines accept), nothing else: older engines refuse parameters they do not
+// have.
 StoredTrack FallbackTrack(SynthEngineKind kind, const SynthEngineState& state, const std::string& sample) {
   StoredTrack fallback;
   const bool samples = EnginePlaysSample(kind);
@@ -177,8 +179,10 @@ bool ValidMetadata(const ProjectData& project) {
     if (!IsProjectEngineKind(static_cast<int>(project.kinds[track])) ||
         state.basePresetId.empty() || !ValidText(state.basePresetId, 128) || !ValidText(state.presetId, 128) ||
         !ValidText(state.presetName, 64) || state.values.size() > 128) return false;
+    // The track's file: a sample (sampler, chop) or a SoundFont track's .sf2 (only ever in the engine
+    // file: the .ccproj's fallback for it, a HERA pad, has none).
     const auto& sample = project.samples[track];
-    if (!sample.empty() && (!EnginePlaysSample(project.kinds[track]) || !ValidText(sample, 96) ||
+    if (!sample.empty() && (!EngineNamesFile(project.kinds[track]) || !ValidText(sample, 96) ||
         sample == "." || sample == ".." || sample.find_first_of("/\\:\r\n") != std::string::npos)) return false;
     for (const auto& parameter : state.values)
       if (parameter.first.empty() || !ValidText(parameter.first, 64)) return false;

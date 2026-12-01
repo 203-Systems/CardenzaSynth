@@ -47,6 +47,7 @@ std::string SampleDirectory() { return (storageRoot / "Sample").string(); }
 std::string ProjectDirectory() { return (storageRoot / "Project").string(); }
 std::string PresetDirectory(std::string_view instrument) { return (storageRoot / "Preset" / std::string(instrument)).string(); }
 std::string SessionDirectory() { return (storageRoot / "Session").string(); }
+std::string SoundFontDirectory() { return (storageRoot / "SoundFonts").string(); }
 bool EnsureLayout() {
   std::error_code error;
   for (const char* directory : {"Sample", "Project", "Session", "Preset/DX7", "Preset/Juno", "Preset/Sampler", "Preset/Drums"}) {
@@ -98,6 +99,8 @@ void EnsureEngine(std::size_t, SynthEngineKind) {}
 void SetEnginePreset(std::size_t, std::string_view) {}
 void SetEngineParameter(std::size_t, std::string_view, int) {}
 void SetSamplerFrames(std::size_t index, SharedSampleBuffer sample, std::uint32_t) { audioSamples.at(index) = std::move(sample); }
+void SetSoundFontProgram(std::size_t, std::shared_ptr<const sf2::Program>) {}
+void CollectSoundFontPrograms() {}
 void NoteOn(std::size_t index, std::uint8_t note, std::uint8_t velocity) {
   audioLastNotes.at(index) = note;
   audioLastVelocities.at(index) = velocity;

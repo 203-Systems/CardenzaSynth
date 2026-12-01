@@ -21,6 +21,7 @@
 #include "Applications/Application.h"
 #include "Applications/Synth/GrooveApp.h"
 #include "Applications/Synth/Runtime/FirstRunDemo.h"
+#include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
 #include "Applications/Synth/UI/Groove/Render/Animator.h"
 #include "Devices/CardenzaSim/SimulatorInput.h"
@@ -931,6 +932,60 @@ int main(int argc, char** argv)
     const auto before = snapshot();
     Frames(4000);
     assert(snapshot() == before);
+  }
+
+  // An autosave whose files are not on the card (a SoundFont track's .sf2, a chop's and a sampler's
+  // samples): the start restores the rest and says which, in a notice still there after the boot
+  // animation. The tracks keep the names, so a save keeps them, until the files come back or the
+  // tracks get others.
+  SwitchTo(kBlankId);
+  assert(fs::is_regular_file(autosave) && fs::is_regular_file(autosaveInfo));
+  {
+    synth::ProjectData recovered;
+    assert(synth::LoadProjectFileAt(autosave.string(), recovered) == synth::ProjectResult::Ok);
+    recovered.kinds[1] = synth::SynthEngineKind::SoundFont;
+    recovered.engines[1] = {"sf.0.5", "sf.0.5", "000:005 Short", {}};
+    recovered.samples[1] = "Lost Font.sf2";
+    recovered.kinds[2] = synth::SynthEngineKind::Chop;
+    recovered.engines[2] = {"chop.16", "chop.16", "16 Slices", {}};
+    recovered.samples[2] = "Lost Break.wav";
+    recovered.kinds[3] = synth::SynthEngineKind::Sampler;
+    recovered.engines[3] = {"sampler.empty", "sampler.empty", "Empty Slot", {}};
+    recovered.samples[3] = "Lost Take.wav";
+    assert(synth::SaveProjectFileAt(autosave.string(), recovered) == synth::ProjectResult::Ok);
+    // The SoundFont track and the chop are in the engine file beside it.
+    assert(fs::is_regular_file(sessionFolder / "autosave.ccx"));
+    SwitchTo("Cardenza/Synth");
+    groove = &Groove();
+    Frames(static_cast<int>(groove::kBootMs / 16) + 120);
+    const auto* notice = groove->Ui().TopModal();
+    assert(notice != nullptr && notice->confirmPurpose == groove::ConfirmPurpose::Notice && notice->title == "MISSING FILES");
+    assert(notice->items.size() == 3);
+    for (std::size_t row = 0; row < 3; ++row)
+      assert(notice->items[row].id == "T" + std::to_string(row + 2) && notice->items[row].label == recovered.samples[row + 1]);
+    assert(groove->EngineKind(1) == synth::SynthEngineKind::SoundFont && groove->EngineKind(2) == synth::SynthEngineKind::Chop);
+    Tap(2, 13);  // ENTER
+    assert(groove->Ui().TopModal() == nullptr);
+    // The card out and back with the files still not there: nothing is lost.
+    CardenzaSim::Input::SetCardInserted(false);
+    Frames(140);
+    CardenzaSim::Input::SetCardInserted(true);
+    gNow += 6000;
+    Frames(140);
+    const auto saveCopy = [&]() {
+      assert(groove->SaveProject("RECOVERED", true, groove->Ui().Settings(), message) == groove::SaveResult::Ok);
+      synth::ProjectData saved;
+      assert(synth::LoadProjectFile("RECOVERED", saved) == synth::ProjectResult::Ok);
+      return saved;
+    };
+    const auto copy = saveCopy();
+    assert(copy.samples == recovered.samples && copy.engines[1].basePresetId == "sf.0.5" && copy.kinds[1] == synth::SynthEngineKind::SoundFont);
+    // Another engine on the SoundFont track: its file is not waited for any more.
+    assert(groove->SwitchEngine(1, synth::SynthEngineKind::Juno, message));
+    const auto replaced = saveCopy();
+    assert(replaced.samples[1].empty() && replaced.samples[2] == "Lost Break.wav" && replaced.samples[3] == "Lost Take.wav");
+    fs::remove(product / "Projects" / "RECOVERED.ccproj");
+    fs::remove(product / "Projects" / "RECOVERED.ccx");
   }
 
   // An orderly shutdown suspends the app: the session is waiting for the next start.

@@ -5,6 +5,7 @@
 #include "Library/Synth/Core/Engines/Sampler/SamplerSynthEngine.h"
 #include "Library/Synth/Core/Engines/Drums/DrumsSynthEngine.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 
 namespace synth {
 
@@ -22,6 +23,8 @@ std::unique_ptr<ISynthEngine> CreateSynthEngine(SynthEngineKind kind)
       return std::make_unique<DrumsSynthEngine>();
     case SynthEngineKind::Chop:
       return std::make_unique<ChopSynthEngine>();
+    case SynthEngineKind::SoundFont:
+      return std::make_unique<SoundFontSynthEngine>();
     case SynthEngineKind::None:
     default:
       return nullptr;
@@ -42,6 +45,8 @@ std::string ToString(SynthEngineKind kind)
       return "Drums";
     case SynthEngineKind::Chop:
       return "Chop";
+    case SynthEngineKind::SoundFont:
+      return "SoundFont";
     case SynthEngineKind::None:
     default:
       return "Empty";

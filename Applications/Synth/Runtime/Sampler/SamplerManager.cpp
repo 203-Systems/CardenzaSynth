@@ -143,7 +143,7 @@ std::string SanitizedSampleName(std::string_view name)
   return sanitized;
 }
 
-std::string SampleFileName(std::string_view id)
+std::string SampleFileNameOf(std::string_view id)
 {
   if (id.empty() || id.size() > 96 || id.find_first_of("/\\:") != std::string_view::npos ||
       id.find('\0') != std::string_view::npos || id == "." || id == "..")
@@ -723,7 +723,7 @@ bool SamplerManager::SelectBrowserSample(std::size_t trackIndex, std::string_vie
 bool SamplerManager::PrepareSample(std::string_view id, PreparedSample& sample)
 {
   PreparedSample prepared;
-  prepared.fileName = SampleFileName(id);
+  prepared.fileName = SampleFileNameOf(id);
   if (prepared.fileName.empty() || !sampler::ReadMono16Wav(
           JoinPath(storage::SampleDirectory(), prepared.fileName), prepared.frames, prepared.sampleRate))
   {
@@ -737,7 +737,7 @@ bool SamplerManager::ApplySample(std::size_t trackIndex, const PreparedSample& s
 {
   if (!CanReplaceSample(trackIndex) || !sample.frames || (!sample.frames->frames && !sample.frames->stream) || sample.frames->frameCount == 0 ||
       sample.frames->frameCount > sampler::kMaxSampleFrames || sample.sampleRate < sampler::kMinSampleRate ||
-      sample.sampleRate > sampler::kMaxSampleRate || sample.fileName.empty() || SampleFileName(sample.fileName) != sample.fileName)
+      sample.sampleRate > sampler::kMaxSampleRate || sample.fileName.empty() || SampleFileNameOf(sample.fileName) != sample.fileName)
   {
     return false;
   }
@@ -850,7 +850,7 @@ bool SamplerManager::DeleteBrowserSample(std::size_t trackIndex, std::string_vie
     return false;
   }
 
-  const std::string fileName = SampleFileName(id);
+  const std::string fileName = SampleFileNameOf(id);
   if (fileName.empty())
   {
     return false;
@@ -908,7 +908,7 @@ bool SamplerManager::RenameBrowserSample(std::size_t trackIndex, std::string_vie
                                         std::string* renamedFile)
 {
   if (!CanReplaceSample(trackIndex)) return false;
-  const std::string fileName = SampleFileName(id);
+  const std::string fileName = SampleFileNameOf(id);
   if (fileName.empty()) return false;
   TrackState& state = tracks_[trackIndex];
   const std::string renamedName = SanitizedSampleName(newName);
@@ -974,9 +974,14 @@ bool SamplerManager::ConsumeTrimReset(std::size_t trackIndex)
   return pending;
 }
 
+std::string SamplerManager::SampleFileName(std::string_view id)
+{
+  return SampleFileNameOf(id);
+}
+
 bool SamplerManager::ValidateSampleReference(std::string_view id)
 {
-  const std::string name = SampleFileName(id);
+  const std::string name = SampleFileNameOf(id);
   if (name.empty())
   {
     return false;

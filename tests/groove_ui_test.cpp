@@ -20,7 +20,11 @@
 #include "Applications/Synth/GrooveApp.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
+#include "Applications/Synth/Runtime/SessionStore.h"
+#include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
+#include "tests/sf2_font_builder.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
@@ -85,6 +89,52 @@ int ParameterValue(apps::GrooveApp& app, std::size_t track, const char* id)
   synth::SynthParameterInfo info;
   assert(app.Engine(track) != nullptr && app.Engine(track)->GetParameterInfo(id, info));
   return info.value;
+}
+
+// A font of three patches (out of order in the file): a looped sine (0:0 "Sine Lead"), a short
+// one-shot (0:5 "Short") and the same one-shot as a drum kit (128:0 "Kit").
+std::vector<std::uint8_t> TestFontBytes()
+{
+  using namespace sf2test;
+  namespace sf2 = synth::audio::sf2;
+  FontSpec spec;
+  SampleSpec sine;
+  sine.name = "sine";
+  sine.frames = Sine(100.0, 1000, 12000.0);
+  sine.loopStart = 200;
+  sine.loopEnd = 1000;
+  sine.pitch = 69;
+  spec.samples.push_back(sine);
+  SampleSpec hit;
+  hit.name = "hit";
+  hit.frames = Constant(8000, 2000);
+  spec.samples.push_back(hit);
+  spec.instruments.push_back({"Lead", {{G(sf2::kSampleModes, 1), G(sf2::kSampleId, 0)}}});
+  spec.instruments.push_back({"Hit", {{G(sf2::kSampleId, 1)}}});
+  spec.presets.push_back({"Short", 5, 0, {{G(sf2::kInstrument, 1)}}});
+  spec.presets.push_back({"Kit", 0, 128, {{G(sf2::kInstrument, 1)}}});
+  spec.presets.push_back({"Sine Lead", 0, 0, {{G(sf2::kInstrument, 0)}}});
+  return spec.Build();
+}
+
+void WriteFile(const std::string& path, const std::vector<std::uint8_t>& bytes, std::size_t count)
+{
+  std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(count));
+}
+
+std::string ReadText(const std::string& path)
+{
+  std::ifstream file(path);
+  return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+}
+
+// The test font on the card, where SoundFont tracks find it.
+void PutTestFont()
+{
+  const std::string folder = synth::storage::SoundFontDirectory();
+  std::filesystem::create_directories(folder);
+  const std::vector<std::uint8_t> bytes = TestFontBytes();
+  WriteFile(folder + "/Test Font.sf2", bytes, bytes.size());
 }
 
 // Scenes by their number on screen (0 SETUP, 1 INSTR, 2 SEQ, 3 TAPE) = their ESC map column.
@@ -2775,6 +2825,15 @@ void TestDrumMachine(Harness& h)
 void TestNoStuckNotes(Harness& h)
 {
   auto& app = h.App();
+  // T3 is a SoundFont track (its notes held, rung out and cut by the patch's own rules).
+  PutTestFont();
+  const synth::SynthEngineKind third = app.EngineKind(2);
+  {
+    std::string error;
+    assert(app.SwitchEngine(2, synth::SynthEngineKind::SoundFont, error));
+    const auto* font = synth::SoundFontSynthEngine::From(app.Engine(2));
+    assert(font != nullptr && font->Loaded());
+  }
   const char* seed = std::getenv("CARDENZA_FUZZ_SEED");
   std::mt19937 random(seed != nullptr ? static_cast<std::uint32_t>(std::atoi(seed)) : 20261101u);
   const std::uint32_t orphansBefore = app.EndedOrphanNotes();
@@ -2876,6 +2935,10 @@ void TestNoStuckNotes(Harness& h)
       for (const std::string& line : trace) std::cerr << line << "\n";
       std::abort();
     }
+  }
+  {
+    std::string error;
+    assert(app.SwitchEngine(2, third, error));
   }
   GoToScene(h, 1);
 }
@@ -3232,7 +3295,7 @@ void TestChop(Harness& h)
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 5);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 6);
   h.Render();
   h.Tap(Grid(4));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
@@ -4196,9 +4259,12 @@ void TestEveryParameter(Harness& h)
       for (std::size_t track = 0; track < 4; ++track) (void)app.Sequencer().SetStepNotes(track, step, notes, 1 + track, 110);
     }
   };
-  const std::array<std::array<Kind, 4>, 3> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
+  // A SoundFont track needs its file on the card.
+  PutTestFont();
+  const std::array<std::array<Kind, 4>, 4> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
                                                  {{Kind::Juno, Kind::Dx7, Kind::Sampler, Kind::Drums}},
-                                                 {{Kind::Chop, Kind::Juno, Kind::Chop, Kind::Drums}}}};
+                                                 {{Kind::Chop, Kind::Juno, Kind::Chop, Kind::Drums}},
+                                                 {{Kind::SoundFont, Kind::Dx7, Kind::SoundFont, Kind::Drums}}}};
   struct Walk { groove::Scene scene; std::size_t track; };
   const std::array<Walk, 10> walks{{{groove::Scene::Tape, 0},
                                     {groove::Scene::Instrument, 0}, {groove::Scene::Instrument, 1},
@@ -4289,6 +4355,399 @@ void TestEveryParameter(Harness& h)
   closeModals();
 }
 
+
+// The SoundFont engine through the app: chosen in the picker, a file from the card, its patches as
+// the track's presets (browsed with an audition), the TONE page, a project that keeps the track in
+// its engine file (the .ccproj holding a HERA pad), and what happens without the file, with a patch
+// too big for the memory, and with patches read in the background (docs/sf2-engine-design.md).
+void TestSoundFont(Harness& h)
+{
+  using namespace sf2test;
+  namespace sf2 = synth::audio::sf2;
+  using Kind = synth::SynthEngineKind;
+  auto& app = h.App();
+  const std::size_t track = 1;
+  std::array<std::int16_t, 256> block{};
+  const auto render = [&](int blocks) {
+    int peak = 0;
+    for (int index = 0; index < blocks; ++index)
+    {
+      synth::audio::RenderFrames(block.data(), block.size());
+      for (const std::int16_t value : block) peak = (std::max)(peak, std::abs(static_cast<int>(value)));
+    }
+    return peak;
+  };
+  const auto holds = [&](unsigned note) { return (synth::audio::HeldNotes(track)[note / 32] & (1u << (note % 32))) != 0; };
+  assert(groove::EngineShortName(Kind::SoundFont) == "SFONT" && groove::EngineCode(Kind::SoundFont) == "SF2");
+  h.Chord(kFn, kEsc);
+  h.Wait(1200);
+  for (std::size_t index = 0; index < groove::kTrackCount; ++index)
+  {
+    app.SetTrackSoloed(index, false);
+    app.SetTrackMuted(index, false);
+  }
+  std::string error;
+  std::string message;
+  const std::string folder = synth::storage::SoundFontDirectory();
+  std::filesystem::remove_all(folder);
+  std::filesystem::create_directories(folder);
+
+  // The sixth engine of the picker, on the GRID key under it. With no file on the card the track is
+  // silent and says where the files go.
+  assert(app.EngineKind(track) == Kind::Juno || app.SwitchEngine(track, Kind::Juno, error));
+  h.Chord(kTab, Grid(track));
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(0));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 6 && h.Modal()->items[5].label == "SFONT");
+  h.Render();
+  app.UpdateLeds();
+  assert(Device::LED::Brightness(1, 10) != 0 && Device::LED::Brightness(1, 11) == 0);
+  h.Tap(Grid(5));
+  if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  assert(app.EngineKind(track) == Kind::SoundFont && h.Modal() == nullptr);
+  auto* font = synth::SoundFontSynthEngine::From(app.Engine(track));
+  assert(font != nullptr && !font->HasFont() && !font->Loaded() && font->CurrentPresetName() == "No Sound");
+  const auto& ui = app.Ui();
+  assert(ui.PageCount(Scene::Instrument) == 5 && ui.PageTab(Scene::Instrument, 1) == "CHORD" && ui.PageTab(Scene::Instrument, 3) == "TONE" &&
+         ui.PageTab(Scene::Instrument, 4) == "FX");
+  h.Render();
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  render(3);
+  assert(!holds(60));
+  app.NoteOff(track, 60);
+  h.Frames(2);
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(2));
+  assert(h.Modal() == nullptr && h.State().toast.text == "NO .SF2 IN SOUNDFONTS FOLDER");
+
+  // Files on the card: the test font, one whose only patch is larger than a track may take, a damaged
+  // one, and something that is no font.
+  const std::vector<std::uint8_t> bytes = TestFontBytes();
+  WriteFile(folder + "/Test Font.sf2", bytes, bytes.size());
+  WriteFile(folder + "/Broken.sf2", bytes, 200);
+  {
+    FontSpec big;
+    SampleSpec huge;
+    huge.name = "huge";
+    huge.frames = Constant(1000, 300000);  // 600 KB
+    big.samples.push_back(huge);
+    big.instruments.push_back({"Huge", {{G(sf2::kSampleId, 0)}}});
+    big.presets.push_back({"Huge", 0, 0, {{G(sf2::kInstrument, 0)}}});
+    const std::vector<std::uint8_t> bigBytes = big.Build();
+    WriteFile(folder + "/Zz Big.sf2", bigBytes, bigBytes.size());
+  }
+  std::ofstream(folder + "/notes.txt") << "not a font";
+  const auto fonts = app.ListSoundFonts();
+  assert(fonts.size() == 3 && fonts[0] == "Broken.sf2" && fonts[1] == "Test Font.sf2" && fonts[2] == "Zz Big.sf2");
+
+  // FONT on VOICE lists them (FN + the menu's FONT the same). A damaged file is refused and nothing
+  // changes.
+  h.Tap(Grid(2));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::FontBrowser && h.Modal()->items.size() == 3 && h.Modal()->items[0].label == "BROKEN");
+  assert(ui.AdjustKeysMean() == groove::AdjustMeaning::List);
+  h.Render();
+  h.Tap(kEnter);
+  assert(h.Modal() == nullptr && h.State().toast.text == "BAD FONT FILE" && !font->HasFont());
+  // A good one: the track plays its first patch (bank 0, program 0) at once.
+  h.Chord(kFn, Grid(8));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::FontBrowser);
+  while (h.Modal()->items[h.Modal()->cursor].id != "Test Font.sf2") h.Tap(kSub);
+  h.Tap(kEnter);
+  assert(h.Modal() == nullptr && h.State().toast.text == "FONT TEST FONT");
+  assert(font->HasFont() && font->FontFileName() == "Test Font.sf2" && font->Loaded() && font->LoadedBytes() > 2000);
+  assert(font->CurrentPresetId() == "sf.0.0" && font->CurrentPresetName() == "Sine Lead" && h.State().dirty);
+  h.Render();
+  // Its patches are the presets, in bank and program order whatever the file's; the silent preset
+  // comes after them.
+  {
+    const synth::SynthPresetPage page = app.Engine(track)->ListPresets({0, 10});
+    assert(page.totalCount == 4 && page.items.size() == 4);
+    assert(page.items[0].name == "000:000 Sine Lead" && page.items[0].active && page.items[1].name == "000:005 Short" && page.items[2].name == "128:000 Kit");
+    assert(page.items[3].id == "sf.none" && !page.items[3].active);
+  }
+  // A key sounds, is held, and ends when it goes up.
+  app.NoteOn(track, 69, 100);
+  h.Frames(2);
+  assert(render(4) > 100 && holds(69));
+  app.NoteOff(track, 69);
+  h.Frames(2);
+  render(8);
+  assert(!holds(69));
+
+  // SUB on VOICE is the next patch. A sample that plays once ends by itself under a held key.
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(kSub);
+  assert(font->CurrentPresetId() == "sf.0.5" && font->CurrentPresetName() == "Short" && font->Loaded());
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  render(2);
+  assert(holds(60));
+  render(16);
+  assert(!holds(60));
+  app.NoteOff(track, 60);
+  h.Frames(2);
+
+  // TONE is what the track adds to the patch; its values are the preset's edits. The cell picker
+  // sets them as on every page.
+  assert(!app.Engine(track)->HasEdits() && ParameterValue(app, track, "tone.cutoff") == 127 && app.Engine(track)->DescribeParameterValue("tone.cutoff") == "OPEN");
+  assert(app.Engine(track)->SetParameterValue("tone.cutoff", 60) && app.Engine(track)->SetParameterValue("tune.coarse", 12) && app.Engine(track)->HasEdits());
+  assert(app.Engine(track)->DescribeParameterValue("tune.coarse") == "+12");
+  GoToInstrumentPage(h, "TONE");
+  h.Down(Grid(7));
+  h.Wait(250);
+  assert(ui.CellPickerActive());
+  h.Tap(Key{0, 1});  // VELO's lowest value, on the first pad
+  assert(ParameterValue(app, track, "amp.velocity") == 0 && h.State().hud.label == "VELO");
+  h.Tap(Key{3, 8});  // and its highest, on the last
+  h.Up(Grid(7));
+  assert(ParameterValue(app, track, "amp.velocity") == 127);
+  h.Render();
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  assert(render(2) > 20 && holds(60));
+  app.NoteOff(track, 60);
+  h.Frames(2);
+  render(16);
+
+  // A project keeps the track in its engine file: the .ccproj holds a HERA pad older firmware opens,
+  // the .ccx the SoundFont track with its file, its patch and its TONE settings.
+  assert(app.SaveProject("FONT SONG", true, app.Ui().Settings(), message) == groove::SaveResult::Ok);
+  {
+    const std::string text = ReadText(synth::storage::ProjectDirectory() + "/FONT SONG.ccproj");
+    assert(text.find("TRACK 1 2 \"juno.a11\" \"juno.a11\" \"000:005 Short\" \"\"\nPARAM 0\n") != std::string::npos);
+    assert(text.find("sf.") == std::string::npos && text.find(".sf2") == std::string::npos);
+    const std::string engines = ReadText(synth::storage::ProjectDirectory() + "/FONT SONG.ccx");
+    assert(engines.find("TRACK 1 9 \"sf.0.5\" \"sf.0.5\" \"000:005 Short\" \"Test Font.sf2\" ") != std::string::npos);
+    assert(engines.find("\"tone.cutoff\" 60\n") != std::string::npos && engines.find("\"tune.coarse\" 12\n") != std::string::npos);
+  }
+  assert(app.SwitchEngine(track, Kind::Juno, error));
+  groove::ProjectUiSettings settings;
+  assert(app.LoadProject("FONT SONG", settings, message));
+  app.Ui().Restore(settings, "FONT SONG");
+  font = synth::SoundFontSynthEngine::From(app.Engine(track));
+  assert(font != nullptr && font->FontFileName() == "Test Font.sf2" && font->CurrentPresetId() == "sf.0.5" && font->Loaded());
+  assert(ParameterValue(app, track, "tone.cutoff") == 60 && ParameterValue(app, track, "tune.coarse") == 12);
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  render(2);
+  assert(holds(60));
+  app.NoteOff(track, 60);
+  h.Frames(2);
+  render(16);
+  // Loaded again over itself: the patch the track plays is the one the new engine takes (nothing read
+  // twice, no second copy in memory).
+  {
+    const std::size_t before = font->LoadedBytes();
+    assert(app.LoadProject("FONT SONG", settings, message));
+    app.Ui().Restore(settings, "FONT SONG");
+    font = synth::SoundFontSynthEngine::From(app.Engine(track));
+    assert(font != nullptr && font->Loaded() && font->LoadedBytes() == before);
+  }
+  // Without its engine file the project is what older firmware sees: a HERA pad named after the patch.
+  std::filesystem::rename(synth::storage::ProjectDirectory() + "/FONT SONG.ccx", synth::storage::ProjectDirectory() + "/FONT SONG.keep");
+  assert(app.LoadProject("FONT SONG", settings, message));
+  assert(app.EngineKind(track) == Kind::Juno && app.Engine(track)->CurrentPresetId() == "juno.a11");
+  std::filesystem::rename(synth::storage::ProjectDirectory() + "/FONT SONG.keep", synth::storage::ProjectDirectory() + "/FONT SONG.ccx");
+
+  // A project whose file is not on the card does not load, and nothing changes: FILES says which file
+  // of which track is missing.
+  std::filesystem::rename(folder + "/Test Font.sf2", folder + "/Away.sf2");
+  groove::MissingProjectFiles missing;
+  assert(!app.LoadProject("FONT SONG", settings, message, &missing) && message == "FONT MISSING" && app.EngineKind(track) == Kind::Juno);
+  assert(missing[track] == "Test Font.sf2" && missing[0].empty() && missing[2].empty() && missing[3].empty());
+  {
+    app.Ui().Restore(settings, "FONT SONG");
+    GoToSetupPage(h, groove::kSetupFiles);
+    const auto& projects = h.State().projects;
+    const auto found = std::find(projects.begin(), projects.end(), "FONT SONG");
+    assert(found != projects.end());
+    const auto index = static_cast<std::size_t>(found - projects.begin());
+    while (h.State().fileCursor < index) h.Tap(kSub);
+    while (h.State().fileCursor > index) h.Tap(kAdd);
+    h.Tap(kEnter);
+    if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm && h.Modal()->confirmPurpose != groove::ConfirmPurpose::Notice) h.Tap(kEnter);
+    const auto* notice = h.Modal();
+    assert(notice != nullptr && notice->confirmPurpose == groove::ConfirmPurpose::Notice && notice->title == "MISSING FILES");
+    assert(notice->items.size() == 1 && notice->items[0].id == "T2" && notice->items[0].label == "Test Font.sf2");
+    assert(app.EngineKind(track) == Kind::Juno);
+    h.Render();
+    h.Tap(kEsc);
+    assert(h.Modal() == nullptr);
+  }
+  std::filesystem::rename(folder + "/Away.sf2", folder + "/Test Font.sf2");
+  assert(app.LoadProject("FONT SONG", settings, message));
+  app.Ui().Restore(settings, "FONT SONG");
+  font = synth::SoundFontSynthEngine::From(app.Engine(track));
+  assert(font != nullptr && font->Loaded());
+
+  // A patch too big for a track: the file is chosen, the track is silent and says why and how much
+  // it would take; the TONE settings stay. Another file plays again.
+  assert(!app.SetSoundFont(track, "Zz Big.sf2", message) && message.rfind("PATCH TOO BIG ", 0) == 0 && message.back() == 'K');
+  assert(font->HasFont() && font->FontFileName() == "Zz Big.sf2" && !font->Loaded() && font->LoadMessage() == message);
+  assert(ParameterValue(app, track, "tone.cutoff") == 60);
+  h.Chord(kTab, Grid(track));
+  GoToInstrumentPage(h, "VOICE");
+  h.Render();
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  render(3);
+  assert(!holds(60));
+  app.NoteOff(track, 60);
+  h.Frames(2);
+  assert(app.SetSoundFont(track, "Test Font.sf2", message) && font->Loaded() && font->CurrentPresetId() == "sf.0.0" && font->LoadMessage().empty());
+  // The same instrument of another file when it has one there: a track on 0:5 stays on 0:5.
+  assert(font->LoadPatch(0, 5) && app.SetSoundFont(track, "Test Font.sf2", message) && font->CurrentPresetId() == "sf.0.5");
+
+  // A state that names a patch of a file that is not there is taken all the same: the engine keeps
+  // the patch's name for when the file is back (the autosave restored without its card).
+  {
+    const synth::SynthEngineState saved = font->CaptureState();
+    synth::SoundFontSynthEngine lone;
+    assert(lone.CanRestore(saved) && lone.RestoreState(saved) && lone.PatchWaits() && lone.LoadMessage() == "FONT MISSING");
+    assert(lone.CaptureState().basePresetId == "sf.0.5" && lone.CurrentPresetName() == "Short" && lone.CurrentPresetId() == "sf.none");
+    lone.SetFont(font->SharedFont(), "Test Font.sf2");
+    (void)lone.RetryPatch();
+    assert(!lone.PatchWaits() && lone.CurrentPresetId() == "sf.0.5" && lone.CaptureState().values.at("tone.cutoff") == 60);
+  }
+
+  // Where patches are read in the background (the board's background task; here the test runs it):
+  // the preset changes at once, the patch before plays on and VOICE says LOADING until the new one is
+  // there.
+  const auto choose = [&](Key key) {
+    h.Tap(key);
+    if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  };
+  synth::DeferSoundFontLoadsForTests(true);
+  GoToInstrumentPage(h, "VOICE");
+  assert(font->CurrentPresetId() == "sf.0.5" && !font->Loading());
+  choose(kAdd);
+  assert(font->CurrentPresetId() == "sf.0.0" && font->CurrentPresetName() == "Sine Lead");
+  assert(font->Loading() && font->Loaded());
+  h.Render();
+  // The one-shot of the patch before still plays, and ends under the held key.
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  render(18);
+  assert(!holds(60));
+  app.NoteOff(track, 60);
+  h.Frames(2);
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(2);
+  assert(!font->Loading() && font->CurrentPresetId() == "sf.0.0" && font->Loaded() && font->LoadMessage().empty());
+  // Now the looped sine: still held after as long.
+  app.NoteOn(track, 69, 100);
+  h.Frames(2);
+  render(18);
+  assert(holds(69));
+  app.NoteOff(track, 69);
+  h.Frames(2);
+  render(8);
+  // Chosen and then the one that plays chosen again before it was read: the read is dropped.
+  choose(kSub);
+  assert(font->Loading() && font->CurrentPresetId() == "sf.0.5");
+  choose(kAdd);
+  assert(!font->Loading() && font->CurrentPresetId() == "sf.0.0");
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(2);
+  assert(!font->Loading() && font->CurrentPresetId() == "sf.0.0" && font->Loaded());
+  // A patch that cannot be read (its file went away meanwhile): the patch before comes back, the
+  // screen says why, and the autosave, which named the one that did not load, is written again
+  // without a key.
+  choose(kSub);
+  assert(font->Loading() && font->CurrentPresetId() == "sf.0.5");
+  const auto autosavedPatch = [&]() {
+    synth::SessionInfo info;
+    synth::ProjectData project;
+    assert(synth::SessionStore::ReadInfo(info) && synth::SessionStore::Load(info, project));
+    return project.engines[track].basePresetId;
+  };
+  app.FlushSession();
+  assert(autosavedPatch() == "sf.0.5");
+  std::filesystem::rename(folder + "/Test Font.sf2", folder + "/Away.sf2");
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(2);
+  assert(!font->Loading() && font->CurrentPresetId() == "sf.0.0" && font->Loaded() && font->LoadMessage() == "FONT MISSING");
+  assert(h.State().toast.text == "T2 FONT MISSING");
+  h.Frames(140);  // no key: the change itself is due
+  assert(autosavedPatch() == "sf.0.0");
+  std::filesystem::rename(folder + "/Away.sf2", folder + "/Test Font.sf2");
+
+  // The preset browser auditions a patch once it is read: the note waits for it, the list says
+  // LOADING meanwhile, and ESC puts the track's own patch back (read in the background too).
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(kEnter);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser && h.Modal()->items[h.Modal()->cursor].id == "sf.0.0");
+  h.Tap(kSub);
+  h.Wait(600);
+  assert(font->Loading() && font->CurrentPresetId() == "sf.0.5" && app.Ui().PresetHeard().empty());
+  h.Render();
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(3);
+  assert(!font->Loading() && app.Ui().PresetHeard() == "sf.0.5");
+  render(2);
+  assert(holds(app.Ui().State().presetAudition.note));
+  h.Tap(kEsc);
+  assert(h.Modal() == nullptr && font->CurrentPresetId() == "sf.0.0" && font->Loading());
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(2);
+  assert(!font->Loading() && font->Loaded() && font->CurrentPresetId() == "sf.0.0");
+  render(16);
+  synth::DeferSoundFontLoadsForTests(false);
+
+  // A note right behind a patch change waits for the old patch's notes to fade, then plays the new
+  // one in the next block.
+  app.NoteOn(track, 69, 100);
+  h.Frames(2);
+  render(2);
+  assert(holds(69));
+  const synth::audio::GivenUpVoices lostBefore = synth::audio::GivenUpVoiceCounts();
+  assert(app.Engine(track)->LoadPreset("sf.0.5") && font->Loaded() && !font->Loading());
+  app.NoteOn(track, 60, 100);
+  h.Frames(2);
+  render(1);
+  assert(!holds(69));
+  render(1);
+  assert(holds(60));
+  const synth::audio::GivenUpVoices lostAfter = synth::audio::GivenUpVoiceCounts();
+  assert(lostAfter.unheard == lostBefore.unheard && lostAfter.held == lostBefore.held);
+  app.NoteOff(track, 69);
+  app.NoteOff(track, 60);
+  h.Frames(2);
+  render(16);
+  assert(!holds(60));
+
+  // Requests: a newer one replaces one not read yet, and an engine that goes away takes its own with
+  // it (the font goes too once nothing holds it).
+  render(8);
+  synth::DeferSoundFontLoadsForTests(true);
+  {
+    auto file = font->SharedFont();
+    const auto old = file->LoadLater(track, 0, synth::soundfont::kTrackBudgetBytes);
+    const auto latest = file->LoadLater(track, 1, synth::soundfont::kTrackBudgetBytes);
+    assert(old && latest && old != latest);
+    file->CancelLoad(old);
+    synth::RunDeferredSoundFontLoads();
+    std::shared_ptr<const sf2::Program> loaded;
+    assert(!file->TakeLoaded(track, old, loaded, message));
+    assert(file->TakeLoaded(track, latest, loaded, message) && loaded);
+  }
+  std::weak_ptr<synth::soundfont::Font> departing = font->SharedFont();
+  assert(font->LoadPatch(0, 0) && font->Loading());
+  synth::RunDeferredSoundFontLoads();  // read, not taken yet
+  assert(app.SwitchEngine(track, Kind::Juno, error));
+  h.Frames(2);
+  assert(departing.expired());
+  synth::DeferSoundFontLoadsForTests(false);
+  render(4);
+  std::filesystem::remove(synth::storage::ProjectDirectory() + "/FONT SONG.ccproj");
+  std::filesystem::remove(synth::storage::ProjectDirectory() + "/FONT SONG.ccx");
+  std::filesystem::remove_all(folder);
+  std::filesystem::create_directories(folder);
+  GoToScene(h, 1);
+  h.Chord(kTab, Grid(synth::kDefaultActiveTrack));
+}
+
 int main()
 {
   // Projects and samples go to a scratch card under the test's working directory.
@@ -4351,6 +4810,7 @@ int main()
   TestHeldNotesEnd(h);
   TestNoStuckNotes(h);
   TestChop(h);
+  TestSoundFont(h);
   TestComputerMidi(h);
   TestGuide(h);
   TestEveryParameter(h);

@@ -107,7 +107,8 @@ add_test(NAME CardenzaUiTests COMMAND CardenzaUiTests)
 
 cardenza_collect_synth_app_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_app_sources)
 # The synth's storage folders are stubbed by the test (a flat scratch layout).
-list(FILTER project_workflow_app_sources EXCLUDE REGEX "Renderer\\.cpp$|/UI/Render/|/Runtime/SynthStorage\\.cpp$")
+# The SoundFont files on the card are the groovebox's (the previous UI has no SoundFont tracks).
+list(FILTER project_workflow_app_sources EXCLUDE REGEX "Renderer\\.cpp$|/UI/Render/|/Runtime/SynthStorage\\.cpp$|/Runtime/SoundFont/")
 cardenza_collect_synth_core_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_engine_sources)
 cardenza_collect_midi_framework_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_midi_sources)
 add_executable(CardenzaProjectTests

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -22,6 +23,10 @@ struct ProjectUiSettings {
   KeyboardSettings keyboard{};
   std::array<ChordSettings, kTrackCount> chords{};
 };
+
+// The files a project names that are not on the card, by track (empty: nothing missing there): a
+// sample, a chop's sample or a SoundFont track's .sf2.
+using MissingProjectFiles = std::array<std::string, kTrackCount>;
 
 enum class SaveResult : std::uint8_t {
   Ok,
@@ -62,6 +67,13 @@ public:
   virtual void PreviewSample(std::size_t track) = 0;
   virtual std::vector<std::string> ListSamples() const = 0;
 
+  // SoundFont tracks. The .sf2 files on the card by file name (SoundFonts/), and a track's file: its
+  // patches become the track's presets, and the track goes on with the patch of the same bank and
+  // program, or the file's first. False with `message` when the file cannot be opened, its patch does
+  // not fit in memory (the file stays chosen) or the track is no SoundFont track.
+  virtual std::vector<std::string> ListSoundFonts() const = 0;
+  virtual bool SetSoundFont(std::size_t track, const std::string& fileName, std::string& message) = 0;
+
   // Mixer. Level is 0..100; solo silences every non-soloed track.
   virtual void SetTrackLevel(std::size_t track, std::uint8_t level) = 0;
   virtual std::uint8_t TrackLevel(std::size_t track) const = 0;
@@ -95,7 +107,9 @@ public:
   // Renames a saved project on the card (its file only: the project that is open keeps its state).
   // Exists: the new name is another project's; Failed: message says why.
   virtual SaveResult RenameProject(const std::string& from, const std::string& to, std::string& message) = 0;
-  virtual bool LoadProject(const std::string& name, ProjectUiSettings& settings, std::string& message) = 0;
+  // `missing`, when given: the files the project names that are not on the card, when that is why it
+  // did not load.
+  virtual bool LoadProject(const std::string& name, ProjectUiSettings& settings, std::string& message, MissingProjectFiles* missing = nullptr) = 0;
   virtual bool NewProject(ProjectUiSettings& settings, std::string& message) = 0;
 
   // System. (The key lights and the screen are the board's settings, the HOME menu's: not the app's.)
