@@ -580,8 +580,9 @@ public:
   // so it is still there to read after the boot animation.
   void ShowNoCardNotice();
   // The files a project or the autosave names that the card does not have, a row a track (MISSING
-  // FILES, waits for ENTER or ESC). False when nothing is missing.
-  bool ShowMissingFiles(const MissingProjectFiles& missing);
+  // FILES, waits for ENTER or ESC): `restored` the autosave, whose tracks wait for them, else a project
+  // that did not load. False when nothing is missing.
+  bool ShowMissingFiles(const MissingProjectFiles& missing, bool restored);
   // Something a track was asked to do earlier failed (a SoundFont patch read in the background): a
   // toast that names the track.
   void ReportTrackProblem(std::size_t track, const std::string& text);

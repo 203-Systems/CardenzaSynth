@@ -212,7 +212,7 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   if (os::storage::CardMissingThisRun()) controller_.ShowNoCardNotice();
   // The files the autosave names that the card does not have: the tracks wait for them, and the
   // notice says which (it waits for ENTER or ESC too).
-  else (void)controller_.ShowMissingFiles(missing);
+  else (void)controller_.ShowMissingFiles(missing, true);
   initialized_ = true;
 }
 

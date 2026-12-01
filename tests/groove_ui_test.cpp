@@ -4515,10 +4515,10 @@ void TestSoundFont(Harness& h)
   assert(app.SaveProject("FONT SONG", true, app.Ui().Settings(), message) == groove::SaveResult::Ok);
   {
     const std::string text = ReadText(synth::storage::ProjectDirectory() + "/FONT SONG.ccproj");
-    assert(text.find("TRACK 1 2 \"juno.a11\" \"juno.a11\" \"000:005 Short\" \"\"\nPARAM 0\n") != std::string::npos);
+    assert(text.find("TRACK 1 2 \"juno.a11\" \"juno.a11\" \"Short\" \"\"\nPARAM 0\n") != std::string::npos);
     assert(text.find("sf.") == std::string::npos && text.find(".sf2") == std::string::npos);
     const std::string engines = ReadText(synth::storage::ProjectDirectory() + "/FONT SONG.ccx");
-    assert(engines.find("TRACK 1 9 \"sf.0.5\" \"sf.0.5\" \"000:005 Short\" \"Test Font.sf2\" ") != std::string::npos);
+    assert(engines.find("TRACK 1 9 \"sf.0.5\" \"sf.0.5\" \"Short\" \"Test Font.sf2\" ") != std::string::npos);
     assert(engines.find("\"tone.cutoff\" 60\n") != std::string::npos && engines.find("\"tune.coarse\" 12\n") != std::string::npos);
   }
   assert(app.SwitchEngine(track, Kind::Juno, error));

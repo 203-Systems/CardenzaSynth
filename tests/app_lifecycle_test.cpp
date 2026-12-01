@@ -944,7 +944,7 @@ int main(int argc, char** argv)
     synth::ProjectData recovered;
     assert(synth::LoadProjectFileAt(autosave.string(), recovered) == synth::ProjectResult::Ok);
     recovered.kinds[1] = synth::SynthEngineKind::SoundFont;
-    recovered.engines[1] = {"sf.0.5", "sf.0.5", "000:005 Short", {}};
+    recovered.engines[1] = {"sf.0.5", "sf.0.5", "Short", {}};
     recovered.samples[1] = "Lost Font.sf2";
     recovered.kinds[2] = synth::SynthEngineKind::Chop;
     recovered.engines[2] = {"chop.16", "chop.16", "16 Slices", {}};

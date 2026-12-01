@@ -276,12 +276,13 @@ void Controller::ShowNoCardNotice()
   std::printf("ui: no SD card: nothing will be saved\n");
 }
 
-bool Controller::ShowMissingFiles(const MissingProjectFiles& missing)
+bool Controller::ShowMissingFiles(const MissingProjectFiles& missing, bool restored)
 {
   Modal notice;
   notice.kind = ModalKind::Confirm;
   notice.confirmPurpose = ConfirmPurpose::Notice;
   notice.title = "MISSING FILES";
+  notice.detail = restored ? "TRACKS WAIT" : "NOT LOADED";
   for (std::size_t track = 0; track < missing.size(); ++track)
     if (!missing[track].empty()) notice.items.push_back({"T" + std::to_string(track + 1), missing[track], false});
   if (notice.items.empty()) return false;

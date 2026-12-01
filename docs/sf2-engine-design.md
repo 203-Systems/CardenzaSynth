@@ -1,6 +1,6 @@
 # SoundFont（SF2）引擎设计
 
-状态（2026-11-23）：第 9 节按建议执行（用户确认固件开源，并让继续）。P1 已完成（第 11 节）；P2 写完了，包括预算、后台读音色和 VELO（第 12 节）：主机上编译通过、测试通过（11-23），没有编过固件、没有上过板子。
+状态（2026-12-01）：第 9 节按建议执行（用户确认固件开源，并让继续）。P1 已完成（第 11 节）；P2 先在旧的合并分支上写完（第 12 节，11-23），2026-12 接到今天的代码上（分支 `feat/sf2`，第 13 节：引擎种类 9，SFONT / SF2，工程走引擎文件）：主机测试全过，固件和压力测试固件编过，没有上过板子。
 
 一条轨道从卡上的 `.sf2` 文件里选一个音色来演奏。引擎自己渲染音（不经过 AMY），整数运算，按块渲染；采样先尽量放进 PSRAM，放不下的从卡上边读边播。
 
@@ -178,15 +178,15 @@ SF2 是"自己渲染音"的引擎，和采样器、Plaits、Vocal 同一类：�
 
 | 点 | 做法 |
 |---|---|
-| 引擎种类 | `SynthEngineKind::SoundFont`。编号在几个分支合并时统一定：现在 Braids、Plaits、Vocal 各自占了 5，Wave 用 8 |
+| 引擎种类 | `SynthEngineKind::SoundFont = 9`（用户 2026-11-23 按选择器的顺序定的编号，第 13 节） |
 | 渲染入口 | 用 Plaits 和 Vocal 分支引入的"自渲染轨道"入口（`RenderOwnTrackNoLock`）。两个分支现在各改了一遍同样的地方、判断函数名字不同，建议合并时收成一个接口，SF2 实现它，不再加第四种特例 |
 | 预算 | 学习每个音的开销，从 AMY 的可用时间里扣掉；超了只淡出本轨的音，先松开的尾巴，再最轻的按住音（Plaits 分支的做法）。不像采样器和 Vocal 那样算进"其它开销" |
 | 音符 | 走事件队列（`NoteOn` / `NoteOff` / `AllNotesOff`）；按住的音经 `PublishHeldNotesNoLock` 交给 `EndOrphanNotes` |
 | 换音色 | 载入线程建好 `Sf2Program`，经一个事件交给渲染线程；渲染线程在块边界换指针，旧的音先淡出一块，旧对象交回载入线程释放 |
 | 载入在哪跑 | 浏览时在设备的后台任务上跑，界面显示 LOADING，这条轨道在载入完之前不出声；选择变了就取消。载入工程时在 `ReplaceSession` 里同步做，那时输出本来就保持静音 |
-| 工程 | 字体文件名放 `TRACK` 行的文件名字段（采样器和 Vocal 已经在用）；bank 和 program 是引擎参数。和其它新引擎一起进格式 8 |
+| 工程 | 今天：`.ccproj` 里是旧固件能开的 HERA 音色，SoundFont 轨（文件名、`sf.<bank>.<program>`、TONE）在引擎文件 `<名字>.ccx` 里（第 13 节） |
 | 文件不在 | 和采样一样：自动保存恢复时记下名字、轨道不出声、继续；按名字载入工程时失败并提示 `FONT MISSING` |
-| 存放 | 卡上新增 `CardenzaSynth/SoundFonts/*.sf2`，经 `synth::storage` 取得；`docs/app-storage-protocol.md` 同步更新 |
+| 存放 | 卡上新增 `Apps/CardenzaSynth/SoundFonts/*.sf2`，经 `synth::storage` 取得；`docs/app-storage-protocol.md` 同步更新 |
 | 电平 | 引擎一个固定增益，按"GM 钢琴、力度 100 约等于 Juno 的电平"校一次；不做每个音色的电平表（字体是用户的） |
 
 界面（INSTR，按信号顺序）：
@@ -331,3 +331,34 @@ SF2 和 Plaits 一样只在音频核上渲染、开销不按模型估：每条�
 - 没有流式（P3）：放不下的音色只能拒绝。
 - 鼓组（bank 128）能选，当键盘弹；没有对到鼓轨的垫子上。
 - 说明书（`wiki/`）没有动，按规则它等要求了再更新。
+
+## 13. 接到今天的代码（2026-12，分支 `feat/sf2`）
+
+第 12 节的工作是在一个合并了所有试验引擎（Braids、Plaits、Vocal、Wave）的分支上做的。今天的代码只有 0.1.0 的四种引擎和 CHOP，所以只把 SoundFont 的部分搬过来（5db8fe6、73b2d65 和 08c933c 的编号），按今天的结构接上：
+
+| 位置 | 今天的做法 |
+|---|---|
+| 引擎种类 | `SynthEngineKind::SoundFont = 9`，屏幕上叫 SFONT、代码 SF2（`EngineShortName` / `EngineCode`）；引擎选择第二排第二格（FM7 HERA SAMPLE DRUMS / CHOP SFONT） |
+| 工程 | `.ccproj` 的 `TRACK` 行是旧固件能开的 HERA 音色（`juno.a11`，音色名是 patch 的名字，没有文件：`.sf2` 不是采样器能播的采样）；SoundFont 轨本身在引擎文件 `<名字>.ccx` 里，文件名在它的文件名字段（`EngineNamesFile`，只在引擎文件里出现）。0.2.1 / 0.2.2 打开就是一个 HERA 音色，打开再存回来还是 SoundFont 轨。没有引擎文件时是 HERA |
+| 渲染 | 和采样器、CHOP 走同一条路（`RenderSamplerVoicesNoLock`：增益斜坡、PAN、插入效果、发送、静音、电平表），`RendersOwnVoices` 包括它；8 个音加进一条整数总线，一块转一次 float，电平是采样器的（`kSamplerVoiceGain`，没校） |
+| 预算 | 今天没有 Plaits，"实测的轨道"只有 SoundFont：`g_soundFontVoiceMicros`、`KeepSoundFontWithinBudgetNoLock`（至少块长的 35%）、`FadeSoundFontVoiceNoLock`，`RenderLoad` 在 AMY 轨和 SoundFont 轨里挑声部最多的。SoundFont 轨的音色载入不算重事件（`HeavyEvent`） |
+| 后台读 | 和第 12 节一样（`Font::LoadLater`、票号、一个轨一个请求），另外：后台任务不挂卡、不报卡错（只看 `CardMounted`，卡错由界面线程在 `TakeLoaded` 里报，AGENT.md 的规则）；一次只建一个音色（`buildMutex`）；在一个正在响的引擎上恢复状态（音色浏览按 ESC 回到轨道自己的音色）也在后台读，新引擎（载入工程、自动保存）当场读 |
+| 共用 | 同一个文件再打开就是同一个字体对象（`OpenSoundFont` 记着打开的），刚读过的音色按位置记 4 个（弱引用）：几条轨同一个音色只占一份内存；同一个工程再载入一次时新引擎直接用旧引擎正在用的那份，不读卡、不多占内存（以前要两份同时放得下） |
+| 试听 | 音色浏览滚动时试听：音色在后台读，试听的音等它读完再响（`PresetAudition::waitsForPatch`），读不到就不响；浏览的底行写 LOADING PATCH |
+| 文件不在 | 73b2d65 的 MISSING FILES 提示框（采样、CHOP 的采样、`.sf2` 一起）：按名字载入时不载入，列出缺的文件（NOT LOADED）；开机恢复自动保存时其它照常，列出（TRACKS WAIT），文件名留着，保存不丢，插回卡接上，换文件或换引擎就不等了；VOICE 红字 FONT MISSING |
+| 内存 | 每条 SoundFont 轨的声部约 2 KB 内部内存（`SoundFontState`，成为 SoundFont 轨时分配）；渲染用一个 1 KB 的静态整数缓冲（`g_soundFontMix`）；音色在 PSRAM |
+| 压力测试 | `sf2` 场景（四条 SoundFont 轨弹 `StressSoundFont.h` 的字体，T1 每 2 秒换音色），播放中的操作也会切到 SoundFont 轨；结果多一项 `sf2`（最贵那条轨一个声部每块的微秒数） |
+
+验证（2026-12-01，Linux 主机）：
+- 全部主机测试 15 个通过（`CardenzaGrooveUiTests` 连跑多次都过）；`SynthRegression` 和 `SynthAmyControlTests` 通过；架构检查通过。
+- `TestSoundFont`：选择器第六格、没有文件时的提示、文件列表（坏文件被拒）、音色列表、一次性的音在按住的键下自己结束、TONE 和按住参数格选值、工程（`.ccproj` 是 HERA、`.ccx` 是 SoundFont 轨）、同一个工程再载入不多占内存、没有引擎文件时是 HERA、文件不在时 MISSING FILES、音色太大、等文件的状态、后台读（LOADING、作废、失败回退、失败后自动保存重写）、试听等后台读、换音色后紧跟的音不丢、请求的替换和取消。`TestNoStuckNotes` 和 `TestEveryParameter` 带 SoundFont 轨。
+- `app_lifecycle_test`：开机时自动保存里 SoundFont、CHOP、SAMPLE 的文件都不在：其它恢复，提示框列出三条，重新插卡、另存都留着文件名，换引擎后不再留。
+- `core_test`：引擎文件的往返、没有引擎文件时是 HERA、旧固件存过（HERA 带上全部参数）还认、改过音色就不认、不认识种类 9 的固件原样写回。
+- `SynthRegression`：音色经事件交给音频、交回界面线程释放；按住、放开、PAN、插入效果、静音；换音色时不爆音、紧跟的音用新音色。
+- 固件和压力测试固件编过：固件 2,234,576 字节（CHOP 版 2,150,240，多 84 KB：代码 71 KB、只读数据 13 KB，其中 SoundFont 库约 65 KB）；内部内存静态多 1.4 KB。
+
+还没做、没核实的（要上板）：
+- 板上的开销：一个声部每块多少微秒（压力测试 `sf2` 一项）、四条轨一起时预算会不会过早收音；`Sf2Voice::RenderRun` 在 flash 里（没放进 IRAM），看指令缓存的命中。
+- 后台读一个音色要多久、和长采样的读卡流抢不抢卡；后台任务的栈（5 KB）够不够读音色（压力测试看栈的余量）。
+- 电平没和其它引擎对齐。
+- 没有流式（P3）；用户音色不记文件（P4）；bank 128 的鼓组当键盘弹。

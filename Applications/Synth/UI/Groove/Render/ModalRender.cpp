@@ -153,6 +153,9 @@ void DrawNotice(Gfx& g, const Modal& modal, std::uint32_t age)
   g.Fill(ok, kInk);
   g.DrawGlyph(ok.x + 8, ok.y + 10, Glyph::Enter, kBlack);
   g.Text(ok.x + 20, ok.y + 9, "ENTER  OK", kBlack, Font::Micro);
+  // Beside the button, what the rows mean for the project (MISSING FILES: not loaded, or waiting).
+  if (!modal.items.empty() && !modal.detail.empty())
+    g.TextFit(ok.x + ok.width + kButtonGap, ok.y + 9, kPanelWidth - kButtonWidth - kButtonGap, modal.detail, kDim);
 }
 
 void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)

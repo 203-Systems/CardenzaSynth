@@ -279,6 +279,8 @@ std::string SoundFontSynthEngine::CurrentPresetName() const
   return WithoutNumbers(wantedName_.empty() ? PagedSynthEngine::CurrentPresetName() : wantedName_);
 }
 
+// A state names its sound as the screen does, without the numbers of its list entry ("Bright Piano"):
+// that is also the name older firmware shows for the HERA pad standing in for the track.
 SynthEngineState SoundFontSynthEngine::CaptureState() const
 {
   SynthEngineState state = PagedSynthEngine::CaptureState();
@@ -288,6 +290,7 @@ SynthEngineState SoundFontSynthEngine::CaptureState() const
     state.presetId = wantedId_;
     state.presetName = wantedName_;
   }
+  state.presetName = WithoutNumbers(state.presetName);
   return state;
 }
 
@@ -300,6 +303,7 @@ SynthEngineState SoundFontSynthEngine::CaptureChanges() const
     state.presetId = wantedId_;
     state.presetName = wantedName_;
   }
+  state.presetName = WithoutNumbers(state.presetName);
   return state;
 }
 
@@ -399,7 +403,8 @@ void SoundFontSynthEngine::OnRuntimeSynced()
       programId_ = base;
       loadMessage_.clear();
       if (patch >= 0) program_ = LoadProgram(static_cast<std::size_t>(patch), loadMessage_);
-      else if (base != kNoPatchId) loadMessage_ = font_ ? "PATCH NOT IN FONT" : "FONT MISSING";
+      // Silent on "sf.none" while a restored patch waits for its file: why stays said.
+      else if (base != kNoPatchId || !wantedId_.empty()) loadMessage_ = font_ ? "PATCH NOT IN FONT" : "FONT MISSING";
       if (program_) loadMessage_.clear();
     }
   }

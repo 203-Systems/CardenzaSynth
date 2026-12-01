@@ -537,7 +537,7 @@ void Controller::LoadProjectNamed(const std::string& name)
   if (!host_.LoadProject(name, settings, message, &missing))
   {
     // Files the project names that the card does not have: which, by track (nothing changed).
-    if (ShowMissingFiles(missing)) return;
+    if (ShowMissingFiles(missing, false)) return;
     ShowToast(message.empty() ? "LOAD FAILED" : message, ToastKind::Error);
     return;
   }
