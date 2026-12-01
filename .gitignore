@@ -68,3 +68,6 @@ __pycache__/
 
 # Local exports
 /exports/
+
+# SynthRegression run from the repository root leaves its scratch card here.
+/synth-test-*/
