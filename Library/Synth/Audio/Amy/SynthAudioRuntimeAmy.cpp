@@ -7,6 +7,7 @@
 #include "Library/Synth/Core/Engines/Drums/DrumsSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontParameters.h"
 #include "Library/Synth/Audio/SoundFont/Sf2Track.h"
+#include "Library/Synth/Core/Engines/Wave/WaveParameters.h"
 #include "Library/Synth/Audio/Amy/FactoryParameters.h"
 #include "Library/Synth/Audio/Fx/SynthFxDsp.h"
 #include "Library/Synth/Audio/Plaits/PlaitsTrack.h"
@@ -232,7 +233,7 @@ struct EngineState {
   bool configured = false;
   int synthId = 0;
   int patchNumber = -1;
-  float presetGain = 1.0f;  // Evens out the factory presets (PresetLevels.inc).
+  float presetGain = 1.0f;  // Evens out the factory presets (PresetLevels.inc, the Wave table's levelDb).
   bool orphanVoiceSeen = false;
   int noteOffset = 0;
   std::array<std::uint8_t, 156> dx7{};
@@ -242,6 +243,8 @@ struct EngineState {
   int drumMaster = 100;
   SamplerParams sampler{};
   ChopParams chop{};
+  wave::Values wave = wave::Make({});  // the Wave engine's parameters (WaveParameters.h)
+  int waveLevelDb = 0;                 // its factory preset's level
   std::array<SamplerVoice, kSamplerVoiceCount> samplerVoices{};
   std::uint64_t nextSamplerVoiceSerial = 1;
   // A SoundFont track's voices and patch (about 2 KB, internal RAM: read for every frame), there only
@@ -554,7 +557,7 @@ void UpdateSamplerFilter(SamplerParams& params)
 
 bool UsesAmy(SynthEngineKind kind)
 {
-  return kind == SynthEngineKind::Dx7 || kind == SynthEngineKind::Juno || kind == SynthEngineKind::Drums;
+  return kind == SynthEngineKind::Dx7 || kind == SynthEngineKind::Juno || kind == SynthEngineKind::Drums || kind == SynthEngineKind::Wave;
 }
 
 // Tracks whose voices the runtime renders itself, after AMY's block, each into one mono signal that
@@ -584,6 +587,7 @@ int VoiceCountFor(SynthEngineKind kind)
       return 4;
     case SynthEngineKind::Juno:
     case SynthEngineKind::Drums:
+    case SynthEngineKind::Wave:
       return 6;
     // The sampler and the chop play on the runtime's own voices (kSamplerVoiceCount a track), not AMY's.
     default:
@@ -1009,6 +1013,269 @@ void VoiceJunoPatchNoLock(EngineState& engine)
   ApplyJunoParameterNoLock(engine, "vca.level", p[10]);
 }
 
+// The Wave engine's voice: four AMY oscillators set by typed events, no patch text to parse. The first
+// plays nothing itself (SILENT) and holds the filter and both envelopes; the two that sound are chained
+// to it, so its filter and amplitude envelope act on their sum; the second is the LFO of the other
+// three. A group of parameters at a time (ApplyWaveGroupNoLock). The voice's pan is left at AMY's centre:
+// the track's pan places it (RenderVoiceRunNoLock).
+//
+// An amy_event is 900 bytes and these run on the audio task (12 KB of stack): each function below that
+// builds an event keeps a stack frame of its own (SYNTH_OWN_FRAME) and none calls another while it holds
+// one. Folded into ConfigureAmySynthNoLock they made its frame 4.6 KB, the stack ran over into the heap
+// block below it, and a track's MIDI port mutex was found broken by the UI task (2026-11-14: switching a
+// track to WAVE restarted the device).
+#if defined(_MSC_VER)
+#define SYNTH_OWN_FRAME __declspec(noinline)
+#else
+#define SYNTH_OWN_FRAME __attribute__((noinline))
+#endif
+constexpr int kWaveControlOsc = 0;
+constexpr int kWaveLfoOsc = 1;
+constexpr int kWaveOsc1 = 2;
+constexpr int kWaveOsc2 = 3;
+constexpr int kWaveOscsPerVoice = 4;
+enum class WaveGroup { Lfo, Oscillators, Filter, Amp, ModEnvelope };
+
+// Attack 2 ms to 1 s, decay to the sustain level 5 ms to 15 s, release 5 ms to 9.5 s.
+void WaveEnvelope(std::uint32_t* times, float* levels, int attack, int decay, int sustain, int release)
+{
+  times[0] = static_cast<std::uint32_t>(2.0f + 0.06f * static_cast<float>(attack * attack));
+  levels[0] = 1.0f;
+  times[1] = static_cast<std::uint32_t>(20.0f * (std::exp2(0.075f * static_cast<float>(decay)) - 1.0f) + 5.0f);
+  levels[1] = static_cast<float>(sustain) / 127.0f;
+  times[2] = static_cast<std::uint32_t>(20.0f * (std::exp2(0.07f * static_cast<float>(release)) - 1.0f) + 5.0f);
+  levels[2] = 0.0f;
+}
+
+float WaveNormal(const EngineState& engine, wave::Param param)
+{
+  return static_cast<float>(engine.wave[param]) / 127.0f;
+}
+
+// How the voice hangs together: what an oscillator is chained to (0: nothing more) and that the LFO
+// modulates it; the control oscillator itself sounds nothing.
+SYNTH_OWN_FRAME void WaveLinkNoLock(const EngineState& engine, int osc, int chained)
+{
+  auto event = SynthEvent(engine, osc);
+  if (osc == kWaveControlOsc) event.wave = SILENT;
+  if (chained != 0) event.chained_osc = static_cast<std::uint16_t>(chained);
+  event.mod_source[0] = kWaveLfoOsc;
+  amy_add_event(&event);
+}
+
+// One of the two sounding oscillators: its wave (a wavetable read at POSITION, or a classic shape), its
+// level in the mix, its pitch against the note with the LFO's vibrato, and its unison copies.
+SYNTH_OWN_FRAME void WaveOscillatorNoLock(const EngineState& engine, int osc, int waveIndex, int position, float level, float ratio, int copies)
+{
+  const wave::Values& v = engine.wave;
+  auto event = SynthEvent(engine, osc);
+  const float place = static_cast<float>(position) / 127.0f;
+  // Envelope 2 and the LFO move the POSITION of both oscillators (POS ENV / POS LFO).
+  const float envelope = static_cast<float>(v[wave::kPositionEnv]) / 63.0f;
+  const float lfo = static_cast<float>(v[wave::kPositionLfo]) / 127.0f;
+  if (waveIndex < wave::kWavetableCount)
+  {
+    // A table of 64 cycles: POSITION crosses from the first to the last (render_wavetable).
+    event.wave = WAVETABLE;
+    event.preset = static_cast<std::int16_t>(amy_embed::pcm_wavetable_base + waveIndex);
+    event.duty_coefs[amy_embed::COEF_CONST] = place;
+    event.duty_coefs[amy_embed::COEF_EG1] = envelope;
+    event.duty_coefs[amy_embed::COEF_MOD] = 0.5f * lfo;
+  }
+  else
+  {
+    static constexpr std::uint16_t kShapes[] = {SAW_DOWN, PULSE, TRIANGLE, SINE};
+    event.wave = kShapes[std::clamp(waveIndex - wave::kWavetableCount, 0, 3)];
+    // A pulse's POSITION is its width, from square to thin; the other shapes have none.
+    const bool pulse = waveIndex == wave::kPulse;
+    event.duty_coefs[amy_embed::COEF_CONST] = 0.5f + (pulse ? 0.45f * place : 0.0f);
+    event.duty_coefs[amy_embed::COEF_EG1] = pulse ? 0.45f * envelope : 0.0f;
+    event.duty_coefs[amy_embed::COEF_MOD] = pulse ? 0.45f * lfo : 0.0f;
+  }
+  // The control oscillator's envelope and the note's velocity shape the sum: here only the mix. At 0 AMY
+  // renders nothing of the oscillator (render_osc_wave), so a second one OFF or mixed out costs nothing.
+  event.amp_coefs[amy_embed::COEF_CONST] = level < 0.001f ? 0.0f : level;
+  event.amp_coefs[amy_embed::COEF_VEL] = 0.0f;
+  event.amp_coefs[amy_embed::COEF_EG0] = 0.0f;
+  event.freq_coefs[amy_embed::COEF_CONST] = static_cast<float>(ZERO_LOGFREQ_IN_HZ) * ratio;
+  const float vibrato = static_cast<float>(v[wave::kLfoPitch]) / 127.0f;
+  event.freq_coefs[amy_embed::COEF_MOD] = 0.085f * vibrato * vibrato;  // up to a semitone each way
+  // Unison: the copies spread evenly around the note, the outer ones quieter, up to 72 cents wide; AMY
+  // keeps the cluster at the level of one copy.
+  const float width = copies > 1 ? 0.06f * static_cast<float>(v[wave::kOsc1Spread]) / 127.0f : 0.0f;
+  event.unison_count = static_cast<std::uint8_t>(std::clamp(copies, 1, wave::kMaxUnison));
+  event.unison_spacing = copies > 1 ? width / static_cast<float>(copies - 1) : 0.0f;
+  event.unison_offset = -0.5f * width;
+  event.unison_blend = 0.7f;
+  amy_add_event(&event);
+}
+
+SYNTH_OWN_FRAME void WaveLfoNoLock(const EngineState& engine)
+{
+  const wave::Values& v = engine.wave;
+  auto event = SynthEvent(engine, kWaveLfoOsc);
+  static constexpr std::uint16_t kShapes[] = {TRIANGLE, SINE, SAW_DOWN, PULSE};
+  event.wave = kShapes[std::clamp(static_cast<int>(v[wave::kLfoWave]), 0, 3)];
+  event.amp_coefs[amy_embed::COEF_CONST] = 1.0f;
+  event.amp_coefs[amy_embed::COEF_VEL] = 0.0f;
+  event.amp_coefs[amy_embed::COEF_EG0] = 1.0f;
+  // 0.1 Hz to 20 Hz, whatever the note.
+  event.freq_coefs[amy_embed::COEF_CONST] = 0.1f * std::exp2(7.64f * WaveNormal(engine, wave::kLfoRate));
+  event.freq_coefs[amy_embed::COEF_NOTE] = 0.0f;
+  event.freq_coefs[amy_embed::COEF_BEND] = 0.0f;
+  // DELAY: it fades in over up to 9.5 s after the note starts.
+  event.eg0_times[0] = static_cast<std::uint32_t>(20.0f * (std::exp2(0.07f * static_cast<float>(v[wave::kLfoDelay])) - 1.0f));
+  event.eg0_values[0] = 1.0f;
+  event.eg0_times[1] = 10000;
+  event.eg0_values[1] = 0.0f;
+  amy_add_event(&event);
+}
+
+SYNTH_OWN_FRAME void WaveFilterNoLock(const EngineState& engine)
+{
+  const wave::Values& v = engine.wave;
+  auto event = SynthEvent(engine, kWaveControlOsc);
+  static constexpr std::uint8_t kTypes[] = {FILTER_LPF24, FILTER_LPF, FILTER_BPF, FILTER_HPF};
+  const int type = std::clamp(static_cast<int>(v[wave::kFilterType]), 0, 3);
+  event.filter_type = kTypes[type];
+  // The 24 dB lowpass runs one biquad twice, which squares its peak (ApplyJunoParameterNoLock): the
+  // same law as the Juno's there, more for the single ones.
+  event.resonance = 0.7f * std::exp2((type == 0 ? 2.2f : 3.0f) * WaveNormal(engine, wave::kFilterResonance));
+  event.filter_freq_coefs[amy_embed::COEF_CONST] = 20.0f * std::exp2(9.65f * WaveNormal(engine, wave::kFilterCutoff));  // 20 Hz to 16 kHz
+  event.filter_freq_coefs[amy_embed::COEF_NOTE] = WaveNormal(engine, wave::kFilterKeyboard);
+  event.filter_freq_coefs[amy_embed::COEF_VEL] = 0.0f;
+  event.filter_freq_coefs[amy_embed::COEF_EG0] = 0.0f;
+  event.filter_freq_coefs[amy_embed::COEF_EG1] = 8.0f * static_cast<float>(v[wave::kFilterEnv]) / 63.0f;  // octaves
+  event.filter_freq_coefs[amy_embed::COEF_MOD] = 2.0f * WaveNormal(engine, wave::kFilterLfo);
+  amy_add_event(&event);
+}
+
+SYNTH_OWN_FRAME void WaveAmpNoLock(const EngineState& engine)
+{
+  const wave::Values& v = engine.wave;
+  auto event = SynthEvent(engine, kWaveControlOsc);
+  event.amp_coefs[amy_embed::COEF_CONST] = WaveNormal(engine, wave::kAmpLevel);
+  event.amp_coefs[amy_embed::COEF_VEL] = 1.0f;
+  event.amp_coefs[amy_embed::COEF_EG0] = 1.0f;
+  WaveEnvelope(event.eg0_times, event.eg0_values, v[wave::kEnvAttack], v[wave::kEnvDecay], v[wave::kEnvSustain], v[wave::kEnvRelease]);
+  amy_add_event(&event);
+}
+
+// Envelope 2 on one oscillator: it moves the filter (the control oscillator's) and the POSITION of
+// each sounding oscillator, which reads its own envelope, so all three get the same one.
+SYNTH_OWN_FRAME void WaveModEnvelopeNoLock(const EngineState& engine, int osc)
+{
+  const wave::Values& v = engine.wave;
+  auto event = SynthEvent(engine, osc);
+  WaveEnvelope(event.eg1_times, event.eg1_values, v[wave::kEnv2Attack], v[wave::kEnv2Decay], v[wave::kEnv2Sustain], v[wave::kEnv2Release]);
+  amy_add_event(&event);
+}
+
+// No event of its own: see SYNTH_OWN_FRAME above.
+void ApplyWaveGroupNoLock(const EngineState& engine, WaveGroup group)
+{
+  const wave::Values& v = engine.wave;
+  switch (group)
+  {
+    case WaveGroup::Lfo:
+      WaveLfoNoLock(engine);
+      break;
+    case WaveGroup::Oscillators:
+    {
+      // MIX crosses the two at equal power; without the second the first is whole. The second follows
+      // the first's OCTAVE.
+      const bool second = v[wave::kOsc2Wave] > 0;
+      const float mix = WaveNormal(engine, wave::kOscMix) * 1.5707963f;
+      const float octave = static_cast<float>(v[wave::kOsc1Octave]);
+      const float detune = static_cast<float>(v[wave::kOsc2Tune]) / 12.0f + static_cast<float>(v[wave::kOsc2Fine]) / 1200.0f;
+      WaveOscillatorNoLock(engine, kWaveOsc1, v[wave::kOsc1Wave], v[wave::kOsc1Position], second ? std::cos(mix) : 1.0f, std::exp2(octave),
+                           v[wave::kOsc1Unison]);
+      WaveOscillatorNoLock(engine, kWaveOsc2, second ? v[wave::kOsc2Wave] - 1 : static_cast<int>(wave::kSine), v[wave::kOsc2Position],
+                           second ? std::sin(mix) : 0.0f, std::exp2(octave + detune), 1);
+      break;
+    }
+    case WaveGroup::Filter:
+      WaveFilterNoLock(engine);
+      break;
+    case WaveGroup::Amp:
+      WaveAmpNoLock(engine);
+      break;
+    case WaveGroup::ModEnvelope:
+      for (const int osc : {kWaveControlOsc, kWaveOsc1, kWaveOsc2}) WaveModEnvelopeNoLock(engine, osc);
+      break;
+  }
+}
+
+// The whole voice from the engine's values, after its oscillators were allocated. No event of its
+// own, and not folded into ConfigureAmySynthNoLock, which holds one.
+SYNTH_OWN_FRAME void VoiceWavePatchNoLock(const EngineState& engine)
+{
+  WaveLinkNoLock(engine, kWaveControlOsc, kWaveOsc1);
+  WaveLinkNoLock(engine, kWaveOsc1, kWaveOsc2);
+  WaveLinkNoLock(engine, kWaveOsc2, 0);
+  for (const WaveGroup group : {WaveGroup::Lfo, WaveGroup::Oscillators, WaveGroup::Filter, WaveGroup::Amp, WaveGroup::ModEnvelope})
+    ApplyWaveGroupNoLock(engine, group);
+}
+
+// One edit: the value, clamped to its range, and the group it belongs to sent again (the table's order
+// is the groups' order, WaveParameters.h).
+void ApplyWaveParameterNoLock(EngineState& engine, std::string_view id, int value)
+{
+  const int index = wave::ParamIndex(id);
+  if (index < 0) return;
+  const wave::ParamInfo& info = wave::kParams[static_cast<std::size_t>(index)];
+  engine.wave[static_cast<std::size_t>(index)] = static_cast<std::int8_t>(std::clamp(value, static_cast<int>(info.minimum), static_cast<int>(info.maximum)));
+  if (index == wave::kLfoPitch || index <= wave::kOscMix) ApplyWaveGroupNoLock(engine, WaveGroup::Oscillators);
+  else if (index <= wave::kFilterKeyboard) ApplyWaveGroupNoLock(engine, WaveGroup::Filter);
+  else if (index <= wave::kAmpLevel) ApplyWaveGroupNoLock(engine, WaveGroup::Amp);
+  else if (index <= wave::kEnv2Release) ApplyWaveGroupNoLock(engine, WaveGroup::ModEnvelope);
+  else ApplyWaveGroupNoLock(engine, WaveGroup::Lfo);
+}
+
+// A Wave voice ends in a DC blocker (one pole at 27 Hz, a shift, no multiply): many cycles of AMY's
+// wavetables are not centred (the last of SIN-SAW is nearly all offset), and a thin pulse is not either,
+// which the envelope would turn into a thump and six voices into headroom the limiter takes from every
+// other track. By AMY voice: the voice's first oscillator holds its filter and renders all of it. Its
+// state goes back to nothing when the voice falls silent or is set up anew, never while it sounds (a
+// note taking over a sounding voice would click).
+struct WaveDcState {
+  SAMPLE in = 0;
+  SAMPLE out = 0;
+};
+std::array<WaveDcState, kAmyMaxVoices> g_waveDc{};
+
+SYNTH_FX_HOT void BlockWaveDc(WaveDcState& state, SAMPLE* buffer)
+{
+  SAMPLE in = state.in;
+  SAMPLE out = state.out;
+  for (std::size_t frame = 0; frame < AMY_BLOCK_SIZE; ++frame)
+  {
+    const SAMPLE sample = buffer[frame];
+    out = sample - in + out - (out >> 8);
+    in = sample;
+    buffer[frame] = out;
+  }
+  state.in = in;
+  state.out = out;
+}
+
+// The voice an oscillator belongs to, or nullptr.
+WaveDcState* WaveDcFor(std::uint16_t osc)
+{
+  if (amy_embed::osc_to_voice == nullptr) return nullptr;
+  const std::uint16_t voice = amy_embed::osc_to_voice[osc];
+  return voice < g_waveDc.size() ? &g_waveDc[voice] : nullptr;
+}
+
+// A track's voices just set up: nothing of what they played before carries into them.
+void ResetWaveDcNoLock(const EngineState& engine)
+{
+  std::array<std::uint16_t, MAX_VOICES_PER_INSTRUMENT> voices{};
+  const int count = amy_embed::instrument_get_num_voices(engine.synthId, voices.data());
+  for (int index = 0; index < count; ++index)
+    if (voices[static_cast<std::size_t>(index)] < g_waveDc.size()) g_waveDc[voices[static_cast<std::size_t>(index)]] = WaveDcState{};
+}
+
 float Dx7Level(int value)
 {
   return std::exp2((value - 99.0f) / 8.0f);
@@ -1201,6 +1468,8 @@ constexpr std::int8_t kPresetLevels[256] = {
 
 float PresetGainFor(const EngineState& engine)
 {
+  // The Wave engine's presets carry their level in its table (WaveParameters.h).
+  if (engine.kind == SynthEngineKind::Wave) return std::pow(10.0f, static_cast<float>(engine.waveLevelDb) / 20.0f);
   if (engine.kind != SynthEngineKind::Juno && engine.kind != SynthEngineKind::Dx7) return 1.0f;
   const int patch = engine.patchNumber < 0 ? DefaultPatchFor(engine.kind) : engine.patchNumber;
   return std::pow(10.0f, static_cast<float>(kPresetLevels[std::clamp(patch, 0, 255)]) / 20.0f);
@@ -1254,12 +1523,22 @@ void ConfigureAmySynthNoLock(EngineState& engine)
     event.synth_flags = 0;
     event.amp_coefs[amy_embed::COEF_CONST] = 5.0f * Normalize(engine.drumMaster, 0, 127);
   }
+  else if (engine.kind == SynthEngineKind::Wave)
+  {
+    // No patch: the oscillators of a voice, then VoiceWavePatchNoLock sets them.
+    event.oscs_per_voice = kWaveOscsPerVoice;
+  }
   else
   {
     event.patch_number = static_cast<uint16_t>(CachedAmyPatchNoLock(engine, engine.patchNumber < 0 ? DefaultPatchFor(engine.kind) : engine.patchNumber));
   }
   amy_add_event(&event);
   if (engine.kind == SynthEngineKind::Juno) VoiceJunoPatchNoLock(engine);
+  if (engine.kind == SynthEngineKind::Wave)
+  {
+    VoiceWavePatchNoLock(engine);
+    ResetWaveDcNoLock(engine);
+  }
 
   // AMY's Juno ROM models its HPF with global EQ. In this four-track rack that
   // would recolor every track and make project sound depend on preset load order.
@@ -2224,6 +2503,14 @@ void ApplyPendingEvent(const PendingEvent& event)
         std::copy_n(factory::kJuno[engine.patchNumber], engine.juno.size(), engine.juno.begin());
         ConfigureAmySynthNoLock(engine);
       }
+      else if (engine.kind == SynthEngineKind::Wave)
+      {
+        // The preset's values are here (WaveParameters.h); what was edited since comes as parameters.
+        const wave::FactoryPreset* preset = wave::FindFactoryPreset(event.text);
+        engine.wave = preset != nullptr ? preset->values : wave::Make({});
+        engine.waveLevelDb = preset != nullptr ? preset->levelDb : 0;
+        ConfigureAmySynthNoLock(engine);
+      }
       else if (engine.kind == SynthEngineKind::Drums && event.text == "drums.808")
       {
         engine.drumLevels.fill(100);
@@ -2248,6 +2535,9 @@ void ApplyPendingEvent(const PendingEvent& event)
           break;
         case SynthEngineKind::Juno:
           ApplyJunoParameterNoLock(engine, event.text, event.value);
+          break;
+        case SynthEngineKind::Wave:
+          ApplyWaveParameterNoLock(engine, event.text, event.value);
           break;
         case SynthEngineKind::Drums:
           if (event.text == "master.level")
@@ -2717,6 +3007,7 @@ bool HasHeldNotes(const EngineState& engine)
   {
     case SynthEngineKind::Dx7:
     case SynthEngineKind::Juno:
+    case SynthEngineKind::Wave:
       return std::any_of(engine.activeNotes.begin(), engine.activeNotes.end(), [](bool active) { return active; });
     case SynthEngineKind::Sampler:
     case SynthEngineKind::Chop:
@@ -2917,6 +3208,7 @@ int VoiceWeight(std::size_t track)
   {
     case SynthEngineKind::Dx7: return 8;
     case SynthEngineKind::Juno: return 3;
+    case SynthEngineKind::Wave: return 3;  // seven unison copies and both oscillators: about a Juno voice
     default: return 1;
   }
 }
@@ -2957,8 +3249,11 @@ constexpr float kHeavyWaitBudgetShare = 0.6f;  // while a heavy event waits for 
 constexpr float kHelperShareMicros = 0.45f * kBlockMicros;
 // How long after the audio core the helper starts on the voices (woken through a task notification).
 constexpr float kHelperStartMicros = 150.0f;
-constexpr std::size_t kKindCount = 5;  // SynthEngineKind None..Drums
-std::array<float, kKindCount> g_runCostMicros{50.0f, 700.0f, 650.0f, 200.0f, 150.0f};
+constexpr std::size_t kKindCount = kSynthEngineKindCount;
+// By SynthEngineKind: None, DX7, Juno, Sampler, Drums, MACRO, (6), Wave, Chop, SoundFont. Only the kinds whose
+// voices AMY renders have a cost here (the sampler, the chop, MACRO and the SoundFont render their own).
+std::array<float, kKindCount> g_runCostMicros{50.0f, 700.0f, 650.0f, 200.0f, 150.0f, 0.0f, 0.0f, 450.0f, 0.0f, 0.0f};
+static_assert(static_cast<std::size_t>(SynthEngineKind::Wave) == 7 && kKindCount == 10, "g_runCostMicros lists every kind");
 std::array<std::array<float, kKindCount>, AMY_MAX_CORES> g_runCostSum{};
 std::array<std::array<std::uint16_t, kKindCount>, AMY_MAX_CORES> g_runCostCount{};
 float g_overheadMicros = 1500.0f;  // the rest of a block: deltas, effects, output
@@ -3051,6 +3346,8 @@ void StopVoiceRunNoLock(const VoiceRun& run)
     amy_embed::reset_modosc(amy_embed::msynth[osc]);
     amy_embed::reset_osc_state(amy_embed::synth[osc]);
   }
+  if (run.kind == static_cast<std::uint8_t>(SynthEngineKind::Wave))
+    if (WaveDcState* dc = WaveDcFor(run.from)) *dc = WaveDcState{};
 }
 
 // A voice whose note started this block: not one sample of it has been heard.
@@ -3076,6 +3373,8 @@ SAMPLE RenderVoiceRunNoLock(const VoiceRun& run, std::uint8_t core)
     SAMPLE* buffer = amy_embed::per_osc_fb[core][bus];
     std::memset(buffer, 0, AMY_BLOCK_SIZE * sizeof(SAMPLE));
     const SAMPLE peak = amy_embed::render_osc_wave(osc, core, buffer);
+    WaveDcState* dc = run.kind == static_cast<std::uint8_t>(SynthEngineKind::Wave) && osc == run.from ? WaveDcFor(osc) : nullptr;
+    if (dc != nullptr) BlockWaveDc(*dc, buffer);
     if (fading)
       for (std::size_t frame = 0; frame < AMY_BLOCK_SIZE; ++frame)
         buffer[frame] = static_cast<SAMPLE>(static_cast<std::int64_t>(buffer[frame]) * static_cast<std::int64_t>(AMY_BLOCK_SIZE - frame) /
@@ -3084,6 +3383,7 @@ SAMPLE RenderVoiceRunNoLock(const VoiceRun& run, std::uint8_t core)
     {
       amy_embed::reset_modosc(amy_embed::msynth[osc]);
       amy_embed::reset_osc_state(voice);
+      if (dc != nullptr) *dc = WaveDcState{};
     }
     const auto hook = amy_embed::amy_global.config.amy_external_render_hook;
     const std::uint8_t handled = hook != nullptr ? hook(osc, buffer, AMY_BLOCK_SIZE) : 0;
@@ -4430,6 +4730,7 @@ RenderModel CurrentRenderModel()
   model.dx7Micros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Dx7)];
   model.junoMicros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Juno)];
   model.drumsMicros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Drums)];
+  model.waveMicros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Wave)];
   for (std::size_t track = 0; track < kSynthTrackCount; ++track)
   {
     const auto kind = static_cast<SynthEngineKind>(g_ownVoiceKind[track].load(std::memory_order_relaxed));
@@ -4439,6 +4740,47 @@ RenderModel CurrentRenderModel()
   model.overheadMicros = g_overheadMicros;
   model.budgetScale = g_budgetScale;
   return model;
+}
+
+void WaveCycle(int waveIndex, float position, std::int8_t* points, std::size_t count)
+{
+  if (points == nullptr || count == 0) return;
+  position = std::clamp(position, 0.0f, 1.0f);
+  if (waveIndex >= 0 && waveIndex < wave::kWavetableCount && waveIndex < static_cast<int>(amy_embed::pcm_wavetable_samples))
+  {
+    // As AMY renders it (render_wavetable): 256 samples a cycle, the two cycles around POSITION crossed.
+    constexpr std::size_t kCycle = 256;
+    const amy_embed::pcm_map_t& table = amy_embed::pcm_map[amy_embed::pcm_wavetable_base + waveIndex];
+    const int cycles = static_cast<int>(table.length / kCycle);
+    if (cycles >= 2)
+    {
+      const float place = position * static_cast<float>(cycles - 1);
+      const int cycle = (std::min)(static_cast<int>(place), cycles - 2);
+      const float blend = place - static_cast<float>(cycle);
+      const std::int16_t* samples = amy_embed::pcm + table.offset + static_cast<std::size_t>(cycle) * kCycle;
+      for (std::size_t index = 0; index < count; ++index)
+      {
+        const std::size_t at = index * kCycle / count;
+        const float value = static_cast<float>(samples[at]) * (1.0f - blend) + static_cast<float>(samples[at + kCycle]) * blend;
+        points[index] = static_cast<std::int8_t>(std::clamp(value / 258.0f, -127.0f, 127.0f));
+      }
+      return;
+    }
+  }
+  for (std::size_t index = 0; index < count; ++index)
+  {
+    const float phase = (static_cast<float>(index) + 0.5f) / static_cast<float>(count);
+    float value = 0.0f;
+    switch (waveIndex)
+    {
+      case wave::kSaw: value = 1.0f - 2.0f * phase; break;
+      // The width POSITION gives it (WaveOscillatorNoLock): a square at 0, thin at 1.
+      case wave::kPulse: value = phase < 0.5f + 0.45f * position ? 1.0f : -1.0f; break;
+      case wave::kTriangle: value = phase < 0.5f ? 4.0f * phase - 1.0f : 3.0f - 4.0f * phase; break;
+      default: value = std::sin(kTwoPi * phase); break;
+    }
+    points[index] = static_cast<std::int8_t>(value * 127.0f);
+  }
 }
 
 GivenUpVoices GivenUpVoiceCounts()

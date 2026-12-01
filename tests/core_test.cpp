@@ -1589,6 +1589,58 @@ void TestEngineFileMacro() {
   std::filesystem::remove(path);
 }
 
+// A WAVE track (kind 7, an engine that plays no sample): the .ccproj holds the HERA pad every reader
+// since 0.2.1 opens, with the sound's name, the engine file the track with its values.
+void TestWaveEngineFile() {
+  using namespace synth;
+  static_assert(static_cast<int>(SynthEngineKind::Wave) == 7 && IsKnownEngineKind(SynthEngineKind::Wave) && !IsLegacyEngineKind(SynthEngineKind::Wave));
+  static_assert(!EnginePlaysSample(SynthEngineKind::Wave));
+  auto sequencer = std::make_unique<SynthSequencer>();
+  ProjectData project;
+  project.sequence = sequencer->CaptureState();
+  for (std::size_t i = 0; i < kSynthTrackCount; ++i) {
+    project.kinds[i] = SynthEngineKind::Dx7;
+    project.engines[i] = {"dx7.rom1a.11", "dx7.rom1a.11", "E.PIANO 1", {}};
+  }
+  project.kinds[1] = SynthEngineKind::Wave;
+  project.engines[1] = {"wave.ppg", "wave.ppg", "PPG Sweep", {{"osc1.unison", 5}, {"fx.reverb", 40}}};
+  assert(SaveProjectFile("waves", project, true) == ProjectResult::Ok);
+  const auto path = projectDirectory / "waves.ccproj";
+  const auto engines = projectDirectory / "waves.ccx";
+  const std::string text = ReadText(path);
+  assert(text.find("\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"PPG Sweep\" \"\"\nPARAM 0\nTRACK 2 ") != std::string::npos);
+  assert(text.find(" 7 \"wave") == std::string::npos && text.find("osc1.") == std::string::npos);
+  const std::string engineText = ReadText(engines);
+  assert(engineText.find("CARDENZA_ENGINES 1\nTRACK 1 7 \"wave.ppg\" \"wave.ppg\" \"PPG Sweep\" \"\" ") == 0);
+  assert(engineText.find("\nPARAM 2\n\"fx.reverb\" 40\n\"osc1.unison\" 5\nEND\n") != std::string::npos);
+  ProjectData loaded;
+  assert(LoadProjectFile("waves", loaded) == ProjectResult::Ok);
+  assert(loaded.kinds[1] == SynthEngineKind::Wave && loaded.engines[1].basePresetId == "wave.ppg" && loaded.engines[1].presetName == "PPG Sweep");
+  assert(loaded.engines[1].values.at("osc1.unison") == 5 && loaded.engines[1].values.at("fx.reverb") == 40 && !loaded.foreign[1]);
+  // Without its engine file (as 0.2.1 / 0.2.2 open it): the HERA pad.
+  std::filesystem::remove(engines);
+  ProjectData alone;
+  assert(LoadProjectFile("waves", alone) == ProjectResult::Ok && alone.kinds[1] == SynthEngineKind::Juno &&
+         alone.engines[1].basePresetId == "juno.a11" && alone.engines[1].values.empty());
+  // Saved by such a firmware, which writes the pad's parameters its own way: the entry still matches.
+  WriteText(engines, engineText);
+  std::string resaved = text;
+  const std::string bare = "\"PPG Sweep\" \"\"\nPARAM 0\n";
+  resaved.replace(resaved.find(bare), bare.size(), "\"PPG Sweep\" \"\"\nPARAM 1\n\"vcf.cutoff\" 92\n");
+  WriteText(path, resaved);
+  ProjectData opened;
+  assert(LoadProjectFile("waves", opened) == ProjectResult::Ok && opened.kinds[1] == SynthEngineKind::Wave);
+  // A test build's project with WAVE on its .ccproj TRACK line (before the engine file) opens too.
+  std::string direct = text;
+  const std::string fallback = "\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"PPG Sweep\" \"\"\nPARAM 0\n";
+  direct.replace(direct.find(fallback), fallback.size(), "\nTRACK 1 7 \"wave.ppg\" \"wave.ppg\" \"PPG Sweep\" \"\"\nPARAM 0\n");
+  std::filesystem::remove(engines);
+  WriteText(path, direct);
+  ProjectData early;
+  assert(LoadProjectFile("waves", early) == ProjectResult::Ok && early.kinds[1] == SynthEngineKind::Wave && early.engines[1].basePresetId == "wave.ppg");
+  for (const char* file : {"waves.ccproj", "waves.ccx"}) std::filesystem::remove(projectDirectory / file);
+}
+
 void TestProjectVersion2() {
   using namespace synth;
   auto sequencer = std::make_unique<SynthSequencer>();
@@ -1949,6 +2001,7 @@ int main() {
   TestEngineFile();
   TestEngineFileMacro();
   TestSoundFontEngineFile();
+  TestWaveEngineFile();
   TestLargestProject();
   TestProjectSong();
   Output output; // Outlives the sequencer's final stop callback.

@@ -23,6 +23,7 @@
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
+#include "Library/Synth/Core/Engines/Wave/WaveSynthEngine.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "tests/sf2_font_builder.h"
 #include "Applications/Synth/StressSoundFont.h"
@@ -53,7 +54,7 @@ namespace synth::storage {
 std::string PresetDirectory(std::string_view instrument) { return (storageRoot / std::string(instrument)).string(); }
 bool EnsureLayout()
 {
-  for (const char* engine : {"DX7", "Juno", "Sampler", "Drums", "Plaits", "Chop"}) std::filesystem::create_directories(storageRoot / engine);
+  for (const char* engine : {"DX7", "Juno", "Sampler", "Drums", "Plaits", "Wave", "Chop"}) std::filesystem::create_directories(storageRoot / engine);
   return true;
 }
 }
@@ -301,6 +302,373 @@ void PrintProfile(const char* id, const std::vector<std::int16_t>& audio, std::s
   _Exit(0);
 }
 
+// What a rendered stretch holds: its loudness (RMS, dBFS) and how bright it is (the RMS of the
+// difference between neighbouring samples against the RMS: a sine's is its frequency, 0.037 at middle
+// C, and every harmonic adds to it, a saw's is seven times that).
+struct Sound {
+  double loudness = -120.0;
+  double brightness = 0.0;
+};
+
+Sound Listen(std::size_t blocks)
+{
+  std::array<std::int16_t, 256> block{};
+  double sum = 0.0, change = 0.0;
+  std::int16_t last = 0;
+  for (std::size_t index = 0; index < blocks; ++index)
+  {
+    RenderFrames(block.data(), block.size());
+    for (const std::int16_t sample : block)
+    {
+      sum += static_cast<double>(sample) * sample;
+      change += (static_cast<double>(sample) - last) * (static_cast<double>(sample) - last);
+      last = sample;
+    }
+  }
+  Sound sound;
+  sound.loudness = 20.0 * std::log10((std::max)(std::sqrt(sum / static_cast<double>(blocks * block.size())), 1.0) / 32767.0);
+  sound.brightness = sum > 0.0 ? std::sqrt(change / sum) : 0.0;
+  return sound;
+}
+
+// A held note of the Wave engine on `track`, after it has settled; then let go until it has rung out.
+Sound WaveNote(std::size_t track, std::uint8_t note = 60)
+{
+  NoteOn(track, note, 110);
+  (void)Listen(20);
+  const Sound sound = Listen(40);
+  NoteOff(track, note);
+  (void)Listen(60);
+  return sound;
+}
+
+// The level a preset is evened out to, as PresetLevels.inc does for the Juno and the DX7: a held middle C
+// at -18 dBFS (loudest 0.3 s) unless its peak would pass -6 dBFS.
+constexpr double kPresetTargetLoudness = -18.0, kPresetHighestPeak = -6.0;
+
+// Prints each Wave factory preset's level for WaveParameters.h (levelDb), then ends the program.
+// WAVE_WAV_DIR=<dir> also writes each preset there as a WAV file to listen to, at the level the table
+// has now: a low note, a chord, a high note, two notes left to ring.
+[[noreturn]] void PrintWaveLevels()
+{
+  constexpr double kSilent = -70.0;
+  const char* wavDirectory = std::getenv("WAVE_WAV_DIR");
+  if (wavDirectory != nullptr) std::filesystem::create_directories(wavDirectory);
+  std::array<std::int16_t, 256> block{};
+  EnsureEngine(1, SynthEngineKind::Wave);
+  for (const wave::FactoryPreset& preset : wave::kFactoryPresets)
+  {
+    SetEnginePreset(1, preset.id);
+    RenderFrames(block.data(), block.size());
+    double level = 0.0;
+    for (int pass = 0; pass < 4; ++pass)
+    {
+      g_engines[1].presetGain = static_cast<float>(std::pow(10.0, level / 20.0));
+      for (std::size_t settle = 0; settle < 6; ++settle) RenderFrames(block.data(), block.size());
+      double peak = 0.0, loudness = 0.0;
+      MeasurePresetNote(1, peak, loudness);
+      if (loudness < kSilent)
+      {
+        std::fprintf(stderr, "silent: %s\n", preset.id);
+        break;
+      }
+      const double change = (std::min)(kPresetTargetLoudness - loudness, kPresetHighestPeak - peak);
+      if (std::abs(change) < 1.0) break;
+      level = std::clamp(level + change, -30.0, 30.0);
+    }
+    std::printf("%-14s %3d\n", preset.id, static_cast<int>(std::lround(level)));
+    if (wavDirectory != nullptr)
+    {
+      g_engines[1].presetGain = static_cast<float>(std::pow(10.0, preset.levelDb / 20.0));
+      for (std::size_t settle = 0; settle < 6; ++settle) RenderFrames(block.data(), block.size());
+      std::vector<std::int16_t> audio;
+      const auto play = [&](std::initializer_list<int> notes, std::size_t held, std::size_t after) {
+        for (const int note : notes) NoteOn(1, static_cast<std::uint8_t>(note), 105);
+        for (std::size_t index = 0; index < held + after; ++index)
+        {
+          if (index == held)
+            for (const int note : notes) NoteOff(1, static_cast<std::uint8_t>(note));
+          RenderFrames(block.data(), block.size());
+          audio.insert(audio.end(), block.begin(), block.end());
+        }
+      };
+      play({36}, 170, 80);
+      play({48, 55, 60, 64}, 340, 140);
+      play({72}, 130, 70);
+      play({60, 67}, 260, 260);
+      WriteWav(std::filesystem::path(wavDirectory) / (std::string(preset.name) + ".wav"), audio);
+    }
+  }
+  std::fflush(stdout);
+  _Exit(0);
+}
+
+// The Wave engine: its voice is the four oscillators its parameters name, every factory preset sounds
+// at the evened-out level and stops, and the parameters reach the sound (filter, second oscillator,
+// octave, wavetable position, unison, envelopes); the DC blocker leaves no offset, and the track's pan
+// places it while its voices stay centred.
+void TestWaveEngine()
+{
+  constexpr std::size_t track = 2;
+  // The Wave track alone: the tests before leave tails on other tracks.
+  for (std::size_t other = 0; other < kSynthTrackCount; ++other)
+  {
+    AllNotesOff(other);
+    EnsureEngine(other, SynthEngineKind::None);
+    SetTrackPan(other, kTrackPanCenter);
+    SetTrackGain(other, 1.0f);
+    SetTrackMuted(other, false);
+  }
+  (void)Listen(400);
+  const std::uint32_t orphansBefore = ReleasedOrphanVoiceCount();
+  EnsureEngine(track, SynthEngineKind::Wave);
+  SetEnginePreset(track, wave::kDefaultPreset);
+  (void)Listen(4);
+  assert(g_engines[track].kind == SynthEngineKind::Wave && UsesAmy(SynthEngineKind::Wave));
+  const int synthId = g_engines[track].synthId;
+  assert(amy_embed::instrument_get_oscs_per_voice(synthId) == 4);
+  std::array<std::uint16_t, MAX_VOICES_PER_INSTRUMENT> voices{};
+  assert(amy_embed::instrument_get_num_voices(synthId, voices.data()) == VoiceCountFor(SynthEngineKind::Wave));
+  assert(VoiceCountFor(SynthEngineKind::Wave) == 6);
+  // The oscillators of a voice: as AMY holds them after the events of the parameters.
+  const auto osc = [&](int index) {
+    const std::uint16_t base = amy_embed::voice_to_base_osc[voices[0]];
+    assert(amy_embed::synth[base + index] != nullptr);
+    return amy_embed::synth[base + index];
+  };
+  const std::uint16_t base = amy_embed::voice_to_base_osc[voices[0]];
+  // PPG Sweep: a control oscillator (the filter, both envelopes) over two wavetables, the LFO beside.
+  assert(osc(0)->wave == SILENT && osc(0)->chained_osc == base + 2 && osc(2)->chained_osc == base + 3);
+  assert(osc(0)->mod_source[0] == base + 1 && osc(2)->mod_source[0] == base + 1 && osc(3)->mod_source[0] == base + 1);
+  assert(osc(0)->filter_type == FILTER_LPF24 && osc(2)->wave == WAVETABLE && osc(3)->wave == WAVETABLE);
+  assert(osc(2)->preset == amy_embed::pcm_wavetable_base + wave::kTablePpg && osc(3)->preset == amy_embed::pcm_wavetable_base + wave::kTablePpg);
+  assert(osc(2)->unison_count == 1);
+  // No pan of its own: AMY's centre on every oscillator, the track's pan places the voice.
+  for (const int index : {0, 2, 3})
+    assert(osc(index)->pan_coefs[amy_embed::COEF_CONST] == 0.5f && osc(index)->pan_coefs[amy_embed::COEF_MOD] == 0.0f);
+  // Every parameter of the table reaches its oscillator.
+  SetEngineParameter(track, "osc1.wave", wave::kPulse);
+  SetEngineParameter(track, "osc1.unison", 5);
+  SetEngineParameter(track, "osc2.wave", 0);
+  SetEngineParameter(track, "vcf.type", 3);
+  SetEngineParameter(track, "lfo.wave", 1);
+  (void)Listen(1);
+  assert(osc(2)->wave == PULSE && osc(2)->unison_count == 5 && osc(3)->amp_coefs[amy_embed::COEF_CONST] == 0.0f);
+  assert(osc(0)->filter_type == FILTER_HPF && osc(1)->wave == SINE);
+  SetEngineParameter(track, "osc1.wave", wave::kTableSineSaw);
+  SetEngineParameter(track, "osc1.unison", 1);
+  SetEngineParameter(track, "vcf.type", 2);
+  (void)Listen(1);
+  assert(osc(2)->wave == WAVETABLE && osc(2)->preset == amy_embed::pcm_wavetable_base + wave::kTableSineSaw && osc(0)->filter_type == FILTER_BPF);
+  // A value past its range is held to it.
+  SetEngineParameter(track, "osc1.unison", 99);
+  (void)Listen(1);
+  assert(g_engines[track].wave[wave::kOsc1Unison] == wave::kMaxUnison && osc(2)->unison_count == wave::kMaxUnison);
+  // A preset brings its own values back, edits and all gone.
+  SetEnginePreset(track, wave::kDefaultPreset);
+  (void)Listen(1);
+  assert(g_engines[track].wave == wave::FindFactoryPreset(wave::kDefaultPreset)->values && osc(2)->unison_count <= 1);
+  assert(g_engines[track].presetGain == static_cast<float>(std::pow(10.0f, wave::FindFactoryPreset(wave::kDefaultPreset)->levelDb / 20.0f)));
+
+  for (const wave::FactoryPreset& preset : wave::kFactoryPresets)
+  {
+    SetEnginePreset(track, preset.id);
+    (void)Listen(4);
+    // Evened out (WaveParameters.h's levelDb, PRINT_WAVE_LEVELS=1): at the target, or held below it by
+    // its peak.
+    double peak = 0.0, loudness = 0.0;
+    MeasurePresetNote(track, peak, loudness);
+    const bool even = std::abs(loudness - kPresetTargetLoudness) <= 2.0 || (loudness < kPresetTargetLoudness && peak > kPresetHighestPeak - 2.0);
+    if (!even || peak > kPresetHighestPeak + 2.0) std::fprintf(stderr, "wave preset %s: %.1f dB, peak %.1f dB\n", preset.id, loudness, peak);
+    assert(even && peak <= kPresetHighestPeak + 2.0);
+    // Its first 0.35 s: a pluck has gone by the time a pad has arrived.
+    NoteOn(track, 60, 110);
+    const Sound start = Listen(60);
+    NoteOff(track, 60);
+    assert(start.loudness > -40.0);
+    // Let go, every preset is silent within three seconds: no voice left sounding, no note held.
+    (void)Listen(500);
+    assert(Listen(20).loudness < -80.0);
+    const NoteSet notes = HeldNotes(track);
+    assert(std::all_of(notes.begin(), notes.end(), [](std::uint32_t word) { return word == 0; }));
+  }
+
+  // A plain saw: the lowpass closes on it, the highpass takes its body away.
+  SetEnginePreset(track, "wave.init");
+  SetEngineParameter(track, "vcf.keyboard", 0);
+  const Sound open = WaveNote(track);
+  SetEngineParameter(track, "vcf.cutoff", 40);
+  const Sound closed = WaveNote(track);
+  assert(closed.brightness < open.brightness * 0.5 && closed.loudness < open.loudness - 3.0);
+  SetEngineParameter(track, "vcf.type", 3);
+  SetEngineParameter(track, "vcf.cutoff", 110);
+  const Sound high = WaveNote(track);
+  assert(high.brightness > open.brightness && high.loudness < open.loudness - 6.0);
+  SetEngineParameter(track, "vcf.type", 0);
+  // Envelope 2 opens a closed filter while it lasts.
+  SetEngineParameter(track, "vcf.cutoff", 40);
+  SetEngineParameter(track, "env2.sustain", 127);
+  SetEngineParameter(track, "vcf.env", 40);
+  assert(WaveNote(track).brightness > closed.brightness * 1.5);
+  SetEngineParameter(track, "vcf.env", 0);
+  SetEngineParameter(track, "env2.sustain", 0);
+  // The LFO on the filter moves it: the level of a closed resonant saw wavers.
+  SetEngineParameter(track, "vcf.lfo", 127);
+  SetEngineParameter(track, "lfo.rate", 60);
+  {
+    NoteOn(track, 60, 110);
+    (void)Listen(10);
+    double quietest = 0.0, loudest = -200.0;
+    for (int window = 0; window < 12; ++window)
+    {
+      const double level = Listen(8).loudness;
+      quietest = window == 0 ? level : (std::min)(quietest, level);
+      loudest = (std::max)(loudest, level);
+    }
+    NoteOff(track, 60);
+    (void)Listen(60);
+    assert(loudest - quietest > 3.0);
+  }
+  SetEngineParameter(track, "vcf.lfo", 0);
+  SetEngineParameter(track, "vcf.cutoff", 100);
+
+  // An octave up is brighter; the level follows LEVEL and silence follows zero.
+  SetEngineParameter(track, "osc1.octave", 1);
+  assert(WaveNote(track).brightness > open.brightness * 1.25);
+  SetEngineParameter(track, "osc1.octave", 0);
+  SetEngineParameter(track, "amp.level", 50);
+  assert(WaveNote(track).loudness < open.loudness - 4.0);
+  SetEngineParameter(track, "amp.level", 0);
+  assert(WaveNote(track).loudness < -80.0);
+  SetEngineParameter(track, "amp.level", 100);
+
+  // The second oscillator: OFF it is not there (MIX does nothing); on, MIX crosses to it, and an
+  // octave above it makes the sound brighter.
+  SetEngineParameter(track, "osc.mix", 127);
+  assert(std::abs(WaveNote(track).loudness - open.loudness) < 1.0);
+  SetEngineParameter(track, "osc2.wave", wave::kSine + 1);
+  const Sound sine = WaveNote(track);
+  assert(sine.brightness < open.brightness * 0.5);  // the saw behind its lowpass has a third of its highs left
+  SetEngineParameter(track, "osc2.tune", 12);
+  assert(WaveNote(track).brightness > sine.brightness * 1.7);
+  SetEngineParameter(track, "osc.mix", 0);
+  assert(std::abs(WaveNote(track).brightness - open.brightness) < open.brightness * 0.15);
+  SetEngineParameter(track, "osc2.wave", 0);
+  SetEngineParameter(track, "osc2.tune", 0);
+  SetEngineParameter(track, "osc.mix", 64);
+
+  // A wavetable: POSITION changes the wave (PPG runs from a sine to ever more harmonics).
+  SetEngineParameter(track, "osc1.wave", wave::kTablePpg);
+  SetEngineParameter(track, "osc1.position", 0);
+  const Sound start = WaveNote(track);
+  SetEngineParameter(track, "osc1.position", 127);
+  const Sound end = WaveNote(track);
+  assert(start.loudness > -40.0 && end.brightness > start.brightness * 2.0);
+  // ... and envelope 2 moves it: from the sine end, a full POS ENV holds it at the other.
+  SetEngineParameter(track, "osc1.position", 0);
+  SetEngineParameter(track, "env2.sustain", 127);
+  SetEngineParameter(track, "pos.env", 63);
+  assert(WaveNote(track).brightness > start.brightness * 2.0);
+  SetEngineParameter(track, "pos.env", 0);
+  SetEngineParameter(track, "env2.sustain", 0);
+  // The last cycle of SIN-SAW is nearly all offset: the voice's DC blocker leaves none of it in a
+  // held note.
+  SetEngineParameter(track, "osc1.wave", wave::kTableSineSaw);
+  SetEngineParameter(track, "osc1.position", 127);
+  {
+    NoteOn(track, 60, 110);
+    (void)Listen(60);
+    std::array<std::int16_t, 256> block{};
+    double sum = 0.0, power = 0.0;
+    for (int index = 0; index < 40; ++index)
+    {
+      RenderFrames(block.data(), block.size());
+      for (const std::int16_t sample : block)
+      {
+        sum += sample;
+        power += static_cast<double>(sample) * sample;
+      }
+    }
+    NoteOff(track, 60);
+    (void)Listen(60);
+    const double count = 40.0 * block.size();
+    assert(power / count > 100.0 && std::abs(sum / count) < 0.05 * std::sqrt(power / count));
+    // Rung out, the blocker is back at rest for the voice's next note.
+    assert(std::all_of(g_waveDc.begin(), g_waveDc.end(), [](const WaveDcState& state) { return state.in == 0 && state.out == 0; }));
+  }
+  SetEngineParameter(track, "osc1.position", 0);
+  SetEngineParameter(track, "osc1.wave", wave::kSaw);
+
+  // Unison keeps the level of one copy (AMY normalises its power), and spreads the copies.
+  SetEngineParameter(track, "osc1.unison", 7);
+  SetEngineParameter(track, "osc1.spread", 90);
+  assert(std::abs(WaveNote(track).loudness - open.loudness) < 3.0);
+  SetEngineParameter(track, "osc1.unison", 1);
+  SetEngineParameter(track, "vcf.keyboard", 64);
+
+  // A slow attack: the note starts quieter than it becomes.
+  SetEngineParameter(track, "env.attack", 127);
+  NoteOn(track, 60, 110);
+  const Sound early = Listen(10);
+  (void)Listen(160);
+  const Sound late = Listen(20);
+  NoteOff(track, 60);
+  (void)Listen(60);
+  assert(early.loudness < late.loudness - 10.0);
+  SetEngineParameter(track, "env.attack", 2);
+
+  // A chord on all six voices and a seventh note on top: a voice is taken, nothing stays held.
+  for (const std::uint8_t note : {48, 52, 55, 59, 62, 65, 69}) NoteOn(track, note, 100);
+  (void)Listen(20);
+  for (const std::uint8_t note : {48, 52, 55, 59, 62, 65, 69}) NoteOff(track, note);
+  (void)Listen(200);
+  assert(Listen(20).loudness < -80.0 && ReleasedOrphanVoiceCount() == orphansBefore);
+
+  // The track's pan places it (AMY's law, as every AMY track): hard right leaves the left side silent.
+  SetTrackPan(track, kTrackPanRight);
+  {
+    NoteOn(track, 60, 110);
+    std::array<std::int16_t, 2 * 2048> stereo{};
+    for (int pass = 0; pass < 3; ++pass) (void)RenderStereoFrames(stereo.data(), 2048);
+    double sides[2]{};
+    for (std::size_t index = 0; index < stereo.size(); ++index) sides[index % 2] = (std::max)(sides[index % 2], std::abs(double(stereo[index])));
+    NoteOff(track, 60);
+    (void)Listen(60);
+    assert(sides[1] > 1000.0 && sides[0] <= 2.0);
+  }
+  SetTrackPan(track, kTrackPanCenter);
+
+  // The engine itself: its presets are the table's, a preset's values are the table's, and an edit
+  // shows as one.
+  WaveSynthEngine engine;
+  assert(engine.CurrentPresetId() == wave::kDefaultPreset && !engine.HasEdits());
+  SynthParameterInfo info;
+  assert(engine.GetParameterInfo("osc1.wave", info) && info.value == wave::kTablePpg && info.kind == SynthParameterKind::Choice);
+  assert(engine.DescribeParameterValue("osc1.wave") == "PPG" && engine.DescribeParameterValue("osc2.wave") == "PPG");
+  assert(engine.LoadPreset("wave.init") && engine.DescribeParameterValue("osc2.wave") == "OFF");
+  assert(engine.SetParameterValue("osc2.tune", 7) && engine.DescribeParameterValue("osc2.tune") == "+7" && engine.HasEdits());
+  assert(engine.ListPresets({0, 64}).totalCount == wave::kFactoryPresets.size());
+  assert(engine.ListParameters({0, 64}).totalCount == wave::kParams.size() + 7);
+  for (const wave::ParamInfo& parameter : wave::kParams)
+    assert(std::string_view(parameter.id).size() <= 15 && std::string_view(parameter.label).size() <= 15 && parameter.minimum < parameter.maximum &&
+           parameter.defaultValue >= parameter.minimum && parameter.defaultValue <= parameter.maximum);
+  for (const wave::FactoryPreset& preset : wave::kFactoryPresets)
+    for (std::size_t index = 0; index < wave::kParams.size(); ++index)
+      assert(preset.values[index] >= wave::kParams[index].minimum && preset.values[index] <= wave::kParams[index].maximum);
+
+  // The screen's picture of a wave: a saw falls, SIN-SAW starts as a sine, a pulse thins with POS.
+  std::array<std::int8_t, 64> cycle{};
+  WaveCycle(wave::kSaw, 0.0f, cycle.data(), cycle.size());
+  assert(cycle.front() > 100 && cycle.back() < -100);
+  WaveCycle(wave::kTableSineSaw, 0.0f, cycle.data(), cycle.size());
+  assert(*std::max_element(cycle.begin(), cycle.end()) > 60 && *std::min_element(cycle.begin(), cycle.end()) < -60);
+  WaveCycle(wave::kPulse, 1.0f, cycle.data(), cycle.size());
+  assert(std::count(cycle.begin(), cycle.end(), std::int8_t{127}) > 56);
+
+  EnsureEngine(track, SynthEngineKind::None);
+  (void)Listen(8);
+}
+
 }  // namespace
 
 int main()
@@ -330,6 +698,7 @@ int main()
 
   if (std::getenv("PRINT_PRESET_LEVELS") != nullptr) PrintPresetLevels();
   if (std::getenv("PRINT_PRESET_PROFILE") != nullptr) PrintPresetProfiles();
+  if (std::getenv("PRINT_WAVE_LEVELS") != nullptr) PrintWaveLevels();
   {
     device::SynthAudioRenderProvider provider;
     std::array<std::int16_t, 6> block;
@@ -758,9 +1127,10 @@ int main()
   tone->frames = std::make_unique<std::int16_t[]>(tone->frameCount);
   for (std::size_t i = 0; i < tone->frameCount; ++i) tone->frames[i] = static_cast<std::int16_t>(12000.0 * std::sin(6.283185307179586 * double(i) / 100.0));
   struct SustainedCase { SynthEngineKind kind; const char* preset; SharedSampleBuffer frames; };
-  const std::array<SustainedCase, 3> sustainedCases{{
+  const std::array<SustainedCase, 4> sustainedCases{{
       {SynthEngineKind::Dx7, "dx7.rom1a.17", {}},
       {SynthEngineKind::Juno, "juno.a51", {}},
+      {SynthEngineKind::Wave, "wave.init", {}},
       {SynthEngineKind::Sampler, nullptr, tone},
   }};
 
@@ -1595,6 +1965,8 @@ int main()
     const NoteSet held = HeldNotes(1);
     assert(std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; }));
   }
+
+  TestWaveEngine();
 
   // The chop engine: its points stay in order and carry their neighbours, its values survive a save,
   // and the audio side plays slices as one-shots that fade rather than click.
@@ -2452,5 +2824,5 @@ int main()
     assert(CurrentRenderModel().plaitsMicros == 0.0f && CurrentRenderModel().soundFontMicros == 0.0f);
   }
 
-  std::cout << "Synth regression passed: MACRO (presets of every model, pitch, voices, release, budget and shedding, pan, inserts, mute, no memory), one budget for MACRO and soundfont, soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
+  std::cout << "Synth regression passed: wave (voice, routing, levels, DC, pan, stuck notes), MACRO (presets of every model, pitch, voices, release, budget and shedding, pan, inserts, mute, no memory), one budget for MACRO and soundfont, soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
 }

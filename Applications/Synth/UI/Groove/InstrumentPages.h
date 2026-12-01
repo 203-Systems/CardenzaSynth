@@ -42,6 +42,7 @@ enum class PageGraphic : std::uint8_t {
   Oscillator,        // Juno DCO scope
   Lfo,               // LFO shape, rate and delay
   Waveform,
+  WaveShape,         // WAVE OSC1 / OSC2: the oscillator's cycle at its POS (op: which oscillator)
   ChopFile,          // chop SAMPLE: the whole file and its slices
   ChopSlice,         // chop SLICE: the picked slice, magnified, with its start and end
   PlaitsOsc,         // MACRO OSC: the model, what its three macro controls do and where they stand, OUT / AUX
@@ -68,7 +69,7 @@ struct InstrumentPage {
   std::array<Slot, kGridCount> slots{};
   PageGraphic graphic = PageGraphic::None;
   GraphicArea area{};
-  std::uint8_t op = 0;  // DX7 operator 1..6 for operator pages
+  std::uint8_t op = 0;  // DX7 operator 1..6 for operator pages; WAVE: oscillator 1 / 2, envelope 2
 };
 
 struct InstrumentPageList {

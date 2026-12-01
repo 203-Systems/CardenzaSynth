@@ -185,7 +185,7 @@ void Envelope(Gfx& g, const Rect& rect, const std::array<float, 5>& times, const
     g.VLine(rect.x + static_cast<int>(x[index] * static_cast<float>(width - 1)), rect.y + rect.height, 2, kDim);
 }
 
-void FilterCurve(Gfx& g, const Rect& rect, float cutoff, float resonance, Color color)
+void FilterCurve(Gfx& g, const Rect& rect, float cutoff, float resonance, Color color, FilterShape shape)
 {
   const float c = 0.08f + Clamp01(cutoff) * 0.84f;
   const float q = Clamp01(resonance);
@@ -193,9 +193,32 @@ void FilterCurve(Gfx& g, const Rect& rect, float cutoff, float resonance, Color 
   FillUnder(g, rect, [&](int column) {
     const float f = static_cast<float>(column) / static_cast<float>(std::max(1, width - 1));
     const float ratio = f / c;
-    float response = 1.0f / std::sqrt(1.0f + ratio * ratio * ratio * ratio * ratio * ratio);
-    const float distance = (f - c) / 0.06f;
-    response += q * 0.9f * std::exp(-distance * distance);
+    float response = 0.0f;
+    switch (shape)
+    {
+      case FilterShape::Lowpass12: response = 1.0f / std::sqrt(1.0f + ratio * ratio * ratio * ratio); break;
+      case FilterShape::Highpass:
+      {
+        const float below = f > 0.0f ? c / f : 1000.0f;
+        response = 1.0f / std::sqrt(1.0f + below * below * below * below);
+        break;
+      }
+      case FilterShape::Bandpass:
+      {
+        // Resonance narrows the band and lifts its peak.
+        const float sharpness = 1.2f + 5.0f * q;
+        const float off = f > 0.0f ? ratio - 1.0f / ratio : 1000.0f;
+        response = (1.0f + 0.9f * q) / std::sqrt(1.0f + sharpness * sharpness * off * off);
+        break;
+      }
+      case FilterShape::Lowpass24:
+      default: response = 1.0f / std::sqrt(1.0f + ratio * ratio * ratio * ratio * ratio * ratio); break;
+    }
+    if (shape != FilterShape::Bandpass)
+    {
+      const float distance = (f - c) / 0.06f;
+      response += q * 0.9f * std::exp(-distance * distance);
+    }
     return static_cast<int>(Clamp01(response * 0.55f) * static_cast<float>(rect.height - 2));
   }, color, kDitherFill, kInk);
   const int cx = rect.x + static_cast<int>(c * static_cast<float>(width - 1));

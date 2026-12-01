@@ -28,6 +28,7 @@
 #include "tests/sf2_font_builder.h"
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Audio/Plaits/PlaitsTrack.h"
+#include "Library/Synth/Core/Engines/Wave/WaveParameters.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
@@ -3294,14 +3295,15 @@ void TestChop(Harness& h)
     app.SetTrackMuted(other, false);
     app.SetTrackSoloed(other, false);
   }
-  // The picker's sixth tile, the second on the GRID's second row (the tiles in kind order: MACRO, kind 5,
-  // comes before it, SFONT, kind 9, after).
+  // The picker's seventh tile, the third on the GRID's second row (the tiles in kind order: MACRO, kind 5,
+  // and WAVE, kind 7, come before it, SFONT, kind 9, after).
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 7);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8);
+  assert(h.Modal()->items[6].label == "CHOP");
   h.Render();
-  h.Tap(Grid(5));
+  h.Tap(Grid(6));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
   assert(app.EngineKind(track) == Kind::Chop && h.Modal() == nullptr);
   const auto& ui = app.Ui();
@@ -3538,6 +3540,180 @@ void TestChop(Harness& h)
     h.Render();
     sim::SetMicrophonePresent(false);
   }
+  assert(app.SwitchEngine(track, Kind::Juno, error));
+  h.Chord(kTab, Grid(synth::kDefaultActiveTrack));
+}
+
+// WAVE: picked from the engine picker, its pages (graphics drawn in every theme), the cell picker,
+// LEDs, the preset browser's audition, playing without leftovers, and a project with its engine file
+// (the .ccproj holding the HERA pad older firmware opens).
+void TestWave(Harness& h)
+{
+  auto& app = h.App();
+  using Kind = synth::SynthEngineKind;
+  namespace fs = std::filesystem;
+  const std::size_t track = 1;
+  assert(groove::EngineShortName(Kind::Wave) == "WAVE" && groove::EngineCode(Kind::Wave) == "WAV");
+  h.Chord(kFn, kEsc);
+  h.Wait(1200);
+  for (std::size_t other = 0; other < groove::kTrackCount; ++other)
+  {
+    app.SetTrackMuted(other, false);
+    app.SetTrackSoloed(other, false);
+  }
+  std::array<std::int16_t, 256> block{};
+  const auto heard = [&](int blocks) {
+    for (int index = 0; index < blocks; ++index)
+    {
+      h.Frames(1);
+      synth::audio::RenderFrames(block.data(), block.size());
+    }
+  };
+
+  // The picker's sixth tile (in kind order: after MACRO, before CHOP and SFONT), the second on the GRID's
+  // second row.
+  h.Chord(kTab, Grid(track));
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(0));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8);
+  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "WAVE" && h.Modal()->items[6].label == "CHOP" &&
+         h.Modal()->items[7].label == "SFONT");
+  h.Tap(Grid(5));
+  if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  assert(app.EngineKind(track) == Kind::Wave && h.Modal() == nullptr);
+  assert(app.Engine(track)->CurrentPresetId() == "wave.ppg" && app.Engine(track)->CurrentPresetName() == "PPG Sweep");
+  const auto& ui = app.Ui();
+  const std::array<const char*, 10> tabs{{"VOICE", "CHORD", "ARP", "OSC1", "OSC2", "VCF", "ENV", "ENV2", "LFO", "FX"}};
+  assert(ui.PageCount(Scene::Instrument) == tabs.size());
+  for (std::size_t page = 0; page < tabs.size(); ++page) assert(ui.PageTab(Scene::Instrument, page) == tabs[page]);
+  assert(ui.PageName(Scene::Instrument, 3) == "WAVE 1" && ui.PageName(Scene::Instrument, 7) == "MOD EG" && ui.PageName(Scene::Instrument, 8) == "MOD LFO");
+  // Every page draws, in every theme.
+  for (const os::storage::Theme theme : {os::storage::Theme::Dark, os::storage::Theme::Light, os::storage::Theme::Retro})
+  {
+    app.SetScreenTheme(theme);
+    for (std::size_t page = 0; page < tabs.size(); ++page)
+    {
+      GoToInstrumentPage(h, tabs[page]);
+      h.Render();
+    }
+  }
+  app.SetScreenTheme(os::storage::Theme::Dark);
+
+  // OSC1 (WAVE focused): ADD steps the wave, ENTER steps a choice, FN + ENTER resets it to its default
+  // (a saw).
+  GoToInstrumentPage(h, "OSC1");
+  // (A first press on a cell only focuses it: the page may keep another focus from earlier tests.)
+  if (h.State().instrumentFocus[3] != 0) h.Tap(Grid(0));
+  assert(h.State().instrumentFocus[3] == 0 && ParameterValue(app, track, "osc1.wave") == synth::wave::kTablePpg);
+  h.Tap(kAdd);
+  assert(ParameterValue(app, track, "osc1.wave") == synth::wave::kTableSineSaw && app.Engine(track)->DescribeParameterValue("osc1.wave") == "SIN-SAW");
+  h.Tap(kEnter);
+  assert(ParameterValue(app, track, "osc1.wave") == synth::wave::kTableViral);
+  h.Chord(kFn, kEnter);
+  assert(ParameterValue(app, track, "osc1.wave") == synth::wave::kSaw && app.Engine(track)->HasEdits());
+  h.Render();
+  // The cell picker: POS held, the pads are its values.
+  h.Down(Grid(1));
+  h.Wait(250);
+  assert(ui.CellPickerActive());
+  h.Tap(Key{0, 1});
+  assert(ParameterValue(app, track, "osc1.position") == 0 && h.State().hud.label == "POS");
+  h.Tap(Key{3, 8});
+  assert(ParameterValue(app, track, "osc1.position") == 127);
+  h.Render();
+  h.Up(Grid(1));
+  // LEDs: the focused cell full, the other parameters half, an empty cell off; the pads a keyboard.
+  std::array<std::uint8_t, groove::kKeyCount> levels{};
+  ui.ComputeLeds(levels);
+  assert(levels[groove::KeyIndex(0, 10)] == groove::kLedFull && levels[groove::KeyIndex(0, 9)] == groove::kLedHalf &&
+         levels[groove::KeyIndex(1, 11)] == groove::kLedHalf && levels[groove::KeyIndex(1, 12)] == groove::kLedOff);
+  assert(levels[groove::KeyIndex(3, 1)] == groove::kLedHalf);
+  // UNISON up to seven copies, no further.
+  h.Tap(Grid(5));
+  for (int press = 0; press < 9; ++press) h.Tap(kAdd);
+  assert(ParameterValue(app, track, "osc1.unison") == synth::wave::kMaxUnison);
+  h.Render();
+  // OSC2 OFF draws as such; the filter's four types.
+  GoToInstrumentPage(h, "OSC2");
+  assert(app.Engine(track)->SetParameterValue("osc2.wave", 0));
+  h.Render();
+  GoToInstrumentPage(h, "VCF");
+  if (h.State().instrumentFocus[5] != 0) h.Tap(Grid(0));
+  assert(h.State().instrumentFocus[5] == 0 && app.Engine(track)->DescribeParameterValue("vcf.type") == "LP24");
+  for (const char* type : {"LP12", "BP", "HP"})
+  {
+    h.Tap(kAdd);
+    assert(app.Engine(track)->DescribeParameterValue("vcf.type") == type);
+    h.Render();
+  }
+  h.Chord(kFn, kEnter);
+
+  // The pads play the track's voices; let go, nothing is held.
+  int padNote = 0;
+  assert(groove::PadNote(h.State().keyboard, Kind::Wave, 3, 1, padNote));
+  heard(32);
+  h.Down(Key{3, 1});
+  heard(2);
+  assert((synth::audio::HeldNotes(track)[static_cast<std::size_t>(padNote) / 32] & (1u << (padNote % 32))) != 0);
+  h.Up(Key{3, 1});
+  heard(2);
+  const synth::audio::NoteSet released = synth::audio::HeldNotes(track);
+  assert(std::all_of(released.begin(), released.end(), [](std::uint32_t word) { return word == 0; }));
+
+  // The preset browser tries a sound when it rests, the bottom-left pad's note, and ESC gives the
+  // track its own back, edits and all.
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(1));
+  // Its sixteen sounds, and the user sounds the key storm (TestNoStuckNotes) may have saved.
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser && h.Modal()->Count() >= synth::wave::kFactoryPresets.size());
+  h.Tap(kSub);
+  h.Wait(200);
+  assert(h.State().presetAudition.note == padNote && app.Engine(track)->CurrentPresetId() != "wave.ppg");
+  h.Render();
+  h.Tap(kEsc);
+  h.Wait(700);
+  assert(h.Modal() == nullptr && app.Engine(track)->CurrentPresetId() == "wave.ppg" && ParameterValue(app, track, "osc1.unison") == synth::wave::kMaxUnison);
+
+  // Played as a pattern of chords and stopped: nothing is left for the safety net.
+  (void)app.Sequencer().ClearPatternEvents(track, h.Seq().tracks[track].activePattern);
+  const std::array<std::uint8_t, 4> chord{{48, 52, 55, 59}};
+  for (std::size_t step = 0; step < 16; step += 2) assert(app.Sequencer().SetStepNotes(track, step, chord.data(), chord.size(), 100));
+  const std::uint32_t orphans = app.EndedOrphanNotes();
+  h.Tap(kPlay);
+  heard(120);
+  h.Tap(kPlay);
+  heard(60);
+  assert(app.EndedOrphanNotes() == orphans);
+  const synth::audio::NoteSet held = synth::audio::HeldNotes(track);
+  assert(std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; }));
+
+  // A project: the engine file holds the WAVE track, the .ccproj a HERA pad with the sound's name.
+  groove::ProjectUiSettings settings = ui.Settings();
+  std::string message;
+  assert(app.SaveProject("WAVE TEST", true, settings, message) == groove::SaveResult::Ok);
+  const fs::path projects(synth::storage::ProjectDirectory());
+  assert(fs::exists(projects / "WAVE TEST.ccx"));
+  {
+    std::ifstream file(projects / "WAVE TEST.ccproj");
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    assert(text.find("\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"PPG Sweep\" \"\"\nPARAM 0\n") != std::string::npos);
+    std::ifstream engines(projects / "WAVE TEST.ccx");
+    const std::string entries((std::istreambuf_iterator<char>(engines)), std::istreambuf_iterator<char>());
+    assert(entries.rfind("CARDENZA_ENGINES 1\nTRACK 1 7 \"wave.ppg\" \"wave.ppg\" \"PPG Sweep\" \"\" ", 0) == 0);
+  }
+  std::string error;
+  assert(app.SwitchEngine(track, Kind::Dx7, error));
+  assert(app.LoadProject("WAVE TEST", settings, message));
+  assert(app.EngineKind(track) == Kind::Wave && app.Engine(track)->CurrentPresetId() == "wave.ppg");
+  assert(ParameterValue(app, track, "osc1.unison") == synth::wave::kMaxUnison && ParameterValue(app, track, "osc1.position") == 127 &&
+         ParameterValue(app, track, "osc2.wave") == 0 && ParameterValue(app, track, "osc1.wave") == synth::wave::kSaw);
+  // Without its engine file (as 0.2.1 / 0.2.2 read it): the HERA pad.
+  fs::rename(projects / "WAVE TEST.ccx", projects / "WAVE TEST.ccx.away");
+  assert(app.LoadProject("WAVE TEST", settings, message));
+  assert(app.EngineKind(track) == Kind::Juno && app.Engine(track)->CurrentPresetId() == "juno.a11");
+  fs::rename(projects / "WAVE TEST.ccx.away", projects / "WAVE TEST.ccx");
+  assert(app.LoadProject("WAVE TEST", settings, message) && app.EngineKind(track) == Kind::Wave);
+  (void)app.Sequencer().ClearPatternEvents(track, h.Seq().tracks[track].activePattern);
   assert(app.SwitchEngine(track, Kind::Juno, error));
   h.Chord(kTab, Grid(synth::kDefaultActiveTrack));
 }
@@ -4284,12 +4460,13 @@ void TestMacro(Harness& h)
   std::string error;
   assert(app.EngineKind(track) == Kind::Juno || app.SwitchEngine(track, Kind::Juno, error));
 
-  // The picker: six tiles, MACRO under FM7.
+  // The picker: eight tiles, MACRO under FM7.
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 7);
-  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "CHOP" && h.Modal()->items[6].label == "SFONT");
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8);
+  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "WAVE" && h.Modal()->items[6].label == "CHOP" &&
+         h.Modal()->items[7].label == "SFONT");
   h.Render();
   h.Tap(Grid(4));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
@@ -4458,11 +4635,12 @@ void TestEveryParameter(Harness& h)
   };
   // A SoundFont track needs its file on the card.
   PutTestFont();
-  const std::array<std::array<Kind, 4>, 5> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
+  const std::array<std::array<Kind, 4>, 6> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
                                                  {{Kind::Juno, Kind::Dx7, Kind::Sampler, Kind::Drums}},
                                                  {{Kind::Chop, Kind::Juno, Kind::Chop, Kind::Drums}},
                                                  {{Kind::Plaits, Kind::Drums, Kind::Plaits, Kind::Juno}},
-                                                 {{Kind::SoundFont, Kind::Dx7, Kind::SoundFont, Kind::Drums}}}};
+                                                 {{Kind::SoundFont, Kind::Dx7, Kind::SoundFont, Kind::Drums}},
+                                                 {{Kind::Wave, Kind::Wave, Kind::Drums, Kind::Wave}}}};
   struct Walk { groove::Scene scene; std::size_t track; };
   const std::array<Walk, 10> walks{{{groove::Scene::Tape, 0},
                                     {groove::Scene::Instrument, 0}, {groove::Scene::Instrument, 1},
@@ -4590,18 +4768,18 @@ void TestSoundFont(Harness& h)
   std::filesystem::remove_all(folder);
   std::filesystem::create_directories(folder);
 
-  // The seventh engine of the picker (the tiles in kind order: FM7 HERA SAMPLE DRUMS / MACRO CHOP
+  // The eighth engine of the picker (the tiles in kind order: FM7 HERA SAMPLE DRUMS / MACRO WAVE CHOP
   // SFONT), on the GRID key under it. With no file on the card the track is silent and says where the
   // files go.
   assert(app.EngineKind(track) == Kind::Juno || app.SwitchEngine(track, Kind::Juno, error));
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 7 && h.Modal()->items[6].label == "SFONT");
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8 && h.Modal()->items[7].label == "SFONT");
   h.Render();
   app.UpdateLeds();
-  assert(Device::LED::Brightness(1, 11) != 0 && Device::LED::Brightness(1, 12) == 0);
-  h.Tap(Grid(6));
+  assert(Device::LED::Brightness(1, 12) != 0 && Device::LED::Brightness(2, 9) == 0);
+  h.Tap(Grid(7));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
   assert(app.EngineKind(track) == Kind::SoundFont && h.Modal() == nullptr);
   auto* font = synth::SoundFontSynthEngine::From(app.Engine(track));
@@ -5011,6 +5189,7 @@ int main()
   TestChop(h);
   TestMacro(h);
   TestSoundFont(h);
+  TestWave(h);
   TestComputerMidi(h);
   TestGuide(h);
   TestEveryParameter(h);
