@@ -30,6 +30,7 @@
 #include "Devices/Device.h"
 #include "Devices/LedLight.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
+#include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "OS/MIDI/MIDI.h"
 #include "OS/Storage/DeviceSettings.h"
 #include "OS/Storage/Settings.h"
@@ -952,8 +953,9 @@ void GrooveApp::SendSequencerMidi(void* context, std::size_t trackIndex, const m
 
 void GrooveApp::PreviewSample(std::size_t track)
 {
-  std::uint8_t note = 60;
-  if (const auto* engine = Engine(track))
+  // The sampler plays its sample at its root; a chop has no pitch, it plays the whole file.
+  std::uint8_t note = EngineKind(track) == synth::SynthEngineKind::Chop ? synth::kChopWholeFileNote : 60;
+  if (const auto* engine = Engine(track); engine != nullptr && EngineKind(track) != synth::SynthEngineKind::Chop)
   {
     synth::SynthParameterInfo root;
     if (engine->GetParameterInfo("sample.root", root)) note = static_cast<std::uint8_t>(std::clamp(root.value, 0, 127));

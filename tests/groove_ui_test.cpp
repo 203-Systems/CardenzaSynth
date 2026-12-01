@@ -19,6 +19,8 @@
 
 #include "Applications/Synth/GrooveApp.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
+#include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
+#include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
@@ -3186,6 +3188,280 @@ void TestCellPicker(Harness& h)
   GoToScene(h, 1);
 }
 
+// A mono 16-bit WAV of `frames` frames in the card's samples: a decaying burst at the start of every
+// sixteenth, silence between.
+void WriteChopWav(const std::string& name, std::size_t frames)
+{
+  std::vector<std::int16_t> data(frames);
+  for (std::size_t frame = 0; frame < frames; ++frame)
+  {
+    const std::size_t inSlice = frame % (frames / 16);
+    data[frame] = static_cast<std::int16_t>(inSlice < 600 ? ((frame / 7) % 2 == 0 ? 12000 : -12000) * (600 - static_cast<int>(inSlice)) / 600 : 0);
+  }
+  assert(synth::sampler::WriteMono16Wav((std::filesystem::path(synth::storage::SampleDirectory()) / name).string(), data.data(), frames, 44100));
+}
+
+// The chop engine on a track: the picker offers it, its pages and pads, the slice the pads pick is the
+// one its SLICE page edits, EVEN, eight slices played as a kit, its own SEQ view (the NOTE lane moves a
+// held slice to the next one), its notes ending, a take recorded on it, and a project keeping all of it
+// (the chop in the engine file, the sampler on the same file for older firmware).
+void TestChop(Harness& h)
+{
+  auto& app = h.App();
+  using Kind = synth::SynthEngineKind;
+  namespace fs = std::filesystem;
+  const std::size_t track = 1;
+  // The pads: sixteen slices a 4 x 4 block in the middle, eight a column each.
+  std::size_t slice = 0;
+  assert(groove::ChopPadSlice(16, 0, 3, slice) && slice == 0 && groove::ChopPadSlice(16, 3, 6, slice) && slice == 15);
+  assert(!groove::ChopPadSlice(16, 0, 1, slice) && !groove::ChopPadSlice(16, 0, 7, slice) && !groove::ChopPadSlice(16, 0, 9, slice));
+  assert(groove::ChopPadSlice(8, 3, 1, slice) && slice == 0 && groove::ChopPadSlice(8, 0, 8, slice) && slice == 7);
+  assert(groove::EngineShortName(Kind::Chop) == "CHOP" && groove::EngineCode(Kind::Chop) == "CHP");
+
+  // Nothing else plays meanwhile (a slice cuts the one before it): FN + ESC stops the sequencer and
+  // every arpeggiator (one left holding on this track by an earlier test).
+  h.Chord(kFn, kEsc);
+  h.Wait(1200);
+  // Heard: the tests before may leave tracks muted or soloed.
+  for (std::size_t other = 0; other < groove::kTrackCount; ++other)
+  {
+    app.SetTrackMuted(other, false);
+    app.SetTrackSoloed(other, false);
+  }
+  // The picker's fifth tile, under the first on the GRID's second row.
+  h.Chord(kTab, Grid(track));
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(0));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 5);
+  h.Render();
+  h.Tap(Grid(4));
+  if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  assert(app.EngineKind(track) == Kind::Chop && h.Modal() == nullptr);
+  const auto& ui = app.Ui();
+  assert(ui.PageCount(Scene::Instrument) == 4);
+  assert(ui.PageTab(Scene::Instrument, 1) == "SAMPLE" && ui.PageTab(Scene::Instrument, 2) == "SLICE" && ui.PageTab(Scene::Instrument, 3) == "FX");
+  h.Render();
+
+  // A sample from the card, through SAMPLE's FILE.
+  WriteChopWav("CHOPTEST.wav", 32000);
+  GoToInstrumentPage(h, "SAMPLE");
+  h.Render();  // NO SAMPLE
+  h.Tap(Grid(0));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::SampleBrowser);
+  for (int tries = 0; tries < 64 && h.Modal()->items[h.Modal()->cursor].id != "CHOPTEST.wav"; ++tries) h.Tap(kSub);
+  h.Tap(kEnter);
+  assert(h.Modal() == nullptr && app.Sampler().BuildUiState(track).sampleFileName == "CHOPTEST.wav");
+  std::array<std::uint8_t, 64> peaks{};
+  assert(app.Sampler().WaveformPeaks(track, 0, 32000, peaks.data(), peaks.size()) && peaks[0] > 60 && peaks[2] == 0);
+  h.Render();
+
+  // A pad plays its slice and picks it; its note-off only says nobody holds it (a one-shot).
+  std::array<std::int16_t, 256> block{};
+  // What the engine switch and the sample sent the audio side first (a block takes events for a while
+  // only).
+  for (int render = 0; render < 32; ++render) synth::audio::RenderFrames(block.data(), block.size());
+  h.Down(Key{0, 4});
+  synth::audio::RenderFrames(block.data(), block.size());
+  assert(ui.ChopSlice() == 1 && (synth::audio::HeldNotes(track)[1] & (1u << (37 - 32))) != 0);
+  h.Up(Key{0, 4});
+  synth::audio::RenderFrames(block.data(), block.size());
+  assert(synth::audio::HeldNotes(track)[1] == 0);
+  // The SLICE page edits that slice; ADD moves its start a pixel of the waveform (the window around
+  // the slice), the time shown where it is in the sample.
+  GoToInstrumentPage(h, "SLICE");
+  assert(ui.EngineParameterId("slice.start") == "slice.02.start" && ui.EngineParameterId("arp.mode") == "arp.mode");
+  h.Tap(Grid(0));
+  const int before = ParameterValue(app, track, "slice.02.start");
+  h.Tap(kAdd);
+  h.Frames();
+  const int after = ParameterValue(app, track, "slice.02.start");
+  const groove::ChopWindow window = ui.ChopView();
+  assert(window.slice == 1 && window.first <= before && window.last >= after);
+  assert(after - before == std::max(1, (window.last - window.first) / groove::kChopWaveformWidth));
+  synth::SynthParameterInfo info;
+  std::string text;
+  assert(ui.SlotValue(ui.CurrentInstrumentPage()->slots[0], info, text) && text.back() == 'S' && text.find('.') != std::string::npos);
+  // The cell picker sets the picked slice's value too.
+  h.Down(Grid(4));
+  h.Wait(250);
+  assert(ui.CellPickerActive());
+  h.Tap(Key{0, 3});  // MUTE: the pads are its nine values (OFF, G1 .. G8)
+  h.Up(Grid(4));
+  assert(ParameterValue(app, track, "slice.02.mute") == 2);
+  // The pads light the slice the page edits.
+  std::array<std::uint8_t, groove::kKeyCount> levels{};
+  ui.ComputeLeds(levels);
+  assert(levels[groove::KeyIndex(0, 4)] == groove::kLedFull && levels[groove::KeyIndex(0, 3)] == groove::kLedHalf && levels[groove::KeyIndex(0, 1)] == groove::kLedOff);
+  h.Render();
+  // EVEN (FN menu, confirmed): equal slices from the first start to the last end.
+  assert(app.Engine(track)->SetParameterValue("slice.01.start", 2000));
+  h.Chord(kFn, Grid(9));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm);
+  h.Render();
+  h.Tap(kEnter);
+  assert(ParameterValue(app, track, "slice.01.start") == 2000 && ParameterValue(app, track, "slice.02.start") == 2500 &&
+         ParameterValue(app, track, "slice.16.end") == synth::kChopPositionMax);
+
+  // The preset browser plays the picked slice when it rests.
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(1));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser);
+  h.Tap(kSub);
+  h.Wait(200);
+  assert(h.State().presetAudition.note == synth::ChopSliceNote(ui.ChopSlice()));
+  h.Render();
+  h.Tap(kEsc);
+  h.Wait(700);
+  assert(h.Modal() == nullptr && app.Engine(track)->CurrentPresetId() == "chop.16" && ParameterValue(app, track, "slice.01.start") == 2000);
+
+  // Eight slices: a column each, the rows how hard, as on a drum track; in SEQ a pad held and a step
+  // tapped puts the slice in at its row's velocity. A chop's SEQ page is a row per slice (STEP).
+  assert(app.Engine(track)->SetParameterValue(synth::kChopSlicesId, 0));
+  h.Frames(2);
+  GoToScene(h, 2);
+  while (ui.CurrentPage() != 0) h.Tap(kCtrl);
+  assert(ui.View() == groove::SeqView::Step && ui.PageTab(Scene::Sequence, 0) == "SLICES");
+  (void)app.Sequencer().ClearPatternEvents(track, h.Seq().tracks[track].activePattern);
+  h.Down(Key{0, 3});
+  h.Tap(Grid(0));
+  h.Up(Key{0, 3});
+  std::array<synth::SynthSequencer::StepNoteView, 8> notes{};
+  assert(app.Sequencer().StepNoteEvents(track, 0, notes) == 1 && notes[0].note == 38 && notes[0].velocity == groove::kDrumRowVelocity[0]);
+  assert(ui.ChopSlice() == 2);
+  h.Render();
+  // The NOTE lane does not move whole steps' slices to notes that are none ...
+  h.Tap(Grid(0));
+  assert(h.Seq().hasHeldSteps && h.Seq().editLane == synth::SequencerEditLane::Note);
+  h.Tap(kAdd);
+  assert(app.Sequencer().StepNoteEvents(track, 0, notes) == 1 && notes[0].note == 38);
+  // ... but a held slice moves to the next one in play, its velocity kept; held, it is not taken out.
+  h.Down(Key{0, 3});
+  h.Tap(kAdd);
+  h.Up(Key{0, 3});
+  assert(app.Sequencer().StepNoteEvents(track, 0, notes) == 1 && notes[0].note == 39 && notes[0].velocity == groove::kDrumRowVelocity[0]);
+  assert(ui.ChopSlice() == 3 && h.State().hud.label == "SLICE" && h.State().hud.value == "S4");
+  h.Render();
+  h.Tap(kEsc);
+  // Pasted from a melodic track, only slices come over.
+  {
+    std::array<std::uint8_t, 2> melodic{{60, 40}};
+    (void)app.Sequencer().ClearPatternEvents(2, h.Seq().tracks[2].activePattern);
+    assert(app.Sequencer().SetStepNotes(2, 3, melodic.data(), melodic.size(), 100));
+    h.Chord(kTab, Grid(2));
+    h.Chord(kFn, Key{3, 5});  // C: copy the pattern
+    h.Chord(kTab, Grid(track));
+    h.Chord(kFn, Key{3, 6});  // V: paste over the chop's pattern
+    if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+    assert(app.Sequencer().StepNoteEvents(track, 3, notes) == 1 && notes[0].note == 40);
+    assert(h.State().toast.text.find("1 NOT SLICES") != std::string::npos);
+    (void)app.Sequencer().ClearPatternEvents(track, h.Seq().tracks[track].activePattern);
+    (void)app.Sequencer().ClearPatternEvents(2, h.Seq().tracks[2].activePattern);
+    std::array<std::uint8_t, 1> slice2{{38}};
+    assert(app.Sequencer().SetStepNotes(track, 0, slice2.data(), slice2.size(), 100));
+  }
+  h.Tap(kEnter);  // OK: the roll
+  assert(ui.View() == groove::SeqView::Roll && ui.PageTab(Scene::Sequence, 0) == "ROLL");
+  h.Render();
+  h.Tap(kEnter);
+  // Played, its slices end when their steps do; nothing is left for the safety net.
+  const std::uint32_t orphans = app.EndedOrphanNotes();
+  h.Tap(kPlay);
+  for (int frame = 0; frame < 120; ++frame)
+  {
+    h.Frames(1);
+    synth::audio::RenderFrames(block.data(), block.size());
+  }
+  h.Render();
+  h.Tap(kPlay);
+  h.Wait(600);
+  synth::audio::RenderFrames(block.data(), block.size());
+  assert(app.EndedOrphanNotes() == orphans);
+
+  // A project keeps the engine, its sample and its slices: the engine file holds the chop, the
+  // .ccproj the sampler on the same file, which firmware without the chop (0.2.1, 0.2.2) opens.
+  groove::ProjectUiSettings settings = ui.Settings();
+  std::string message;
+  assert(app.SaveProject("CHOP TEST", true, settings, message) == groove::SaveResult::Ok);
+  const fs::path projects(synth::storage::ProjectDirectory());
+  assert(fs::exists(projects / "CHOP TEST.ccx"));
+  {
+    std::ifstream file(projects / "CHOP TEST.ccproj");
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    assert(text.find("\nTRACK 1 3 \"sampler.empty\" \"sampler.empty\" \"16 Slices\" \"CHOPTEST.wav\"\nPARAM 0\n") != std::string::npos);
+  }
+  std::string error;
+  assert(app.SwitchEngine(track, Kind::Juno, error));
+  assert(app.LoadProject("CHOP TEST", settings, message));
+  assert(app.EngineKind(track) == Kind::Chop && app.Sampler().BuildUiState(track).sampleFileName == "CHOPTEST.wav");
+  assert(ParameterValue(app, track, "slice.01.start") == 2000 && ParameterValue(app, track, synth::kChopSlicesId) == 0 &&
+         ParameterValue(app, track, "slice.02.mute") == 2);
+  // Without its engine file (as a firmware without the chop reads it): the sampler on the same file.
+  fs::rename(projects / "CHOP TEST.ccx", projects / "CHOP TEST.ccx.away");
+  assert(app.LoadProject("CHOP TEST", settings, message));
+  assert(app.EngineKind(track) == Kind::Sampler && app.Sampler().BuildUiState(track).sampleFileName == "CHOPTEST.wav");
+  fs::rename(projects / "CHOP TEST.ccx.away", projects / "CHOP TEST.ccx");
+  assert(app.LoadProject("CHOP TEST", settings, message) && app.EngineKind(track) == Kind::Chop);
+  h.Chord(kTab, Grid(track));
+
+  // REC on SAMPLE: a take recorded on the chop track. Before it ADD / SUB set the microphone's gain;
+  // the take has no START and END (kept whole: ADD / SUB do nothing, PLAY previews all of it, ENTER
+  // keeps it), and it becomes the file the slices cut.
+  {
+    namespace sim = CardenzaSim::Input;
+    sim::SetMicrophonePresent(true);
+    GoToInstrumentPage(h, "SAMPLE");
+    h.Render();
+    h.Tap(Grid(1));
+    assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::SampleRecord);
+    assert(ui.AdjustKeysMean() == groove::AdjustMeaning::Value);
+    const int gain = app.Sampler().RecordGainDb();
+    h.Tap(kAdd);
+    assert(app.Sampler().RecordGainDb() == gain + 1);
+    h.Tap(kSub);
+    h.Tap(kEnter);
+    assert(app.Sampler().BuildUiState(track).recording);
+    for (int frame = 0; frame < 20; ++frame)
+    {
+      sim::FeedMicrophone(735);
+      h.Frames();
+    }
+    h.Tap(kEnter);
+    auto take = app.Sampler().BuildUiState(track);
+    assert(!take.recording && take.hasDraft && take.frameCount == 20 * 735);
+    h.Render();
+    assert(ui.AdjustKeysMean() == groove::AdjustMeaning::None);
+    const int startBefore = ParameterValue(app, track, "slice.01.start");
+    h.Tap(kAdd);
+    assert(ParameterValue(app, track, "slice.01.start") == startBefore && h.Modal() != nullptr);
+    ui.ComputeLeds(levels);
+    assert(levels[groove::KeyIndex(0, 9)] == groove::kLedOff && levels[groove::KeyIndex(0, 10)] == groove::kLedOff &&
+           levels[groove::KeyIndex(0, 11)] == groove::kLedHalf && levels[groove::KeyIndex(0, 12)] == groove::kLedHalf &&
+           levels[groove::KeyIndex(0, 13)] == groove::kLedOff && levels[groove::KeyIndex(1, 13)] == groove::kLedOff);
+    // PLAY: the whole take, not a slice of it.
+    h.Tap(kPlay);
+    synth::audio::RenderFrames(block.data(), block.size());
+    synth::audio::RenderFrames(block.data(), block.size());
+    assert(app.Sampler().BuildUiState(track).previewing && synth::audio::ChopPlayhead(track) >= 0 &&
+           (synth::audio::HeldNotes(track)[synth::kChopWholeFileNote / 32] & (1u << (synth::kChopWholeFileNote % 32))) != 0);
+    h.Tap(kEnter);
+    h.Frames(3);
+    synth::audio::RenderFrames(block.data(), block.size());
+    take = app.Sampler().BuildUiState(track);
+    assert(h.Modal() == nullptr && take.hasSample && !take.hasDraft && take.frameCount == 20 * 735 && take.sampleFileName != "CHOPTEST.wav");
+    assert(ParameterValue(app, track, "slice.01.start") == 2000);
+    assert(synth::audio::HeldNotes(track)[synth::kChopWholeFileNote / 32] == 0);
+    // The pages draw the take now, not the file before it (CHOPTEST's slices are silent between their
+    // bursts, the microphone's sawtooth is loud throughout).
+    assert(app.Sampler().WaveformPeaks(track, 0, take.frameCount, peaks.data(), peaks.size()));
+    assert(std::all_of(peaks.begin(), peaks.end(), [](std::uint8_t peak) { return peak >= 100; }));
+    GoToInstrumentPage(h, "VOICE");
+    h.Render();
+    sim::SetMicrophonePresent(false);
+  }
+  assert(app.SwitchEngine(track, Kind::Juno, error));
+  h.Chord(kTab, Grid(synth::kDefaultActiveTrack));
+}
+
 // A note held while anything else happens ends when its key does, whatever happened in between.
 void TestHeldNotesEnd(Harness& h)
 {
@@ -3915,8 +4191,9 @@ void TestEveryParameter(Harness& h)
       for (std::size_t track = 0; track < 4; ++track) (void)app.Sequencer().SetStepNotes(track, step, notes, 1 + track, 110);
     }
   };
-  const std::array<std::array<Kind, 4>, 2> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
-                                                 {{Kind::Juno, Kind::Dx7, Kind::Sampler, Kind::Drums}}}};
+  const std::array<std::array<Kind, 4>, 3> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
+                                                 {{Kind::Juno, Kind::Dx7, Kind::Sampler, Kind::Drums}},
+                                                 {{Kind::Chop, Kind::Juno, Kind::Chop, Kind::Drums}}}};
   struct Walk { groove::Scene scene; std::size_t track; };
   const std::array<Walk, 10> walks{{{groove::Scene::Tape, 0},
                                     {groove::Scene::Instrument, 0}, {groove::Scene::Instrument, 1},
@@ -3949,7 +4226,7 @@ void TestEveryParameter(Harness& h)
           if (app.Ui().CurrentPage() != page) h.Chord(kCtrl, Grid(page));
           closeModals();
           assert(app.Ui().CurrentPage() == page);
-          if (app.Sequencer().Playing() != (pass == 1)) app.Sequencer().TogglePlayback();
+          if (app.Sequencer().Playing() != (pass >= 1)) app.Sequencer().TogglePlayback();
           h.Tap(Grid(cell));
           closeModals();
           for (const auto& [modifier, key] : std::array<std::pair<bool, Key>, 7>{{{false, kAdd}, {true, kAdd}, {true, kAdd}, {false, kSub}, {true, kSub}, {true, kSub}, {true, kSub}}})
@@ -4068,6 +4345,7 @@ int main()
   TestCellPicker(h);
   TestHeldNotesEnd(h);
   TestNoStuckNotes(h);
+  TestChop(h);
   TestComputerMidi(h);
   TestGuide(h);
   TestEveryParameter(h);

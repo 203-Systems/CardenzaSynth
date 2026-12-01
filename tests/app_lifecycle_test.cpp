@@ -768,6 +768,36 @@ int main(int argc, char** argv)
     restart();
   }
 
+  // A chop track (an engine 0.2.2 does not have) comes back from the autosave as it was: the
+  // autosave's .ccproj holds the sampler on the same file, its engine file (autosave.ccx) the chop.
+  {
+    const std::string chopFile = (product / "Samples" / "chopped.wav").string();
+    std::vector<std::int16_t> frames(8000);
+    for (std::size_t frame = 0; frame < frames.size(); ++frame) frames[frame] = static_cast<std::int16_t>((frame % 100) * 200 - 10000);
+    assert(synth::sampler::WriteMono16Wav(chopFile, frames.data(), frames.size(), 44100));
+    std::string error;
+    assert(groove->SwitchEngine(2, synth::SynthEngineKind::Chop, error));
+    assert(groove->Sampler().SelectBrowserSample(2, "chopped.wav"));
+    assert(groove->Engine(2)->SetParameterValue("slice.03.start", 1500) && groove->Engine(2)->SetParameterValue("chop.voices", 2));
+    Tap(1, 1);
+    Frames(140);
+    const fs::path chopEngines = sessionFolder / "autosave.ccx";
+    assert(fs::exists(chopEngines) && Contains(ReadText(chopEngines), "\nTRACK 2 8 \"chop.16\""));
+    assert(Contains(ReadText(autosave), "\nTRACK 2 3 \"sampler.empty\" \"sampler.empty\" \"16 Slices\" \"chopped.wav\"\nPARAM 0\n"));
+    powerCut();
+    restart();
+    assert(groove->EngineKind(2) == synth::SynthEngineKind::Chop && groove->Sampler().BuildUiState(2).sampleFileName == "chopped.wav");
+    synth::SynthParameterInfo info;
+    assert(groove->Engine(2)->GetParameterInfo("slice.03.start", info) && info.value == 1500);
+    assert(groove->Engine(2)->GetParameterInfo("chop.voices", info) && info.value == 2);
+    // Back to the sampler: the stale engine file goes with the next autosave.
+    assert(groove->SwitchEngine(2, synth::SynthEngineKind::Dx7, error));
+    Tap(1, 1);
+    Frames(140);
+    assert(!fs::exists(chopEngines));
+    fs::remove(chopFile);
+  }
+
   // A large project is kept whole: every pattern of every track.
   {
     auto& sequencer = groove->Sequencer();

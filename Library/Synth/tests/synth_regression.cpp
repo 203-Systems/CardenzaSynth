@@ -1782,6 +1782,19 @@ int main()
     assert(sounding() == 0);
     SetEngineParameter(2, "slice.01.end", 625);
 
+    // The take screen's preview: the whole file from its start, once, ended by its note-off (a slice's
+    // note-off ends nothing), without a click; it cuts the slices sounding.
+    NoteOn(2, 37, 127);
+    RenderFrames(pcm.data(), 256);
+    NoteOn(2, kChopWholeFileNote, 127);
+    RenderFrames(pcm.data(), 256);
+    assert(std::count_if(state.samplerVoices.begin(), state.samplerVoices.end(), [](const SamplerVoice& voice) { return voice.active && !voice.cut; }) == 1);
+    render(256);
+    assert(sounding() == 1 && ChopPlayhead(2) >= 256 && ChopPlayhead(2) < 1024);
+    NoteOff(2, kChopWholeFileNote);
+    slice = render(512);
+    assert(sounding() == 0 && largestStep(slice) < kNoClick);
+
     // A chop's slices go the sampler's way after its voices: placed by the track's pan, through its
     // inserts when it has some (its bus), silent when muted.
     SetEngineParameter(2, "slice.01.end", kChopPositionMax);  // one slice of the whole second

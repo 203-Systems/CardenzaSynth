@@ -41,6 +41,8 @@ enum class PageGraphic : std::uint8_t {
   Oscillator,        // Juno DCO scope
   Lfo,               // LFO shape, rate and delay
   Waveform,
+  ChopFile,          // chop SAMPLE: the whole file and its slices
+  ChopSlice,         // chop SLICE: the picked slice, magnified, with its start and end
   DrumPads,
   FxChain,           // track insert chain and sends
   Chord,             // INSTR CHORD: the chord one key plays, on a keyboard
@@ -70,7 +72,7 @@ struct InstrumentPageList {
   std::size_t count = 0;
 };
 
-// In signal order: VOICE (the preset), the track's MIDI effects CHORD and ARP (not on drums), the
+// In signal order: VOICE (the preset), the track's MIDI effects CHORD and ARP (not on drums or the chop), the
 // engine's parameter pages, then FX. At most 16 pages, so the CTRL page map fits the GRID.
 InstrumentPageList InstrumentPagesFor(synth::SynthEngineKind kind);
 

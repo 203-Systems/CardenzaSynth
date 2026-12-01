@@ -1,4 +1,5 @@
 #include "Applications/Synth/UI/Groove/GrooveController.h"
+#include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 
 #include <algorithm>
 #include <cctype>
@@ -164,7 +165,9 @@ void Controller::PresetAuditionTick()
   // It waits behind the preset's voices on the render thread, as a pad's note would.
   PreviewPreset();
   int note = 0;
-  if (ActiveEngine() == nullptr || !PadNoteFor(kRows - 1, kPadFirstColumn, note)) return;
+  // A chop plays its picked slice (on 16 slices the bottom-left pad plays none).
+  if (ChopTrack()) note = synth::ChopSliceNote(ChopSlice());
+  else if (ActiveEngine() == nullptr || !PadNoteFor(kRows - 1, kPadFirstColumn, note)) return;
   const bool drums = ActiveKind() == synth::SynthEngineKind::Drums;
   const std::uint8_t velocity = drums ? kDrumRowVelocity[kRows - 1] : state_.keyboard.velocity;
   audition.note = static_cast<std::uint8_t>(note);
@@ -297,8 +300,10 @@ void Controller::OpenEnginePicker()
   Modal modal;
   modal.kind = ModalKind::EnginePicker;
   const auto current = ActiveKind();
-  const std::array<synth::SynthEngineKind, 4> kinds{{synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Juno,
-                                                      synth::SynthEngineKind::Sampler, synth::SynthEngineKind::Drums}};
+  // Four to a row of the GRID (the title takes the first row): FM7 HERA SAMPLE DRUMS / CHOP.
+  const std::array<synth::SynthEngineKind, 5> kinds{{synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Juno,
+                                                      synth::SynthEngineKind::Sampler, synth::SynthEngineKind::Drums,
+                                                      synth::SynthEngineKind::Chop}};
   for (std::size_t index = 0; index < kinds.size(); ++index)
   {
     modal.items.push_back({std::to_string(static_cast<int>(kinds[index])), std::string(EngineShortName(kinds[index])), kinds[index] == current});
@@ -309,7 +314,7 @@ void Controller::OpenEnginePicker()
 
 void Controller::OpenSampleBrowser()
 {
-  if (ActiveKind() != synth::SynthEngineKind::Sampler) return;
+  if (!synth::EnginePlaysSample(ActiveKind())) return;
   Modal modal;
   modal.kind = ModalKind::SampleBrowser;
   OpenModal(std::move(modal));
@@ -376,6 +381,8 @@ void Controller::ModalAdjust(int delta, bool coarse)
         sampler.SetRecordGainDb(sampler.RecordGainDb() + delta * (coarse ? 6 : 1));
         return;
       }
+      // A chop keeps its take whole: there is no trim to move.
+      if (ChopTrack()) return;
       if (synth::ISynthEngine* engine = ActiveEngine())
       {
         const char* id = modal->trimMarker == 0 ? "sample.start" : "sample.end";
@@ -690,6 +697,9 @@ void Controller::Confirmed()
       if (Top() != nullptr && Top()->kind == ModalKind::EnginePicker) CloseModal();
       ApplyEngine(static_cast<synth::SynthEngineKind>(std::stoi(payload)));
       break;
+    case ConfirmPurpose::ChopEven:
+      ChopEven();
+      break;
     case ConfirmPurpose::Notice:
       break;  // read: closed
   }
@@ -706,6 +716,12 @@ void Controller::SampleRecordEnter()
   }
   if (state.hasDraft)
   {
+    // A sampler's take: ENTER picks the trim's START or END. A chop's has no trim: ENTER keeps it.
+    if (ChopTrack())
+    {
+      sampler.EnterDraftNaming(state_.track);
+      return;
+    }
     Modal* modal = Top();
     if (modal != nullptr) modal->trimMarker = modal->trimMarker == 0 ? 1 : 0;
     return;
@@ -726,8 +742,11 @@ void Controller::SampleRecordGrid(std::size_t index)
   }
   switch (index)
   {
-    case 0: modal->trimMarker = 0; break;
-    case 1: modal->trimMarker = 1; break;
+    case 0:
+    case 1:
+      // START and END of a sampler's take; a chop's has none.
+      if (!ChopTrack()) modal->trimMarker = static_cast<std::uint8_t>(index);
+      break;
     case 2: host_.PreviewSample(state_.track); break;
     case 3: sampler.EnterDraftNaming(state_.track); break;
     default: break;

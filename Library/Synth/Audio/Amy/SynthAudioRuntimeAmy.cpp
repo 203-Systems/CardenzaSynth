@@ -1392,21 +1392,37 @@ void CutChopVoiceNoLock(SamplerVoice& voice)
 
 bool ChopVoiceSounds(const SamplerVoice& voice) { return voice.active && !voice.cut; }
 
-// A slice starts: it cuts the same slice still sounding, the others of its mute group and, past VOICES,
-// the oldest of the track's slices. A track's voices are its own: nothing here touches another track.
-void StartChopVoiceNoLock(std::size_t engineIndex, EngineState& engine, std::size_t slice, std::uint8_t velocity)
+// A slice plays to its end: the key going up only says nobody holds it any more. The whole file (the
+// take screen's preview) stops there.
+void ReleaseChopNoteNoLock(EngineState& engine, std::uint8_t note)
+{
+  for (SamplerVoice& voice : engine.samplerVoices)
+  {
+    if (!voice.active || voice.note != note) continue;
+    voice.releasing = true;
+    if (note == kChopWholeFileNote) CutChopVoiceNoLock(voice);
+  }
+}
+
+// A slice starts (or the whole file, kChopWholeFileNote, for the take screen's preview): it cuts the
+// same slice still sounding, the others of its mute group and, past VOICES, the oldest of the track's
+// slices; the whole file cuts them all. A track's voices are its own: nothing here touches another
+// track.
+void StartChopVoiceNoLock(std::size_t engineIndex, EngineState& engine, std::uint8_t note, std::uint8_t velocity)
 {
   SamplerParams& params = engine.sampler;
-  const ChopSliceParams& shape = engine.chop.slices[slice];
+  const int slice = ChopNoteSlice(note);
+  const bool whole = slice < 0;
+  const ChopSliceParams shape = whole ? ChopSliceParams{0, static_cast<std::uint16_t>(kChopPositionMax), 0, kChopCutoffOpen, 0}
+                                      : engine.chop.slices[static_cast<std::size_t>(slice)];
   const std::size_t startFrame = ChopFrame(params, shape.start);
   const std::size_t endFrame = ChopFrame(params, shape.end);
   if (endFrame <= startFrame) return;  // a slice with no length is silent
-  const auto note = static_cast<std::uint8_t>(ChopSliceNote(slice));
   for (SamplerVoice& voice : engine.samplerVoices)
   {
     if (!ChopVoiceSounds(voice)) continue;
     const int other = ChopNoteSlice(voice.note);
-    if (voice.note == note || (shape.mute != 0 && other >= 0 && engine.chop.slices[static_cast<std::size_t>(other)].mute == shape.mute))
+    if (whole || voice.note == note || (shape.mute != 0 && other >= 0 && engine.chop.slices[static_cast<std::size_t>(other)].mute == shape.mute))
       CutChopVoiceNoLock(voice);
   }
   const std::size_t voices = std::clamp<std::size_t>(engine.chop.voices, 1, kChopMaxVoices);
@@ -1462,7 +1478,7 @@ void StartChopVoiceNoLock(std::size_t engineIndex, EngineState& engine, std::siz
   }
   // From the card: it starts once its first block is there (RenderChopVoiceBlock).
   voice.waiting = params.sampleFrames->stream != nullptr;
-  engine.chop.lastSlice = static_cast<std::uint8_t>(slice);
+  if (!whole) engine.chop.lastSlice = static_cast<std::uint8_t>(slice);
   BumpTrackActivityNoLock(engineIndex, voice.velocity);
 }
 
@@ -2137,11 +2153,12 @@ void ApplyPendingEvent(const PendingEvent& event)
         const int slice = ChopNoteSlice(event.note);
         if (event.velocity == 0)
         {
-          ReleaseSamplerNoteNoLock(engine, event.note);
+          ReleaseChopNoteNoLock(engine, event.note);
           return;
         }
-        if (slice < 0 || slice >= engine.chop.sliceCount || !SamplerHasSample(engine.sampler)) return;
-        StartChopVoiceNoLock(event.engineIndex, engine, static_cast<std::size_t>(slice), event.velocity);
+        const bool whole = event.note == kChopWholeFileNote;
+        if ((!whole && (slice < 0 || slice >= engine.chop.sliceCount)) || !SamplerHasSample(engine.sampler)) return;
+        StartChopVoiceNoLock(event.engineIndex, engine, event.note, event.velocity);
         return;
       }
 
@@ -2164,7 +2181,11 @@ void ApplyPendingEvent(const PendingEvent& event)
         return;
       }
 
-      // A chop slice plays to its end: the key going up only says nobody holds it any more.
+      if (engine.kind == SynthEngineKind::Chop)
+      {
+        ReleaseChopNoteNoLock(engine, event.note);
+        break;
+      }
       ReleaseSamplerNoteNoLock(engine, event.note);
       break;
     case PendingEventType::AllNotesOff:

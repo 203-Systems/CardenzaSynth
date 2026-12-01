@@ -49,6 +49,10 @@ bool ParseChopParameterId(std::string_view id, std::size_t& slice, ChopField& fi
 // slice the pads picked.
 bool ParseChopFieldAlias(std::string_view id, ChopField& field);
 
+// The whole file, start to end, once: what the take screen's PLAY previews (no pad plays it, a pattern
+// on a chop holds slices only). Its note-off ends it, over a few milliseconds.
+inline constexpr std::uint8_t kChopWholeFileNote = kChopFirstNote - 1;
+
 constexpr int ChopSliceNote(std::size_t slice) { return kChopFirstNote + static_cast<int>(slice); }
 // The slice a note plays, -1 for a note that is none.
 constexpr int ChopNoteSlice(int note)

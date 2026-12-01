@@ -33,6 +33,8 @@ void Controller::CopyView(UiState& to, const UiState& from)
   to.drumLane = from.drumLane;
   to.drumVelocity = from.drumVelocity;
   to.noteLane = from.noteLane;
+  to.chopSlice = from.chopSlice;
+  to.chopWindow = from.chopWindow;
   to.instrumentFocus = from.instrumentFocus;
   to.trackInstrumentPage = from.trackInstrumentPage;
   to.trackInstrumentFocus = from.trackInstrumentFocus;
@@ -52,6 +54,7 @@ void Controller::CopyView(UiState& to, const UiState& from)
   to.sessionTrack = from.sessionTrack;
   to.record.noteView = from.record.noteView;
   to.record.drumView = from.record.drumView;
+  to.record.sliceView = from.record.sliceView;
 }
 
 std::string Controller::GuideState() const
