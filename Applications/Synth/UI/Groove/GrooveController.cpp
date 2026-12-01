@@ -153,7 +153,7 @@ std::size_t Controller::PageCount(Scene scene) const
 
 std::string Controller::PageName(Scene scene, std::size_t page) const
 {
-  static constexpr std::array<const char*, kTapePageCount> kTape{{"CLIPS", "ARRANGE", "LEVELS", "PER TRK", "MASTER"}};
+  static constexpr std::array<const char*, kTapePageCount> kTape{{"CLIPS", "ARRANGE", "LVL PAN", "PER TRK", "MASTER"}};
   static constexpr std::array<const char*, 3> kSequence{{"EDIT", "SLOTS", "LENGTH"}};
   static constexpr std::array<const char*, kSetupPageCount> kSetup{{"SAVE BPM", "LOAD", "SCALE", "DEVICE"}};
   switch (scene)
@@ -692,7 +692,7 @@ void Controller::PressGrid(std::size_t index)
     case Scene::Tape:
       if (CurrentPage() == kTapeSession) SessionGrid(index);
       else if (CurrentPage() == kTapeSong) SongGrid(index);
-      else if (CurrentPage() == kTapeMix) MixGrid(index);
+      else if (CurrentPage() == kTapeMix) MixPageGrid(index);
       else if (CurrentPage() == kTapeSends) SendsGrid(index);
       else FxGrid(index);
       break;
@@ -1102,6 +1102,7 @@ void Controller::FnEnter()
   else if (state_.scene == Scene::Tape && CurrentPage() == kTapeSession) SessionCapture();
   else if (state_.scene == Scene::Tape && CurrentPage() == kTapeSends) SendsReset();
   else if (state_.scene == Scene::Tape && CurrentPage() == kTapeFx) FxReset();
+  else if (state_.scene == Scene::Tape && CurrentPage() == kTapeMix) MixReset();
   else if (state_.scene == Scene::Setup && CurrentPage() >= kSetupKeys) SettingsReset();
 }
 
@@ -1436,7 +1437,7 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
     return;
   }
   // The screen has an FN + ENTER (a second ENTER: default, capture, song / loop).
-  const bool screenFnEnter = state_.scene == Scene::Instrument || (state_.scene == Scene::Tape && page != kTapeMix) ||
+  const bool screenFnEnter = state_.scene == Scene::Instrument || (state_.scene == Scene::Tape && (page != kTapeMix || state_.mixFocus < kTrackCount)) ||
                              (state_.scene == Scene::Setup && page >= kSetupKeys);
   // The menu's items on the GRID: half, a switch that is on full, nothing there off.
   auto menuGrid = [&]() {

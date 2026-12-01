@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
-// Device-wide settings of this firmware: kept in Settings/system.cfg (sys.log, sys.theme), applied at
+// Device-wide settings of this firmware: kept in Settings/system.cfg (sys.log, sys.theme, sys.output), applied at
 // boot and shared by every app. Apps change them only through these functions; projects never carry
 // them.
 //
@@ -30,6 +30,16 @@ enum class Theme : std::uint8_t {
 inline constexpr std::size_t kThemeCount = 3;
 inline constexpr Theme kDefaultTheme = Theme::Dark;
 
+// What the output carries (the 3.5 mm jack and USB recording alike): both sides as the mix has them, or
+// their mean on both (for a mono cable or a single earbud, which would hear the left side only). Stored
+// by name (`stereo`, `mono`); anything else reads as STEREO.
+enum class AudioOutput : std::uint8_t {
+  Stereo,
+  Mono,
+};
+inline constexpr std::size_t kAudioOutputCount = 2;
+inline constexpr AudioOutput kDefaultAudioOutput = AudioOutput::Stereo;
+
 // Reads the system settings again (boot, a card that came back).
 void ApplyDeviceSettings();
 
@@ -43,5 +53,8 @@ bool LogEnabled();
 // The screen theme. The app that draws applies it (only it knows its colors).
 void SetScreenTheme(Theme theme);
 Theme ScreenTheme();
+// The output's channels. The app that renders applies it.
+void SetAudioOutput(AudioOutput output);
+AudioOutput AudioOutputMode();
 
 }  // namespace os::storage

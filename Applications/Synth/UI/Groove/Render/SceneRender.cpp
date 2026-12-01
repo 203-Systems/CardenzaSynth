@@ -1497,11 +1497,14 @@ void MixScene(Gfx& g, const Controller& controller, Animator& animator)
     const Rect top = Cell(0, track);
     const Rect bottom = Cell(3, track);
     const bool focused = state.mixFocus == track;
+    // ADD / SUB change the focused track's level or pan (a second press on its top cell switches):
+    // the ants frame the one they change.
+    const bool panLane = state.mixLane == kMixPan;
     const bool audible = host.TrackAudible(track);
     const Rect fader{top.x + 1, top.y + 1, 9, bottom.y + bottom.height - top.y - 2};
     const float level = animator.Smooth(Animator::Key("mix-level", static_cast<std::uint32_t>(track)), static_cast<float>(host.TrackLevel(track)) / 100.0f);
-    widgets::Fader(g, fader, level, audible ? kInk : kFaint, focused);
-    if (focused) fx::MarchingAnts(g, Rect{fader.x - 1, fader.y - 1, fader.width + 2, fader.height + 2}, TrackColor(track), now);
+    widgets::Fader(g, fader, level, audible ? kInk : kFaint, focused && !panLane);
+    if (focused && !panLane) fx::MarchingAnts(g, Rect{fader.x - 1, fader.y - 1, fader.width + 2, fader.height + 2}, TrackColor(track), now);
     // Activity meter with a falling peak marker.
     const float activity = animator.Smooth(Animator::Key("mix-act", static_cast<std::uint32_t>(track)), host.TrackActivity(track), 35.0f);
     const int meter = static_cast<int>(activity * static_cast<float>(fader.height));
@@ -1520,7 +1523,18 @@ void MixScene(Gfx& g, const Controller& controller, Animator& animator)
     }
     else g.Text(x, top.y + 2, label, TrackColor(track));
     g.TextFit(x + 15, top.y + 2, width - 15, EngineCode(host.EngineKind(track)), focused ? kBlack : kDim);
-    g.Text(x, top.y + 13, std::to_string(host.TrackLevel(track)) + "%", audible ? kInk : kDim, Font::Small);
+    const int panValue = host.TrackPan(track);
+    g.Text(x, top.y + 13, panLane ? PanText(panValue) : std::to_string(host.TrackLevel(track)) + "%", audible ? kInk : kDim, Font::Small);
+    // The pan, under the top cell: a line from left to right with the centre marked, the track's block
+    // where it sits.
+    const Rect panBar{x, top.y + top.height + 1, width - 3, 3};
+    const float pan = animator.Smooth(Animator::Key("mix-pan", static_cast<std::uint32_t>(track)),
+                                      static_cast<float>(panValue - kPanLeft) / static_cast<float>(kPanRight - kPanLeft));
+    g.HLine(panBar.x, panBar.y + 1, panBar.width, kFaint);
+    g.VLine(panBar.x + panBar.width / 2, panBar.y, panBar.height, kDim);
+    const int panAt = panBar.x + static_cast<int>(pan * static_cast<float>(panBar.width - 5) + 0.5f);
+    g.Fill(Rect{panAt, panBar.y, 5, panBar.height}, audible ? TrackColor(track) : kDim);
+    if (focused && panLane) fx::MarchingAnts(g, Rect{panBar.x - 2, panBar.y - 2, panBar.width + 4, panBar.height + 4}, TrackColor(track), now);
 
     const auto badge = [&](std::size_t row) { const Rect cell = Cell(row, track); return Rect{x - 2, cell.y + 4, width + 2, 13}; };
     const std::array<bool, 3> states{{host.TrackMuted(track), host.TrackSoloed(track), seq.tracks[track].enabled}};

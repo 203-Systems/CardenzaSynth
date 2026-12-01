@@ -325,6 +325,39 @@ int main()
 
   if (std::getenv("PRINT_PRESET_LEVELS") != nullptr) PrintPresetLevels();
   if (std::getenv("PRINT_PRESET_PROFILE") != nullptr) PrintPresetProfiles();
+  {
+    device::SynthAudioRenderProvider provider;
+    std::array<std::int16_t, 6> block;
+    block.fill(99);
+    provider.RenderStereo(block.data(), 3);
+    assert((block == std::array<std::int16_t, 6>{0, 0, 0, 0, 0, 0}));
+    provider.renderStereoFrames = [](std::int16_t* out, std::size_t) -> std::size_t {
+      out[0] = -40; out[1] = 70;
+      return 1;
+    };
+    provider.RenderStereo(block.data(), 3);
+    assert((block == std::array<std::int16_t, 6>{-40, 70, 0, 0, 0, 0}));
+  }
+  // An asymmetric line signal must keep its channel order and frame count across a block boundary.
+  {
+    SetLineInput([](std::int16_t* out, std::size_t frames) {
+      for (std::size_t i = 0; i < frames; ++i) {
+        out[2 * i] = 3000;
+        out[2 * i + 1] = -7000;
+      }
+      return frames;
+    });
+    constexpr std::size_t frames = kAmyFramesPerBlock + 7;
+    std::array<std::int16_t, 2 * frames + 2> out{};
+    out.front() = out.back() = 1234;
+    assert(RenderStereoFrames(out.data() + 1, frames) == frames);
+    for (std::size_t i = 0; i < frames; ++i) {
+      assert(std::abs(out[1 + 2 * i] - 3000) <= 2);
+      assert(std::abs(out[2 + 2 * i] + 7000) <= 2);
+    }
+    assert(out.front() == 1234 && out.back() == 1234);
+    SetLineInput(nullptr);
+  }
   EnsureEngine(0, SynthEngineKind::Sampler);
   NoteOn(0, 60, 127);
   RenderFrames(pcm.data(), pcm.size());
@@ -671,6 +704,7 @@ int main()
       EnsureEngine(track, SynthEngineKind::None);
       SetTrackGain(track, 1.0f);
       SetTrackMuted(track, false);
+      SetTrackPan(track, kTrackPanCenter);
     }
     settle(4);
     assert(energy() == 0);
@@ -724,6 +758,71 @@ int main()
       {SynthEngineKind::Juno, "juno.a51", {}},
       {SynthEngineKind::Sampler, nullptr, tone},
   }};
+
+  // Track pan on every path: AMY pans the voices of a track without effects, the runtime pans a
+  // routed track's bus (here through a drive insert) and a sampler track. Centred, the two channels
+  // are equal; elsewhere their ratio follows the law (sqrt((128 - pan) / pan)); hard to one side, the
+  // other is silent.
+  {
+    SetTrackPan(0, -5);
+    assert(TrackPan(0) == kTrackPanLeft);
+    SetTrackPan(0, 300);
+    assert(TrackPan(0) == kTrackPanRight);
+    SetTrackPan(kSynthTrackCount, 0);
+    assert(TrackPan(kSynthTrackCount) == kTrackPanCenter);
+    SetTrackPan(0, kTrackPanCenter);
+    std::array<std::int16_t, 2 * 2048> stereo{};
+    const auto sides = [&]() {
+      for (int i = 0; i < 2; ++i) (void)RenderStereoFrames(stereo.data(), 2048);  // past the pan ramp
+      double sums[2]{};
+      int peaks[2]{};
+      for (std::size_t i = 0; i < stereo.size(); ++i)
+      {
+        sums[i % 2] += double(stereo[i]) * stereo[i];
+        peaks[i % 2] = (std::max)(peaks[i % 2], std::abs(int(stereo[i])));
+      }
+      return std::array<double, 4>{std::sqrt(sums[0] / 2048), std::sqrt(sums[1] / 2048), double(peaks[0]), double(peaks[1])};
+    };
+    for (const auto& [kind, preset, frames] : sustainedCases)
+      for (int drive : {0, 40})
+      {
+        resetMixTracks();
+        setupTrack(kind, preset, frames);
+        SetEngineParameter(0, "fx.drive", drive);
+        NoteOn(0, 60, 100);
+        settle(2);
+        assert(g_fx.insertRouted[0] == (drive != 0));
+        auto level = sides();
+        assert(level[0] > 100.0 && std::abs(level[0] - level[1]) <= 0.002 * level[0] + 1.0);
+        SetTrackPan(0, 32);  // a quarter: L / R = sqrt(3)
+        level = sides();
+        assert(level[1] > 30.0 && nearValue(level[0] / level[1], std::sqrt(3.0), 0.08));
+        SetTrackPan(0, kTrackPanRight);
+        level = sides();
+        assert(level[1] > 100.0 && level[2] <= 2.0);
+        SetTrackPan(0, kTrackPanLeft);
+        level = sides();
+        assert(level[0] > 100.0 && level[3] <= 2.0);
+        // OUTPUT MONO: both sides carry the mean, a track panned to one side is heard on both.
+        if (drive == 0)
+        {
+          SetMonoOutput(true);
+          level = sides();
+          assert(level[0] > 50.0 && std::abs(level[0] - level[1]) <= 1.0 && std::abs(level[2] - level[3]) <= 1.0);
+          SetMonoOutput(false);
+          assert(!MonoOutput());
+        }
+        // The mono fold of a centred track is its level on each channel.
+        SetTrackPan(0, kTrackPanCenter);
+        settle(2);
+        level = sides();
+        RenderFrames(pcm.data(), pcm.size());
+        assert(nearValue(rms() / level[0], 1.0, 0.15));
+        NoteOff(0, 60);
+      }
+    resetMixTracks();
+  }
+
   // Each run holds note 60 for 12 buffers (~0.56 s) on a fixed schedule; LFOs and operator beating
   // make the level drift within a note, so runs are compared window by window with a reference.
   static constexpr int kRunBuffers = 12;  // static: MSVC cannot use a captured constexpr local as a template argument
@@ -900,7 +999,8 @@ int main()
     return !g_fx.floatPath;
   };
   const auto finiteFx = []() {
-    return !g_fx.core || (std::all_of(g_fx.core->mix.begin(), g_fx.core->mix.end(), [](float v) { return std::isfinite(v); }) &&
+    return !g_fx.core || (std::all_of(g_fx.core->mix.left.begin(), g_fx.core->mix.left.end(), [](float v) { return std::isfinite(v); }) &&
+                          std::all_of(g_fx.core->mix.right.begin(), g_fx.core->mix.right.end(), [](float v) { return std::isfinite(v); }) &&
                           std::isfinite(FxReturnLevel(fx::kBusDelay)) && std::isfinite(FxReturnLevel(fx::kBusReverb)));
   };
   const auto difference = [](const auto& audio, const auto& reference) {
@@ -1077,6 +1177,15 @@ int main()
   NoteOn(0, 60, 100);
   settle(3);
   assert(g_fx.routed[0] && g_fx.bus[0] && energy() > 0 && finiteFx());
+  {
+    std::array<std::int16_t, 2 * 257> stereo;
+    RenderStereoFrames(stereo.data(), 257);
+    int separation = 0;
+    for (std::size_t i = 0; i < stereo.size(); i += 2)
+      separation = (std::max)(separation, std::abs(stereo[i] - stereo[i + 1]));
+    assert(separation > 32);
+  }
+
   SetTrackMuted(0, true);
   settle(1);
   RenderFrames(pcm.data(), pcm.size());
@@ -1376,7 +1485,7 @@ int main()
       settings.delaySeconds = seconds;
       settings.delayFeedback = 0;
       settings.reverbLevel = 0;
-      std::array<float, 256> send{}, none{}, mix{};
+      std::array<float, 256> send{}, none{}, mix{}, right{};
       std::size_t loudest = 0;
       float peak = 0.0f;
       for (std::size_t block = 0; block < 400; ++block)
@@ -1384,7 +1493,9 @@ int main()
         send.fill(0.0f);
         if (block == 20) send[0] = 1.0f;
         mix.fill(0.0f);
-        buses.Process(send.data(), none.data(), mix.data(), send.size(), settings);
+        right.fill(0.0f);
+        buses.Process(send.data(), none.data(), mix.data(), right.data(), send.size(), settings);
+        assert(mix == right);
         for (std::size_t frame = 0; frame < mix.size(); ++frame)
           if (block >= 20 && std::fabs(mix[frame]) > peak) { peak = std::fabs(mix[frame]); loudest = (block - 20) * 256 + frame; }
       }
@@ -1399,6 +1510,68 @@ int main()
     (void)echoAfter(buses, 1.2f);
     const float longEcho = echoAfter(buses, 1.2f);
     assert(std::fabs(longEcho - 1.2f) < 0.004f);
+  }
+
+  // Stereo effects: the reverb returns two decorrelated sides of about the same level (the delay is the
+  // same on both); the chorus widens a mono track, the mean of its two sides being the mono chorus of
+  // before (two taps, half the gain each); the master compressor turns both sides by one gain, so a
+  // track panned hard left leaves the right side silent.
+  {
+    namespace dsp = fx::dsp;
+    dsp::SendBuses buses;
+    assert(buses.AllocateReverb());
+    dsp::SendBusSettings settings;
+    settings.reverbLevel = 127;
+    settings.reverbSize = 90;
+    std::array<float, 256> send{}, none{}, left{}, right{};
+    double sums[3]{};
+    for (std::size_t block = 0; block < 200; ++block)
+    {
+      send.fill(0.0f);
+      if (block < 10) for (std::size_t frame = 0; frame < send.size(); ++frame) send[frame] = 0.2f * std::sin(0.05f * float(block * 256 + frame)) * ((frame * 7919u) % 13u < 6u ? 1.0f : -1.0f);
+      left.fill(0.0f);
+      right.fill(0.0f);
+      buses.Process(none.data(), send.data(), left.data(), right.data(), send.size(), settings);
+      for (std::size_t frame = 0; frame < left.size(); ++frame)
+      {
+        sums[0] += double(left[frame]) * left[frame];
+        sums[1] += double(right[frame]) * right[frame];
+        sums[2] += double(left[frame]) * right[frame];
+      }
+    }
+    assert(sums[0] > 0.0 && sums[1] > 0.0);
+    const double correlation = sums[2] / std::sqrt(sums[0] * sums[1]);
+    assert(std::abs(correlation) < 0.5 && nearValue(std::sqrt(sums[1] / sums[0]), 1.0, 0.35));
+
+    dsp::TrackInserts mono, stereo;
+    assert(stereo.AllocateChorus());
+    dsp::TrackInsertSettings chorus;
+    chorus.chorus = 2;
+    std::array<float, 256> wide{};
+    double sideDifference = 0.0;
+    for (std::size_t block = 0; block < 40; ++block)
+    {
+      for (std::size_t frame = 0; frame < left.size(); ++frame) left[frame] = 0.3f * std::sin(0.031f * float(block * 256 + frame));
+      assert(stereo.Process(left.data(), wide.data(), left.size(), chorus));
+      for (std::size_t frame = 0; frame < left.size(); ++frame) sideDifference += std::fabs(left[frame] - wide[frame]);
+    }
+    assert(sideDifference > 1.0);
+    // Without a chorus the inserts stay mono.
+    for (std::size_t frame = 0; frame < left.size(); ++frame) left[frame] = 0.1f;
+    assert(!mono.Process(left.data(), wide.data(), left.size(), dsp::TrackInsertSettings{}));
+
+    dsp::MasterChain master;
+    for (std::size_t block = 0; block < 40; ++block)
+    {
+      for (std::size_t frame = 0; frame < left.size(); ++frame)
+      {
+        left[frame] = 0.8f * std::sin(0.02f * float(block * 256 + frame));
+        right[frame] = 0.0f;
+      }
+      master.Process(left.data(), right.data(), left.size(), fx::kFilterCenter + 20, fx::kFilterCenter - 10, 100, 60);
+      assert(std::all_of(right.begin(), right.end(), [](float v) { return v == 0.0f; }));
+      assert(std::all_of(left.begin(), left.end(), [](float v) { return std::isfinite(v); }));
+    }
   }
 
   // The event queue is bounded: notes queued faster than anything renders, past the bound, count as
@@ -1418,5 +1591,5 @@ int main()
     assert(std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; }));
   }
 
-  std::cout << "Synth regression passed: sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), new DX7/Juno parameters.\n";
+  std::cout << "Synth regression passed: sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
 }

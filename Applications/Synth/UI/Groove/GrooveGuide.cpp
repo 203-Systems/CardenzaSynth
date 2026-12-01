@@ -39,6 +39,7 @@ void Controller::CopyView(UiState& to, const UiState& from)
   to.projectFocus = from.projectFocus;
   to.seqTrackFocus = from.seqTrackFocus;
   to.mixFocus = from.mixFocus;
+  to.mixLane = from.mixLane;
   to.sendsFocus = from.sendsFocus;
   to.fxFocus = from.fxFocus;
   to.settingsFocus = from.settingsFocus;

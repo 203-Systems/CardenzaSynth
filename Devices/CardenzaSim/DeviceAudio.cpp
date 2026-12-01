@@ -39,18 +39,6 @@ device::SynthAudioRenderProvider CurrentAudioProvider()
   return g_audioProvider;
 }
 
-std::size_t RenderSynthFrames(std::int16_t* destination, std::size_t frameCount)
-{
-  const device::SynthAudioRenderProvider provider = CurrentAudioProvider();
-  if (provider.renderFrames == nullptr)
-  {
-    std::fill(destination, destination + frameCount, 0);
-    return frameCount;
-  }
-
-  return provider.renderFrames(destination, frameCount);
-}
-
 #if defined(_WIN32)
 
 constexpr std::size_t kWaveBufferFrameCount = 512;
@@ -85,7 +73,7 @@ public:
 
     WAVEFORMATEX format{};
     format.wFormatTag = WAVE_FORMAT_PCM;
-    format.nChannels = 1;
+    format.nChannels = 2;
     format.nSamplesPerSec = CurrentAudioProvider().sampleRate;
     format.wBitsPerSample = 16;
     format.nBlockAlign = static_cast<WORD>(format.nChannels * format.wBitsPerSample / 8);
@@ -136,7 +124,7 @@ public:
 private:
   void RefillBuffer(std::size_t index)
   {
-    RenderSynthFrames(buffers_[index].data(), buffers_[index].size());
+    CurrentAudioProvider().RenderStereo(buffers_[index].data(), kWaveBufferFrameCount);
     ApplyOutputVolume(buffers_[index].data(), buffers_[index].size());
     headers_[index].dwFlags &= ~WHDR_DONE;
     headers_[index].dwBufferLength = static_cast<DWORD>(buffers_[index].size() * sizeof(std::int16_t));
@@ -194,7 +182,7 @@ private:
   }
 
   HWAVEOUT device_ = nullptr;
-  std::array<std::array<std::int16_t, kWaveBufferFrameCount>, kWaveBufferCount> buffers_{};
+  std::array<std::array<std::int16_t, 2 * kWaveBufferFrameCount>, kWaveBufferCount> buffers_{};
   std::array<WAVEHDR, kWaveBufferCount> headers_{};
   std::thread thread_{};
   bool running_ = false;

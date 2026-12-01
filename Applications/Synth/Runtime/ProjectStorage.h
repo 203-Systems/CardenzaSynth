@@ -18,6 +18,8 @@ static_assert(kSynthTrackCount == 4, "Mixer defaults list one level per track.")
 // Scale indices the UI line may hold (readers of format v4 and earlier accepted 0..7 only).
 inline constexpr int kProjectScaleCount = 14;
 inline constexpr int kProjectScaleCountV4 = 8;
+// The track pans' range (audio::kTrackPanRight).
+inline constexpr int kMaxProjectPan = 128;
 // Ranges of the play settings stored from version 6 (the groovebox's chords, voicings, scale locks).
 inline constexpr int kProjectChordCount = 11;
 inline constexpr int kProjectVoicingCount = 4;
@@ -37,6 +39,10 @@ struct ProjectData {
     std::array<std::uint8_t, kSynthTrackCount> level{{100, 100, 100, 100}};  // 0..100
     std::array<bool, kSynthTrackCount> muted{};
     std::array<bool, kSynthTrackCount> soloed{};
+    // 0 (left) .. 64 (centre) .. kMaxProjectPan (right), audio::SetTrackPan. Stored after the master
+    // effects on the FX line (2026-12), where every reader of format 8 skips what it does not know:
+    // files without them load centred.
+    std::array<std::uint8_t, kSynthTrackCount> pan{{64, 64, 64, 64}};
     std::uint8_t master = 80;  // 0..100
   };
 

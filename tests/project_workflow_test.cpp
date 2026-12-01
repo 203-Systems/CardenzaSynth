@@ -106,11 +106,14 @@ void NoteOn(std::size_t index, std::uint8_t note, std::uint8_t velocity) {
 void NoteOff(std::size_t, std::uint8_t) {}
 void AllNotesOff(std::size_t index) { ++audioAllNotesOffCounts.at(index); }
 void WarmUp() {}
-std::size_t RenderFrames(std::int16_t* frames, std::size_t count) { std::fill_n(frames, count, std::int16_t{0}); return count; }
+std::size_t RenderStereoFrames(std::int16_t* frames, std::size_t count) { std::fill_n(frames, 2 * count, std::int16_t{0}); return count; }
 void SetTrackGain(std::size_t index, float gain) { if (index < audioTrackGains.size()) audioTrackGains[index] = gain > 0.0f ? std::min(gain, 1.0f) : 0.0f; }
 float TrackGain(std::size_t index) { return index < audioTrackGains.size() ? audioTrackGains[index] : 1.0f; }
 void SetTrackMuted(std::size_t index, bool muted) { if (index < audioTrackMuted.size()) audioTrackMuted[index] = muted; }
 bool TrackMuted(std::size_t index) { return index < audioTrackMuted.size() && audioTrackMuted[index]; }
+std::array<int, kSynthTrackCount> audioTrackPans{{kTrackPanCenter, kTrackPanCenter, kTrackPanCenter, kTrackPanCenter}};
+void SetTrackPan(std::size_t index, int pan) { if (index < audioTrackPans.size()) audioTrackPans[index] = std::clamp(pan, kTrackPanLeft, kTrackPanRight); }
+int TrackPan(std::size_t index) { return index < audioTrackPans.size() ? audioTrackPans[index] : kTrackPanCenter; }
 float TrackActivity(std::size_t) { return 0.0f; }
 float OutputPeak() { return 0.0f; }
 }

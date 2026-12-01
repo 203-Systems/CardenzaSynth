@@ -213,6 +213,8 @@ synth::ProjectData MakeProject(Variant variant)
         master(MP::DelayTime, 11);
         master(MP::DelayFeedback, 120);
         master(MP::DelayLevel, 127);
+        // The tracks spread across the stereo field: every track pans on the effects path.
+        project.mixer.pan = {{16, 112, 40, 88}};
         master(MP::ReverbSize, 127);
         master(MP::ReverbLevel, 127);
         master(MP::Compressor, 127);
@@ -907,7 +909,11 @@ void LiveOperation(GrooveApp& app)
       Operation([&] {
         for (std::size_t param = 0; param < synth::fx::kMasterParamCount; ++param)
           app.SetMasterFx(param, static_cast<int>(Random() % (static_cast<std::uint32_t>(synth::fx::kMasterParams[param].maxValue) + 1)));
-        for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track) app.SetTrackLevel(track, static_cast<std::uint8_t>(40 + Random() % 61));
+        for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+        {
+          app.SetTrackLevel(track, static_cast<std::uint8_t>(40 + Random() % 61));
+          app.SetTrackPan(track, static_cast<int>(Random() % 129));
+        }
       });
       break;
   }

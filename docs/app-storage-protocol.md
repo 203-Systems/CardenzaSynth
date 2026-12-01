@@ -74,9 +74,17 @@ format 7 gives every pattern its own length (up to 256 steps). Version 5 was onl
 unreleased development builds (its `PLAY` line is skipped). Format 8 adds HITS (a note fired 1–4
 times in its step): each `T` line gains the track's new-note hits after its new-note length, and every
 note line a seventh number, the note's hits. It is written since 0.2.2-beta.1, the one format bump
-of the first test build after it (`kProjectWriteVersion`; 0.2.2 and before wrote format 7, without
-hits, and cannot open format 8). Older formats read as one hit per note. The 0.1.0 release reads
-formats 1–6, 0.2.x formats 1–7: a project saved by this firmware is format 8.
+of the first test build after it (`kProjectWriteVersion`; 0.2.1 and 0.2.2 wrote format 7, without
+hits, and already read format 8). Older formats read as one hit per note. The 0.1.0 release reads
+formats 1–6, 0.2.0 formats 1–7, 0.2.1 and later formats 1–8: a project saved by this firmware is
+format 8.
+
+Within a format the `FX` line grows without a new version: it starts with its count of values, and
+every reader since 0.1.0 reads them all and keeps only the ones it knows. Its first 12 values are the
+master effects (`fx::MasterParam`); since 2026-12 the four track pans follow them (0 left, 64 centre,
+128 right; `kFxLinePanIndex`), so 0.2.1 and 0.2.2 open such a project with every track centred (and
+save it without the pans), and a file without them loads centred here. A value added later goes after
+the pans.
 
 ### Settings syntax
 
@@ -148,6 +156,7 @@ pending edits: for tests, not for a card coming back.
 | `protocol` | storage protocol version of the card: 2 |
 | `sys.log` | `1` writes the console log to `Logs/` (OS/System/Log.h), `0` stops it; default 1 |
 | `sys.theme` | the screen's colors: `dark` (light on black, the default), `light` (ink on white paper) or `retro` (a backlit green LCD), in any case; any other value reads as `dark` |
+| `sys.output` | what the output carries, on the 3.5 mm jack and in USB recording alike: `stereo` (the default) or `mono` (the mean of the two sides on both, for a mono cable or one earbud), in any case; any other value reads as `stereo` |
 | `boot.app` | last non-system app; started at boot when it is still registered |
 
 The log and the theme are device settings: the OS reads them at boot (the theme is applied by the
@@ -214,7 +223,7 @@ still read at start (they only matter until a session or project brings its own)
 them any more; the old chord and arp keys are ignored and kept.
 
 Projects keep the project: engines and sounds, samples by file name, patterns and song, tempo and
-swing, mixer levels / mute / solo, the master effects and the play settings: the keyboard (the UI
+swing, mixer levels / pans / mute / solo, the master effects and the play settings: the keyboard (the UI
 line's octave, root, scale and layout, and a `KEYS` line with scale lock and velocity) and each
 track's chord and arpeggiator (one `PLAYFX` line per track). Loading a format 6 or 7 project applies
 them; older files have none and leave the current ones in place; NEW starts from the defaults. The UI

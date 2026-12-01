@@ -451,6 +451,7 @@ struct UiState {
   std::uint8_t projectFocus = 4;  // SETUP PROJECT: BPM
   std::uint8_t seqTrackFocus = 0;
   std::uint8_t mixFocus = 0;      // 0..3 track, 4 master
+  std::uint8_t mixLane = 0;       // what ADD / SUB change on a track: 0 its level, 1 its pan (kMixPan)
   std::uint8_t sendsFocus = 2;    // TAPE SENDS cell: row = effect, column = track
   std::uint8_t fxFocus = 0;       // TAPE FX: synth::fx::MasterParam
   // Value + 1 each SENDS cell had before ENTER switched it off (0 = none), so ENTER can bring it back.
@@ -707,8 +708,14 @@ private:
   void SongEnter();
   void SongArrow(int horizontal, int vertical);
   void MixGrid(std::size_t index);
+  // The MIX page's own GRID: a second press on the focused track's top cell switches LEVEL / PAN (on
+  // release, so holding it for the value picker changes nothing first).
+  void MixPageGrid(std::size_t index);
+  void MixToggleLane();
+  void ShowPanHud(std::size_t track);
   void MixAdjust(int delta, bool coarse);
   void MixEnter();
+  void MixReset();
   void SessionGrid(std::size_t index);
   void SessionAdjust(int delta);
   void SessionLaunchRow();

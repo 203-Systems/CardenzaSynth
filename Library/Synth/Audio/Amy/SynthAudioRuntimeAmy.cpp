@@ -195,6 +195,7 @@ enum class PendingEventType {
   AllNotesOff,
   SetTrackGain,
   SetTrackMuted,
+  SetTrackPan,
   SetMasterFx,
 };
 
@@ -236,6 +237,10 @@ struct TrackMixState {
   std::int32_t amyBlockStartQ16 = kTrackGainUnityQ16;  // Gain at the first and last frame of
   std::int32_t amyBlockEndQ16 = kTrackGainUnityQ16;    // the AMY block being rendered.
   float samplerGain = 1.0f; // Gain ramping towards the target on the sampler voices.
+  float pan = 0.5f;         // Target pan, 0..1 (AMY's units).
+  float amyPanStart = 0.5f; // Pan at the first and last frame of the AMY block being rendered.
+  float amyPanEnd = 0.5f;
+  float samplerPan = 0.5f;  // Pan ramping towards the target on the sampler voices.
   float activity = 0.0f;
   float heldLevel = 0.0f;   // Velocity-normalized level of the latest note-on.
 };
@@ -244,6 +249,7 @@ struct TrackMixState {
 struct PublishedTrackMix {
   std::atomic<float> gain{1.0f};
   std::atomic<bool> muted{false};
+  std::atomic<int> pan{kTrackPanCenter};
   std::atomic<float> activity{0.0f};
 };
 
@@ -271,25 +277,52 @@ std::atomic<float> g_outputPeak{0.0f};
 
 // Effects (SynthFx.h, DSP in Fx/SynthFxDsp.h). An AMY track with an active insert or send leaves
 // AMY's shared mix: the render hook adds its voices, after the track gain ramp, into a private
-// float bus (cheaper on the ESP32-S3 than AMY's own stereo mix) that runs through the track's
+// mono float bus (cheaper on the ESP32-S3 than AMY's own stereo mix) that runs through the track's
 // insert chain and sends right after each AMY block. Without memory for its bus, a track that
 // only sends stays in AMY's mix and the hook feeds the sends from it directly. Sampler tracks with
 // effects render into their bus per chunk. The unrouted AMY output, routed tracks and the bus
-// returns then meet in a float mix, go through the master chain and the output soft clipper.
+// returns then meet in a stereo float mix, go through the master chain and the output limiter.
 // Until effects are used, and again once nothing is routed, the master chain is neutral and the
 // bus tails have died out, rendering takes exactly the paths above, bit for bit.
 //
+// Stereo (2026-12): every track is a mono instrument placed by its pan (TAPE MIX, SetTrackPan). An
+// AMY track's voices are panned where AMY mixes them (RenderVoiceRunNoLock) or, on the effects path,
+// after the track's inserts; the chorus is the one insert that widens a track (its two taps, one a
+// side); the sends stay mono (post-fader, pre-pan) and the reverb returns in stereo.
+//
 // Memory is allocated on the render thread when a setting first needs it and is then kept:
-// FxCore (~4.6 KB) on first use, 1 KB per track with effects, 1 KB per chorus, 16 KB for the delay
-// line on the first delay send, 4.75 KB for the reverb on the first reverb send.
+// FxCore (~6 KB) on first use, 1 KB per track with effects, 1 KB per chorus, 16 KB for the delay
+// line on the first delay send, 8.75 KB for the reverb on the first reverb send.
 #if defined(ESP_PLATFORM)
 constexpr float kAmyOutputShift = 0.5f;  // amy_fill_buffer drops one bit on ESP32.
 #else
 constexpr float kAmyOutputShift = 1.0f;
 #endif
-// AMY's interleaved output to the float mix, the same level on every platform.
-constexpr float kAmyBlockToMix = 1.0f / 65536.0f / kAmyOutputShift;
+// One channel of AMY's interleaved output to the float mix, the same level on every platform. A centred
+// voice leaves AMY at its centre pan gain on both channels, so each channel of the stereo mix holds what
+// the mono mix ((L + R) / 2) held before the output went stereo.
+constexpr float kAmyChannelToMix = 1.0f / 32768.0f / kAmyOutputShift;
 static_assert(kAmyFramesPerBlock <= fx::dsp::kMaxBlockFrames, "effects process whole AMY blocks");
+
+// Track pan: 0 hard left, 64 the centre, 128 hard right (AMY's 0..1 pan times 128). Its law is AMY's
+// (the square roots of 1 - pan and pan), taken relative to the centre on the paths the runtime mixes
+// itself: a centred track keeps its level on both channels, a track panned hard to one side is 3 dB
+// louder there, as AMY pans a voice. A pan moves at most this far per AMY block (a full sweep ~23 ms).
+constexpr float kPanStepPerBlock = 0.25f;
+constexpr float kPanStepPerFrame = kPanStepPerBlock / static_cast<float>(kAmyFramesPerBlock);
+
+struct PanGains {
+  float left = 1.0f;
+  float right = 1.0f;
+};
+
+PanGains PanGainsFor(float pan)
+{
+  if (pan == 0.5f) return {};
+  constexpr float kInverseCentre = 1.41421356f;  // 1 / sqrt(0.5)
+  pan = std::clamp(pan, 0.0f, 1.0f);
+  return {std::sqrt(1.0f - pan) * kInverseCentre, std::sqrt(pan) * kInverseCentre};
+}
 
 struct TrackFxParams {
   fx::dsp::TrackInsertSettings inserts{};
@@ -297,8 +330,21 @@ struct TrackFxParams {
   int reverbSend = 0;
 };
 
+// A stereo span of float samples (two planes).
+struct StereoMix {
+  float* left;
+  float* right;
+  StereoMix At(std::size_t offset) const { return {left + offset, right + offset}; }
+};
+
+struct StereoBlock {
+  std::array<float, kAmyFramesPerBlock> left{}, right{};
+  StereoMix Mix() { return {left.data(), right.data()}; }
+};
+
 struct FxCore {
-  std::array<float, kAmyFramesPerBlock> mix{};  // Float mix of the current AMY block (or chunk).
+  StereoBlock mix{};  // Float mix of the current AMY block (or chunk).
+  std::array<float, kAmyFramesPerBlock> wide{};  // A routed track's right channel, while its chorus runs.
   std::array<float, kAmyFramesPerBlock> delaySend{};
   std::array<float, kAmyFramesPerBlock> reverbSend{};
   std::array<fx::dsp::TrackInserts, kSynthTrackCount> inserts{};
@@ -1007,6 +1053,8 @@ void StepAmyTrackGainsNoLock()
     mix.amyGain = engine.configured && UsesAmy(engine.kind) ? ApproachGain(mix.amyGain, target, kTrackGainStepPerBlock) : target;
     mix.amyBlockStartQ16 = mix.amyBlockEndQ16;
     mix.amyBlockEndQ16 = GainToQ16(Clamp01(mix.amyGain) * engine.presetGain);
+    mix.amyPanStart = mix.amyPanEnd;
+    mix.amyPanEnd = ApproachGain(mix.amyPanEnd, mix.pan, kPanStepPerBlock);
   }
 }
 
@@ -1274,7 +1322,9 @@ void RenderSamplerVoiceBlock(SamplerParams& params, SamplerVoice& voice, float* 
 // level, which moves toward `target` frame by frame.
 std::array<float, kAmyFramesPerBlock> g_samplerVoiceMix{};
 
-void RenderSamplerTrackNoLock(EngineState& engine, TrackMixState& trackMix, float target, float* out, std::size_t frames)
+// The track's voices at its level, the gain moving towards `target` frame by frame (in
+// g_samplerVoiceMix).
+const float* RenderSamplerVoicesNoLock(EngineState& engine, TrackMixState& trackMix, float target, std::size_t frames)
 {
   float* voices = g_samplerVoiceMix.data();
   std::fill_n(voices, frames, 0.0f);
@@ -1283,8 +1333,55 @@ void RenderSamplerTrackNoLock(EngineState& engine, TrackMixState& trackMix, floa
   for (std::size_t frame = 0; frame < frames; ++frame)
   {
     if (trackMix.samplerGain != target) trackMix.samplerGain = ApproachGain(trackMix.samplerGain, target, kTrackGainStepPerFrame);
-    out[frame] += voices[frame] * trackMix.samplerGain;
+    voices[frame] *= trackMix.samplerGain;
   }
+  return voices;
+}
+
+// The pan of a track the runtime mixes itself (a sampler) over the next `frames`: from where it was
+// towards its target.
+std::pair<float, float> StepSamplerPanNoLock(TrackMixState& trackMix, std::size_t frames)
+{
+  const float from = trackMix.samplerPan;
+  trackMix.samplerPan = ApproachGain(from, trackMix.pan, kPanStepPerFrame * static_cast<float>(frames));
+  return {from, trackMix.samplerPan};
+}
+
+// Adds a track's signal to the stereo mix at its pan, the pan moving from `panFrom` to `panTo` across
+// the frames; `right` is `left` for a mono signal (a stereo one is balanced). A centred track adds as
+// it is.
+SYNTH_FX_HOT void AddPannedNoLock(StereoMix mix, const float* left, const float* right, std::size_t frames, float panFrom, float panTo)
+{
+  if (panFrom == 0.5f && panTo == 0.5f)
+  {
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+      mix.left[frame] += left[frame];
+      mix.right[frame] += right[frame];
+    }
+    return;
+  }
+  const PanGains from = PanGainsFor(panFrom);
+  const PanGains to = PanGainsFor(panTo);
+  float leftGain = from.left, rightGain = from.right;
+  const float inverse = frames == kAmyFramesPerBlock ? 1.0f / static_cast<float>(kAmyFramesPerBlock) : 1.0f / static_cast<float>(frames);
+  const float leftStep = (to.left - from.left) * inverse;
+  const float rightStep = (to.right - from.right) * inverse;
+  for (std::size_t frame = 0; frame < frames; ++frame)
+  {
+    mix.left[frame] += left[frame] * leftGain;
+    mix.right[frame] += right[frame] * rightGain;
+    leftGain += leftStep;
+    rightGain += rightStep;
+  }
+}
+
+// A sampler track without effects: its voices straight into the stereo mix, at its pan.
+void RenderSamplerTrackNoLock(EngineState& engine, TrackMixState& trackMix, float target, StereoMix out, std::size_t frames)
+{
+  const float* voices = RenderSamplerVoicesNoLock(engine, trackMix, target, frames);
+  const auto pan = StepSamplerPanNoLock(trackMix, frames);
+  AddPannedNoLock(out, voices, voices, frames, pan.first, pan.second);
 }
 
 void ResetEngineNoLock(EngineState& engine, std::size_t engineIndex, SynthEngineKind kind)
@@ -1496,12 +1593,18 @@ float ReverbSendTarget(std::size_t track)
   return g_fx.core->buses.ReverbAllocated() ? fx::dsp::KnobGain(g_fx.tracks[track].reverbSend) : 0.0f;
 }
 
-// Runs a routed track's samples through its inserts and adds them to the mix and, post-fader
-// (the track gain is already in the samples), to the sends, in one pass.
-SYNTH_FX_HOT void MixRoutedTrackNoLock(std::size_t track, float* samples, float* mix, float* delaySend, float* reverbSend, std::size_t frames)
+// Runs a routed track's samples (mono, `samples` is overwritten) through its inserts and adds them to
+// the stereo mix at the track's pan (from `panFrom` to `panTo` across the frames) and, post-fader (the
+// track gain is already in the samples) and mono, to the sends. A running chorus makes the track
+// stereo: its left tap in `samples`, its right one in FxCore::wide; the sends take their mean, which
+// is the mono chorus of before.
+SYNTH_FX_HOT void MixRoutedTrackNoLock(std::size_t track, float* samples, StereoMix mix, float* delaySend, float* reverbSend, std::size_t frames,
+                                       float panFrom, float panTo)
 {
   FxCore& core = *g_fx.core;
-  core.inserts[track].Process(samples, frames, g_fx.tracks[track].inserts);
+  float* right = core.wide.data();
+  const bool wide = core.inserts[track].Process(samples, right, frames, g_fx.tracks[track].inserts);
+  AddPannedNoLock(mix, samples, wide ? right : samples, frames, panFrom, panTo);
   const float delayFrom = core.delayGain[track];
   const float delayTo = DelaySendTarget(track);
   const float reverbFrom = core.reverbGain[track];
@@ -1510,15 +1613,17 @@ SYNTH_FX_HOT void MixRoutedTrackNoLock(std::size_t track, float* samples, float*
   core.reverbGain[track] = reverbTo;
   if (delayFrom == 0.0f && delayTo == 0.0f && reverbFrom == 0.0f && reverbTo == 0.0f)
   {
-    for (std::size_t index = 0; index < frames; ++index) mix[index] += samples[index];
     return;
+  }
+  if (wide)
+  {
+    for (std::size_t index = 0; index < frames; ++index) samples[index] = 0.5f * (samples[index] + right[index]);
   }
   if (delayFrom == delayTo && reverbFrom == reverbTo)
   {
     for (std::size_t index = 0; index < frames; ++index)
     {
       const float sample = samples[index];
-      mix[index] += sample;
       delaySend[index] += sample * delayTo;
       reverbSend[index] += sample * reverbTo;
     }
@@ -1533,7 +1638,6 @@ SYNTH_FX_HOT void MixRoutedTrackNoLock(std::size_t track, float* samples, float*
     const float sample = samples[index];
     delayGain += delayStep;
     reverbGain += reverbStep;
-    mix[index] += sample;
     delaySend[index] += sample * delayGain;
     reverbSend[index] += sample * reverbGain;
   }
@@ -1774,6 +1878,10 @@ void ApplyPendingEvent(const PendingEvent& event)
     case PendingEventType::SetTrackMuted:
       g_trackMix[event.engineIndex].muted = event.value != 0;
       break;
+    case PendingEventType::SetTrackPan:
+      // Applied by the ramps in StepAmyTrackGainsNoLock and the sampler mix.
+      g_trackMix[event.engineIndex].pan = static_cast<float>(event.value) / static_cast<float>(kTrackPanRight);
+      break;
     case PendingEventType::SetMasterFx:
       if (event.note < fx::kMasterParamCount)
       {
@@ -1943,6 +2051,7 @@ void SettleIdleSamplerGainsNoLock()
     if (!HasActiveSamplerVoices(g_engines[index]))
     {
       g_trackMix[index].samplerGain = EffectiveTrackGain(g_trackMix[index]);
+      g_trackMix[index].samplerPan = g_trackMix[index].pan;
     }
   }
 }
@@ -1969,12 +2078,13 @@ bool HasHeldNotes(const EngineState& engine)
   }
 }
 
+// `destination` holds `frameCount` interleaved stereo frames.
 void UpdateMetersNoLock(const std::int16_t* destination, std::size_t frameCount)
 {
   const float decay = std::exp(-static_cast<float>(frameCount) / (kMeterDecaySeconds * static_cast<float>(kSampleRate)));
 
   int peak = 0;
-  for (std::size_t index = 0; index < frameCount; ++index)
+  for (std::size_t index = 0; index < 2 * frameCount; ++index)
   {
     peak = (std::max)(peak, std::abs(static_cast<int>(destination[index])));
   }
@@ -2024,10 +2134,11 @@ void UpdateFxMetersNoLock(std::size_t frameCount, float delayPeak, float reverbP
   }
 }
 
-// Scale from one AMY voice sample (S8.23) to the float mix (see kAmyBlockToMix), mirroring the gains
-// a voice gets on its way out of AMY: mix_with_pan multiplies it by the centre pan gain (AMY's
-// approximate sqrt(0.5), 0.7314) and amy_fill_buffer by MUL4_SS(0.1, volume), both through
-// MUL8_SS, which keeps only gain >> 12; the S8.23 result then becomes int16 with 15 fraction bits.
+// Scale from one AMY voice sample (S8.23) to the float mix (see kAmyChannelToMix), mirroring the gains
+// a centred voice gets on its way out of AMY to each channel: mix_with_pan multiplies it by the centre
+// pan gain (AMY's approximate sqrt(0.5), 0.7314) and amy_fill_buffer by MUL4_SS(0.1, volume), both
+// through MUL8_SS, which keeps only gain >> 12; the S8.23 result then becomes int16 with 15 fraction
+// bits. A routed track's mono bus is therefore at the level a centred track has on each channel.
 float AmyVoiceToMixScale()
 {
   static constexpr float kOne = 8388608.0f;  // 1.0 in S8.23 (static: MSVC asks a lambda to capture a local)
@@ -2037,13 +2148,25 @@ float AmyVoiceToMixScale()
   return static_cast<float>(volume >> 12) / 2048.0f * static_cast<float>(pan >> 12) / 2048.0f / kOne;
 }
 
+// Reads `frames` frames of AMY's interleaved block from `start` into the two planes of `mix`.
+SYNTH_FX_HOT void ReadAmyBlockNoLock(StereoMix mix, std::size_t start, std::size_t frames)
+{
+  static_assert(kAmyChannelCount == 2, "the float mix reads interleaved stereo AMY blocks");
+  const std::int16_t* block = g_amyBlock.data() + 2 * start;
+  for (std::size_t frame = 0; frame < frames; ++frame)
+  {
+    mix.left[frame] = static_cast<float>(block[2 * frame]) * kAmyChannelToMix;
+    mix.right[frame] = static_cast<float>(block[2 * frame + 1]) * kAmyChannelToMix;
+  }
+}
+
 // Fills the float mix of the current AMY block from AMY's output plus the AMY tracks with inserts,
 // each through its chain, and adds their sends (the send-only tracks' share arrived through the
 // render hook). Without a fresh AMY render (joining mid-block) the sends start empty.
 SYNTH_FX_HOT void PrepareFxAmyBlockNoLock(const std::array<FxHookTrack, kSynthTrackCount>& plan, bool rendered)
 {
   FxCore& core = *g_fx.core;
-  float* mix = core.mix.data();
+  const StereoMix mix = core.mix.Mix();
   // With every AMY track on its own bus, AMY's mix is silent: skip reading it.
   bool amyMixUsed = !rendered;
   for (std::size_t track = 0; track < plan.size() && !amyMixUsed; ++track)
@@ -2052,17 +2175,13 @@ SYNTH_FX_HOT void PrepareFxAmyBlockNoLock(const std::array<FxHookTrack, kSynthTr
   }
   if (amyMixUsed)
   {
-    const std::int16_t* block = g_amyBlock.data();
-    for (std::size_t frame = 0; frame < kAmyFramesPerBlock; ++frame)
-    {
-      mix[frame] = static_cast<float>(static_cast<std::int32_t>(block[2 * frame]) + static_cast<std::int32_t>(block[2 * frame + 1])) * kAmyBlockToMix;
-    }
+    ReadAmyBlockNoLock(mix, 0, kAmyFramesPerBlock);
   }
   else
   {
-    core.mix.fill(0.0f);
+    core.mix.left.fill(0.0f);
+    core.mix.right.fill(0.0f);
   }
-  static_assert(kAmyChannelCount == 2, "the float mix reads interleaved stereo AMY blocks");
   if (!rendered)
   {
     core.delaySend.fill(0.0f);
@@ -2072,7 +2191,9 @@ SYNTH_FX_HOT void PrepareFxAmyBlockNoLock(const std::array<FxHookTrack, kSynthTr
   {
     if (plan[track].bus != nullptr)
     {
-      MixRoutedTrackNoLock(track, plan[track].bus, mix, core.delaySend.data(), core.reverbSend.data(), kAmyFramesPerBlock);
+      const TrackMixState& trackMix = g_trackMix[track];
+      MixRoutedTrackNoLock(track, plan[track].bus, mix, core.delaySend.data(), core.reverbSend.data(), kAmyFramesPerBlock, trackMix.amyPanStart,
+                           trackMix.amyPanEnd);
     }
   }
   g_fx.blockPrepared = true;
@@ -2317,7 +2438,19 @@ SAMPLE RenderVoiceRunNoLock(const VoiceRun& run, std::uint8_t core)
       constexpr std::uint16_t kNoVoice = UINT16_MAX;  // AMY_UNSET for a uint16_t (_Generic is C only)
       const std::uint16_t owner = amy_embed::osc_to_voice != nullptr ? amy_embed::osc_to_voice[osc] : kNoVoice;
       const float level = owner != kNoVoice ? amy_embed::instrument_level_for_voice(owner) : 1.0f;
-      amy_embed::mix_with_pan(amy_embed::fbl[core][bus], buffer, amy_embed::msynth[osc]->last_pan, amy_embed::msynth[osc]->pan, level);
+      // The voice's own pan (the centre for every engine of ours) moved by its track's.
+      float panStart = amy_embed::msynth[osc]->last_pan;
+      float panEnd = amy_embed::msynth[osc]->pan;
+      if (osc < g_amyOscTrack.size() && g_amyOscTrack[osc] != 0)
+      {
+        const TrackMixState& trackMix = g_trackMix[g_amyOscTrack[osc] - 1u];
+        if (trackMix.amyPanStart != 0.5f || trackMix.amyPanEnd != 0.5f)
+        {
+          panStart = Clamp01(panStart + trackMix.amyPanStart - 0.5f);
+          panEnd = Clamp01(panEnd + trackMix.amyPanEnd - 0.5f);
+        }
+      }
+      amy_embed::mix_with_pan(amy_embed::fbl[core][bus], buffer, panStart, panEnd, level);
     }
     highest = (std::max)(highest, peak);
   }
@@ -2631,7 +2764,7 @@ void FetchAmyBlockNoLock(bool effects = false)
 
 // Sampler tracks on the effects path: the legacy per-frame gain ramp and voice mix, with routed
 // tracks summed into their bus first and then run through their inserts.
-void RenderFxSamplerTracksNoLock(float* mix, float* delaySend, float* reverbSend, std::size_t frames,
+void RenderFxSamplerTracksNoLock(StereoMix mix, float* delaySend, float* reverbSend, std::size_t frames,
                                  const std::array<float, kSynthTrackCount>& targets)
 {
   for (std::size_t track = 0; track < g_engines.size(); ++track)
@@ -2652,19 +2785,20 @@ void RenderFxSamplerTracksNoLock(float* mix, float* delaySend, float* reverbSend
           trackMix.samplerGain = ApproachGain(trackMix.samplerGain, targets[track], kTrackGainStepPerFrame);
         }
       }
+      (void)StepSamplerPanNoLock(trackMix, frames);
       continue;
     }
 
-    float* out = routed ? g_fx.bus[track].get() : mix;
-    if (routed)
+    if (!routed)
     {
-      std::fill_n(out, frames, 0.0f);
+      RenderSamplerTrackNoLock(engine, trackMix, targets[track], mix, frames);
+      continue;
     }
-    RenderSamplerTrackNoLock(engine, trackMix, targets[track], out, frames);
-    if (routed)
-    {
-      MixRoutedTrackNoLock(track, out, mix, delaySend, reverbSend, frames);
-    }
+    float* bus = g_fx.bus[track].get();
+    const float* voices = RenderSamplerVoicesNoLock(engine, trackMix, targets[track], frames);
+    std::copy_n(voices, frames, bus);
+    const auto pan = StepSamplerPanNoLock(trackMix, frames);
+    MixRoutedTrackNoLock(track, bus, mix, delaySend, reverbSend, frames, pan.first, pan.second);
   }
 }
 
@@ -2673,6 +2807,7 @@ void RenderFxSamplerTracksNoLock(float* mix, float* delaySend, float* reverbSend
 // clipping and reacting afterwards: polyphony gets a little quieter rather than distorted, for one
 // pass over the block.
 std::atomic<LineInput> g_lineInput{nullptr};
+std::atomic<bool> g_monoOutput{false};
 
 // The level rider in front of the limiter. When the limiter has to hold a dense mix well below the
 // output gain block after block, every drum hit pumps everything else down and the sustained tracks
@@ -2687,7 +2822,8 @@ constexpr float kRiderDownPerFrame = 5.2e-6f;  // -2 dB a second
 constexpr float kRiderUpPerFrame = 1.3e-6f;    // +0.5 dB a second
 constexpr float kRiderSilence = 0.001f;        // the block's loudest output below -60 dB
 
-SYNTH_FX_HOT void LimitOutputNoLock(const float* mix, std::int16_t* out, std::size_t frames)
+// Both channels go through one gain (the louder decides), so the limiter never moves the image.
+SYNTH_FX_HOT void LimitOutputNoLock(StereoMix mix, std::int16_t* out, std::size_t frames)
 {
   float gain = g_outputGain;
   const float wouldClip = kOutputCeiling / gain;
@@ -2695,7 +2831,7 @@ SYNTH_FX_HOT void LimitOutputNoLock(const float* mix, std::int16_t* out, std::si
   std::size_t firstOver = frames;
   for (std::size_t offset = 0; offset < frames; ++offset)
   {
-    const float level = std::fabs(mix[offset]);
+    const float level = (std::max)(std::fabs(mix.left[offset]), std::fabs(mix.right[offset]));
     if (level > peak)
     {
       peak = level;
@@ -2720,41 +2856,45 @@ SYNTH_FX_HOT void LimitOutputNoLock(const float* mix, std::int16_t* out, std::si
   for (std::size_t offset = 0; offset < ramp; ++offset)
   {
     gain += step;
-    out[offset] = FloatToInt16(mix[offset] * gain);
+    out[2 * offset] = FloatToInt16(mix.left[offset] * gain);
+    out[2 * offset + 1] = FloatToInt16(mix.right[offset] * gain);
   }
   for (std::size_t offset = ramp; offset < frames; ++offset)
   {
-    out[offset] = FloatToInt16(mix[offset] * next);
+    out[2 * offset] = FloatToInt16(mix.left[offset] * next);
+    out[2 * offset + 1] = FloatToInt16(mix.right[offset] * next);
   }
   g_outputGain = next;
 }
 
 // Every render path ends here: the line input joins the mix (at unity on the output: the output gain is
-// taken out first), then the output gain and the limiter. Nothing after this clips.
-void WriteOutputNoLock(const float* mix, std::int16_t* out, std::size_t frames)
+// taken out first), then the output gain and the limiter. Nothing after this clips. `mix` holds at most
+// one AMY block; `out` takes interleaved stereo.
+void WriteOutputNoLock(StereoMix mix, std::int16_t* out, std::size_t frames)
 {
   const LineInput line = g_lineInput.load(std::memory_order_relaxed);
-  if (line == nullptr)
+  if (line != nullptr)
   {
-    LimitOutputNoLock(mix, out, frames);
-    return;
-  }
-  constexpr std::size_t kChunk = 256;
-  constexpr float kLineToMix = 0.5f / 32768.0f / kOutputGain;  // both channels, then to mix units
-  std::array<std::int16_t, 2 * kChunk> stereo;
-  std::array<float, kChunk> joined;
-  for (std::size_t done = 0; done < frames;)
-  {
-    const std::size_t count = (std::min)(frames - done, kChunk);
-    const std::size_t got = (std::min)(line(stereo.data(), count), count);
-    for (std::size_t frame = 0; frame < count; ++frame)
+    constexpr float kLineToMix = 1.0f / 32768.0f / kOutputGain;  // each channel to mix units
+    std::array<std::int16_t, 2 * kAmyFramesPerBlock> stereo;
+    frames = (std::min)(frames, kAmyFramesPerBlock);
+    const std::size_t got = (std::min)(line(stereo.data(), frames), frames);
+    for (std::size_t frame = 0; frame < got; ++frame)
     {
-      const float input = frame < got ? (static_cast<float>(stereo[2 * frame]) + static_cast<float>(stereo[2 * frame + 1])) * kLineToMix : 0.0f;
-      joined[frame] = mix[done + frame] + input;
+      mix.left[frame] += static_cast<float>(stereo[2 * frame]) * kLineToMix;
+      mix.right[frame] += static_cast<float>(stereo[2 * frame + 1]) * kLineToMix;
     }
-    LimitOutputNoLock(joined.data(), out + done, count);
-    done += count;
   }
+  if (g_monoOutput.load(std::memory_order_relaxed))
+  {
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+      const float both = 0.5f * (mix.left[frame] + mix.right[frame]);
+      mix.left[frame] = both;
+      mix.right[frame] = both;
+    }
+  }
+  LimitOutputNoLock(mix, out, frames);
 }
 
 void RenderFxFramesNoLock(std::int16_t* destination, std::size_t frameCount, bool hasAmyEngines)
@@ -2798,22 +2938,22 @@ void RenderFxFramesNoLock(std::int16_t* destination, std::size_t frameCount, boo
     else
     {
       frames = (std::min)(frameCount - frameIndex, kAmyFramesPerBlock);
-      std::fill_n(core.mix.data(), frames, 0.0f);
+      std::fill_n(core.mix.left.data(), frames, 0.0f);
+      std::fill_n(core.mix.right.data(), frames, 0.0f);
       std::fill_n(core.delaySend.data(), frames, 0.0f);
       std::fill_n(core.reverbSend.data(), frames, 0.0f);
       g_fx.blockPrepared = false;
     }
 
-    float* mix = core.mix.data() + base;
+    const StereoMix mix = core.mix.Mix().At(base);
     float* delaySend = core.delaySend.data() + base;
     float* reverbSend = core.reverbSend.data() + base;
     UpdateTrackRoutingNoLock();
     RenderFxSamplerTracksNoLock(mix, delaySend, reverbSend, frames, samplerTargets);
-    core.buses.Process(delaySend, reverbSend, mix, frames, buses);
-    core.master.Process(mix, frames, value(fx::MasterParam::EqLow), value(fx::MasterParam::EqHigh), value(fx::MasterParam::Compressor),
-                        value(fx::MasterParam::Tape));
-    WriteOutputNoLock(mix, destination + frameIndex, frames);
-
+    core.buses.Process(delaySend, reverbSend, mix.left, mix.right, frames, buses);
+    core.master.Process(mix.left, mix.right, frames, value(fx::MasterParam::EqLow), value(fx::MasterParam::EqHigh),
+                        value(fx::MasterParam::Compressor), value(fx::MasterParam::Tape));
+    WriteOutputNoLock(mix, destination + 2 * frameIndex, frames);
 
     UpdateFxMetersNoLock(frames, core.buses.DelayPeak(), core.buses.ReverbPeak());
 
@@ -2825,28 +2965,41 @@ void RenderFxFramesNoLock(std::int16_t* destination, std::size_t frameCount, boo
   }
 }
 
-void RenderAmyOnlyFramesNoLock(std::int16_t* destination, std::size_t frameCount)
+// Without effects: AMY's stereo block as it is, and the sampler tracks at their pans. Muted sampler
+// voices keep running silently, so held notes resume on unmute.
+void RenderDryFramesNoLock(std::int16_t* destination, std::size_t frameCount, bool hasAmyEngines, bool hasActiveSamplerVoices)
 {
-  std::array<float, kAmyFramesPerBlock> mix;
-  std::size_t frameIndex = 0;
-  while (frameIndex < frameCount)
+  std::array<float, kSynthTrackCount> samplerTargets{};
+  if (hasActiveSamplerVoices)
+    for (std::size_t index = 0; index < g_engines.size(); ++index) samplerTargets[index] = EffectiveTrackGain(g_trackMix[index]);
+  StereoBlock block;
+  const StereoMix mix = block.Mix();
+  for (std::size_t frameIndex = 0; frameIndex < frameCount;)
   {
-    if (g_amyBlockCursor >= kAmyFramesPerBlock)
+    std::size_t frames = (std::min)(frameCount - frameIndex, kAmyFramesPerBlock);
+    if (hasAmyEngines)
     {
-      FetchAmyBlockNoLock();
+      if (g_amyBlockCursor >= kAmyFramesPerBlock)
+      {
+        FetchAmyBlockNoLock();
+      }
+      frames = (std::min)(frames, kAmyFramesPerBlock - g_amyBlockCursor);
+      ReadAmyBlockNoLock(mix, g_amyBlockCursor, frames);
+      g_amyBlockCursor += frames;
     }
-
-    const std::size_t framesAvailable = (std::min)(frameCount - frameIndex, kAmyFramesPerBlock - g_amyBlockCursor);
-    for (std::size_t offset = 0; offset < framesAvailable; ++offset)
+    else
     {
-      const std::size_t sampleIndex = (g_amyBlockCursor + offset) * kAmyChannelCount;
-      mix[offset] = static_cast<float>(static_cast<std::int32_t>(g_amyBlock[sampleIndex]) +
-                                       static_cast<std::int32_t>(g_amyBlock[sampleIndex + 1])) * kAmyBlockToMix;
+      std::fill_n(block.left.data(), frames, 0.0f);
+      std::fill_n(block.right.data(), frames, 0.0f);
     }
-    WriteOutputNoLock(mix.data(), destination + frameIndex, framesAvailable);
-
-    g_amyBlockCursor += framesAvailable;
-    frameIndex += framesAvailable;
+    if (hasActiveSamplerVoices)
+    {
+      for (std::size_t index = 0; index < g_engines.size(); ++index)
+        if (g_engines[index].configured && g_engines[index].kind == SynthEngineKind::Sampler)
+          RenderSamplerTrackNoLock(g_engines[index], g_trackMix[index], samplerTargets[index], mix, frames);
+    }
+    WriteOutputNoLock(mix, destination + 2 * frameIndex, frames);
+    frameIndex += frames;
   }
 }
 
@@ -2868,79 +3021,42 @@ std::size_t RenderFramesNoLock(std::int16_t* destination, std::size_t frameCount
   // The effects path starts as soon as anything needs it and ends on an AMY block boundary once
   // nothing is routed, the master chain is neutral and the delay and reverb tails have died out.
   UpdateTrackRoutingNoLock();
-  if (FxFloatPathWantedNoLock())
+  const bool wanted = FxFloatPathWantedNoLock();
+  if (wanted)
   {
     g_fx.floatPath = true;
   }
-  else if (g_fx.floatPath && (!hasAmyEngines || g_amyBlockCursor >= kAmyFramesPerBlock))
+  std::size_t done = 0;
+  if (g_fx.floatPath && !wanted)
   {
-    g_fx.floatPath = false;
-    g_fx.blockPrepared = false;
+    // The AMY block in progress was rendered for the effects path: it finishes there (a caller whose
+    // blocks do not line up with AMY's may end in the middle of one every time).
+    if (hasAmyEngines && g_amyBlockCursor < kAmyFramesPerBlock)
+    {
+      done = (std::min)(frameCount, kAmyFramesPerBlock - g_amyBlockCursor);
+      RenderFxFramesNoLock(destination, done, true);
+    }
+    if (!hasAmyEngines || g_amyBlockCursor >= kAmyFramesPerBlock)
+    {
+      g_fx.floatPath = false;
+      g_fx.blockPrepared = false;
+    }
   }
   if (g_fx.floatPath)
   {
-    RenderFxFramesNoLock(destination, frameCount, hasAmyEngines);
+    if (done < frameCount) RenderFxFramesNoLock(destination + 2 * done, frameCount - done, hasAmyEngines);
     UpdateMetersNoLock(destination, frameCount);
     return frameCount;
   }
-  UpdateFxMetersNoLock(frameCount, 0.0f, 0.0f);
-
-  if (!hasAmyEngines && !hasActiveSamplerVoices)
+  if (done < frameCount)
   {
-    std::fill(destination, destination + frameCount, 0);
-    UpdateMetersNoLock(destination, frameCount);
-    return frameCount;
+    std::int16_t* rest = destination + 2 * done;
+    UpdateFxMetersNoLock(frameCount - done, 0.0f, 0.0f);
+    if (!hasAmyEngines && !hasActiveSamplerVoices && g_lineInput.load(std::memory_order_relaxed) == nullptr)
+      std::fill_n(rest, 2 * (frameCount - done), std::int16_t{0});
+    else
+      RenderDryFramesNoLock(rest, frameCount - done, hasAmyEngines, hasActiveSamplerVoices);
   }
-
-  if (hasAmyEngines && !hasActiveSamplerVoices)
-  {
-    RenderAmyOnlyFramesNoLock(destination, frameCount);
-    UpdateMetersNoLock(destination, frameCount);
-    return frameCount;
-  }
-
-  std::array<float, kSynthTrackCount> samplerTargets{};
-  for (std::size_t index = 0; index < g_engines.size(); ++index)
-  {
-    samplerTargets[index] = EffectiveTrackGain(g_trackMix[index]);
-  }
-
-  std::array<float, kAmyFramesPerBlock> mixed;
-  std::size_t mixedFrames = 0;
-  for (std::size_t frameIndex = 0; frameIndex < frameCount; ++frameIndex)
-  {
-    // The sampler tracks first, a block at a time, into the frames about to be mixed.
-    if (mixedFrames == 0)
-    {
-      const std::size_t chunk = (std::min)(mixed.size(), frameCount - frameIndex);
-      std::fill_n(mixed.data(), chunk, 0.0f);
-      // Muted voices keep running silently, so held notes resume on unmute.
-      for (std::size_t index = 0; index < g_engines.size(); ++index)
-        if (g_engines[index].configured && g_engines[index].kind == SynthEngineKind::Sampler)
-          RenderSamplerTrackNoLock(g_engines[index], g_trackMix[index], samplerTargets[index], mixed.data(), chunk);
-    }
-    float mixedSample = mixed[mixedFrames];
-
-    if (hasAmyEngines)
-    {
-      if (g_amyBlockCursor >= kAmyFramesPerBlock)
-      {
-        FetchAmyBlockNoLock();
-      }
-
-      const std::size_t sampleIndex = g_amyBlockCursor * kAmyChannelCount;
-      mixedSample += (static_cast<float>(g_amyBlock[sampleIndex]) + static_cast<float>(g_amyBlock[sampleIndex + 1])) * kAmyBlockToMix;
-      ++g_amyBlockCursor;
-    }
-
-    mixed[mixedFrames++] = mixedSample;
-    if (mixedFrames == mixed.size() || frameIndex + 1 == frameCount)
-    {
-      WriteOutputNoLock(mixed.data(), destination + frameIndex + 1 - mixedFrames, mixedFrames);
-      mixedFrames = 0;
-    }
-  }
-
   UpdateMetersNoLock(destination, frameCount);
   return frameCount;
 }
@@ -3096,6 +3212,30 @@ bool TrackMuted(std::size_t engineIndex)
   return engineIndex < g_publishedMix.size() && g_publishedMix[engineIndex].muted.load(std::memory_order_relaxed);
 }
 
+void SetTrackPan(std::size_t engineIndex, int pan)
+{
+  if (engineIndex >= g_engines.size())
+  {
+    return;
+  }
+
+  pan = std::clamp(pan, kTrackPanLeft, kTrackPanRight);
+  PendingEvent event;
+  event.type = PendingEventType::SetTrackPan;
+  event.engineIndex = engineIndex;
+  event.value = pan;
+  std::lock_guard<std::mutex> lock(g_pendingEventMutex);
+  if (g_publishedMix[engineIndex].pan.exchange(pan, std::memory_order_relaxed) != pan)
+  {
+    g_pendingEvents.push_back(std::move(event));
+  }
+}
+
+int TrackPan(std::size_t engineIndex)
+{
+  return engineIndex < g_publishedMix.size() ? g_publishedMix[engineIndex].pan.load(std::memory_order_relaxed) : kTrackPanCenter;
+}
+
 float TrackActivity(std::size_t engineIndex)
 {
   return engineIndex < g_publishedMix.size() ? g_publishedMix[engineIndex].activity.load(std::memory_order_relaxed) : 0.0f;
@@ -3200,9 +3340,9 @@ void WarmUp()
     more = DrainPendingEvents(kEventBlockMicros);
   }
 #else
-  std::array<std::int16_t, kAmyFramesPerBlock> scratch{};
+  std::array<std::int16_t, 2 * kAmyFramesPerBlock> scratch{};
   std::lock_guard<std::mutex> lock(g_renderMutex);
-  (void)RenderFramesNoLock(scratch.data(), scratch.size());
+  (void)RenderFramesNoLock(scratch.data(), kAmyFramesPerBlock);
 #endif
 }
 
@@ -3311,14 +3451,18 @@ void ReleaseOrphanVoicesNoLock()
 
 }  // namespace
 
-std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount)
+std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount)
 {
+  if (destination == nullptr || frameCount == 0)
+  {
+    return 0;
+  }
 #if defined(ESP_PLATFORM)
   const std::int64_t asked = RenderClockMicros();
   if (g_outputHeld.load(std::memory_order_acquire) && g_holdRequests.load(std::memory_order_acquire) > 0)
   {
     // A project is being built: silence, without the render lock; it costs nothing, so the queue fills.
-    std::fill_n(destination, frameCount, std::int16_t{0});
+    std::fill_n(destination, 2 * frameCount, std::int16_t{0});
     g_outputAheadMicros = kOutputQueueMicros;
     return frameCount;
   }
@@ -3356,12 +3500,31 @@ std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount)
     for (std::size_t frame = 0; frame < rendered; ++frame)
     {
       const std::int32_t weight = static_cast<std::int32_t>(holdWanted ? rendered - frame : frame);
-      destination[frame] = static_cast<std::int16_t>(static_cast<std::int32_t>(destination[frame]) * weight / static_cast<std::int32_t>(rendered));
+      for (std::size_t channel = 2 * frame; channel < 2 * frame + 2; ++channel)
+        destination[channel] = static_cast<std::int16_t>(static_cast<std::int32_t>(destination[channel]) * weight / static_cast<std::int32_t>(rendered));
     }
     g_outputHeld.store(holdWanted, std::memory_order_release);
   }
 #endif
   return rendered;
+}
+
+std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount)
+{
+  if (destination == nullptr)
+  {
+    return 0;
+  }
+  std::array<std::int16_t, 2 * kAmyFramesPerBlock> stereo;
+  for (std::size_t done = 0; done < frameCount;)
+  {
+    const std::size_t frames = (std::min)(frameCount - done, kAmyFramesPerBlock);
+    (void)RenderStereoFrames(stereo.data(), frames);
+    for (std::size_t frame = 0; frame < frames; ++frame)
+      destination[done + frame] = static_cast<std::int16_t>((static_cast<std::int32_t>(stereo[2 * frame]) + stereo[2 * frame + 1]) / 2);
+    done += frames;
+  }
+  return frameCount;
 }
 
 void HoldOutput()
@@ -3380,6 +3543,16 @@ void ReleaseOutput()
 #if defined(ESP_PLATFORM)
   g_holdRequests.fetch_sub(1, std::memory_order_acq_rel);
 #endif
+}
+
+void SetMonoOutput(bool mono)
+{
+  g_monoOutput.store(mono, std::memory_order_relaxed);
+}
+
+bool MonoOutput()
+{
+  return g_monoOutput.load(std::memory_order_relaxed);
 }
 
 void SetLineInput(LineInput input)

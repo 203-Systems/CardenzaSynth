@@ -1,6 +1,6 @@
 # CardenzaWeb: browser simulator
 
-The groovebox in a web page. This is the real product code (`GrooveApp`, the Groove UI, the synth runtime with AMY, and the `CardenzaSim` device facade) compiled to WebAssembly with Emscripten. The page shows the 240×135 framebuffer the C++ app renders and the 4×14 keyboard with the LED levels the app produces. It plays the audio from `synth::audio::RenderFrames`.
+The groovebox in a web page. This is the real product code (`GrooveApp`, the Groove UI, the synth runtime with AMY, and the `CardenzaSim` device facade) compiled to WebAssembly with Emscripten. The page shows the 240×135 framebuffer the C++ app renders and the 4×14 keyboard with the LED levels the app produces. It plays the stereo output of `synth::audio::RenderStereoFrames`.
 
 ## Build and serve
 
@@ -50,7 +50,8 @@ checker receives the simulator's ready message. The community iframe keeps its S
   | `cardenza_web_leds()` | `Device::LED::Brightness` for all 56 keys, then master, enabled, backlight |
   | `cardenza_web_frame_counter()` | increments after each device frame |
   | `cardenza_web_set_key(row, column, pressed)`, `cardenza_web_set_home(pressed)`, `cardenza_web_release_all()` | input |
-  | `cardenza_web_render(frames)` | next mono frames of `synth::audio::RenderFrames` at 44.1 kHz, as floats with the device output volume applied |
+  | `cardenza_web_render_stereo(frames)` | Interleaved left/right float samples at 44.1 kHz with device volume applied |
+  | `cardenza_web_render(frames)` | Mono fold-down for existing hosts |
   | `cardenza_web_sample_rate()`, `cardenza_web_sample_directory()` | constants for the page |
   | `cardenza_web_flush_storage()` | writes pending settings now (page hidden or closed) |
 

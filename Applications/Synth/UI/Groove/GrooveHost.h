@@ -69,6 +69,9 @@ public:
   virtual bool TrackMuted(std::size_t track) const = 0;
   virtual void SetTrackSoloed(std::size_t track, bool soloed) = 0;
   virtual bool TrackSoloed(std::size_t track) const = 0;
+  // Where the track sits between the two outputs: 0 left .. 64 centre .. 128 right (project data).
+  virtual void SetTrackPan(std::size_t track, int pan) = 0;
+  virtual int TrackPan(std::size_t track) const = 0;
   // True when the track is audible after mute and solo.
   virtual bool TrackAudible(std::size_t track) const = 0;
   virtual void SetMasterVolume(std::uint8_t percent) = 0;
@@ -100,6 +103,9 @@ public:
   // The screen's palette (a device setting, sys.theme); the renderer applies it every frame.
   virtual void SetScreenTheme(os::storage::Theme theme) = 0;
   virtual os::storage::Theme ScreenTheme() const = 0;
+  // STEREO or MONO on the jack and USB (a device setting, sys.output).
+  virtual void SetOutputChannels(os::storage::AudioOutput output) = 0;
+  virtual os::storage::AudioOutput OutputChannels() const = 0;
   virtual SystemInfo QuerySystem() const = 0;
 };
 

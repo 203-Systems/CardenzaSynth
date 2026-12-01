@@ -71,9 +71,20 @@ void NoteOn(std::size_t engineIndex, std::uint8_t note, std::uint8_t velocity);
 void NoteOff(std::size_t engineIndex, std::uint8_t note);
 void AllNotesOff(std::size_t engineIndex);
 void WarmUp();
+// The output: interleaved stereo, two int16 samples (left, right) per frame.
+std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount);
+// The same folded to mono ((L + R) / 2), one sample per frame: tests and hosts with one channel.
 std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount);
+// The output as one channel on both sides (SETUP > SYSTEM > OUTPUT MONO): the mean of the two before the
+// limiter, so a centred track keeps its level and a panned one is heard whatever plays it.
+void SetMonoOutput(bool mono);
+bool MonoOutput();
 
-// Track mixer (mono output, so there is no pan). The state belongs to the track: it survives
+inline constexpr int kTrackPanLeft = 0;
+inline constexpr int kTrackPanCenter = 64;
+inline constexpr int kTrackPanRight = 128;
+
+// Track mixer. The state belongs to the track: it survives
 // engine switches and preset loads. Setters are queued like every other call above and take
 // effect from the next rendered block, ramping over about four AMY blocks (~23 ms) to avoid
 // clicks; getters return the last requested value immediately. Out-of-range tracks are ignored
@@ -89,12 +100,17 @@ float TrackGain(std::size_t engineIndex);
 // still pass, so nothing hangs; unmuting restores the gain, and notes still held come back.
 void SetTrackMuted(std::size_t engineIndex, bool muted);
 bool TrackMuted(std::size_t engineIndex);
+// Where the track sits between the two output channels: kTrackPanLeft (0) .. kTrackPanCenter (64,
+// the default: both channels at the track's level) .. kTrackPanRight (128). Clamped; ramps like the
+// gain. Every track is a mono instrument (its chorus widens it); the pan places it.
+void SetTrackPan(std::size_t engineIndex, int pan);
+int TrackPan(std::size_t engineIndex);
 // Cheap 0..1 "this track is sounding" indicator for UI meters, not a level measurement: it is
 // bumped by each note-on (velocity x effective gain), held at half that while keys are down, and
 // decays with a ~300 ms time constant per rendered block. True per-track RMS is not available
 // because AMY renders every AMY-based track (DX7, Juno, Drums) into one shared mixed buffer.
 float TrackActivity(std::size_t engineIndex);
-// Decaying (~300 ms) peak of the final mono output after the soft clipper, 0..1 of full scale.
+// Decaying (~300 ms) peak across both output channels after the limiter, 0..1 of full scale.
 float OutputPeak();
 
 // Effects (see SynthFx.h). Track inserts and sends arrive as "fx.*" engine parameters through

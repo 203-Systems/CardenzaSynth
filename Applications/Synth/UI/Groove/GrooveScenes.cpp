@@ -171,6 +171,13 @@ bool Controller::SettingValue(const char* id, synth::SynthParameterInfo& info, s
     const auto theme = std::min(static_cast<std::size_t>(host_.ScreenTheme()), os::storage::kThemeCount - 1);
     choice(static_cast<int>(theme), static_cast<int>(os::storage::kThemeCount), static_cast<int>(os::storage::kDefaultTheme), kThemeNames[theme]);
   }
+  else if (Is(id, "sys.output"))
+  {
+    static constexpr std::array<const char*, os::storage::kAudioOutputCount> kOutputNames{{"STEREO", "MONO"}};
+    const auto output = std::min(static_cast<std::size_t>(host_.OutputChannels()), os::storage::kAudioOutputCount - 1);
+    choice(static_cast<int>(output), static_cast<int>(os::storage::kAudioOutputCount), static_cast<int>(os::storage::kDefaultAudioOutput),
+           kOutputNames[output]);
+  }
   else return false;
   return true;
 }
@@ -214,6 +221,7 @@ void Controller::AdjustSetting(const char* id, int delta)
   else if (Is(id, "sys.volume")) host_.SetMasterVolume(static_cast<std::uint8_t>(value));
   else if (Is(id, "sys.log")) host_.SetLogging(value != 0);
   else if (Is(id, "sys.theme")) host_.SetScreenTheme(static_cast<os::storage::Theme>(value));
+  else if (Is(id, "sys.output")) host_.SetOutputChannels(static_cast<os::storage::AudioOutput>(value));
   // The key range moves under held pads: let them go before they map to other notes.
   if (Is(id, "keys.layout") || Is(id, "keys.octave")) ReleaseAllPads();
   // Only project data makes the project unsaved: the keyboard, the tracks' chords and arpeggiators,
@@ -566,6 +574,7 @@ void Controller::StepCell(std::size_t index)
     if (page != nullptr && index < kGridCount && page->slots[index].IsParameter()) StepSetting(page->slots[index].id);
   }
   else if (state_.scene == Scene::Tape && CurrentPage() == kTapeSends) SendsEnter();
+  else if (state_.scene == Scene::Tape && CurrentPage() == kTapeMix) MixToggleLane();
 }
 
 bool Controller::CellParameter(std::size_t index, std::string& label, synth::SynthParameterInfo& info, std::string& text) const
@@ -616,8 +625,19 @@ bool Controller::CellParameter(std::size_t index, std::string& label, synth::Syn
   {
     info = synth::SynthParameterInfo{};
     info.kind = synth::SynthParameterKind::Continuous;
+    if (state_.mixLane == kMixPan)
+    {
+      info.minValue = kPanLeft;
+      info.maxValue = kPanRight;
+      info.defaultValue = kPanCenter;
+      info.value = host_.TrackPan(track);
+      text = PanText(info.value);
+      label = "T" + std::to_string(track + 1) + " PAN";
+      return true;
+    }
     info.minValue = 0;
     info.maxValue = 100;
+    info.defaultValue = 100;
     info.value = host_.TrackLevel(track);
     text = std::to_string(info.value) + "%";
     label = "T" + std::to_string(track + 1) + " LEVEL";
@@ -655,6 +675,7 @@ void Controller::SetCellParameter(std::size_t index, int value)
     if (synth::ISynthEngine* engine = host_.Engine(track); engine != nullptr && engine->SetParameterValue(kSendIds[index / kGridColumns], value)) MarkDirty();
   }
   else if (CurrentPage() == kTapeFx) host_.SetMasterFx(index, value), MarkDirty();
+  else if (CurrentPage() == kTapeMix && state_.mixLane == kMixPan) host_.SetTrackPan(track, value), MarkDirty();
   else if (CurrentPage() == kTapeMix) host_.SetTrackLevel(track, static_cast<std::uint8_t>(value)), MarkDirty();
 }
 
@@ -1467,6 +1488,32 @@ void Controller::MixGrid(std::size_t index)
   }
 }
 
+void Controller::MixPageGrid(std::size_t index)
+{
+  if (index / kGridColumns == 0 && state_.mixFocus == index % kGridColumns)
+  {
+    state_.cellPress.stepOnRelease = true;
+    return;
+  }
+  MixGrid(index);
+}
+
+void Controller::MixToggleLane()
+{
+  if (state_.mixFocus >= kTrackCount) return;
+  state_.mixLane = state_.mixLane == kMixPan ? kMixLevel : kMixPan;
+  const std::size_t track = state_.mixFocus;
+  if (state_.mixLane == kMixPan) ShowPanHud(track);
+  else ShowHud("T" + std::to_string(track + 1) + " LEVEL", std::to_string(host_.TrackLevel(track)) + "%", static_cast<float>(host_.TrackLevel(track)) / 100.0f);
+}
+
+void Controller::ShowPanHud(std::size_t track)
+{
+  const int pan = host_.TrackPan(track);
+  ShowHud("T" + std::to_string(track + 1) + " PAN", PanText(pan),
+          static_cast<float>(pan - kPanLeft) / static_cast<float>(kPanRight - kPanLeft), true);
+}
+
 void Controller::MixAdjust(int delta, bool coarse)
 {
   const int step = delta * (coarse ? 10 : 1);
@@ -1476,6 +1523,15 @@ void Controller::MixAdjust(int delta, bool coarse)
     return;
   }
   const std::size_t track = state_.mixFocus;
+  if (state_.mixLane == kMixPan)
+  {
+    // FN: a quarter of the way at a time (centre, half, hard).
+    const int panStep = delta * (coarse ? 16 : 1);
+    host_.SetTrackPan(track, std::clamp(host_.TrackPan(track) + panStep, kPanLeft, kPanRight));
+    ShowPanHud(track);
+    MarkDirty();
+    return;
+  }
   host_.SetTrackLevel(track, static_cast<std::uint8_t>(std::clamp(static_cast<int>(host_.TrackLevel(track)) + step, 0, 100)));
   MarkDirty();
 }
@@ -1483,6 +1539,23 @@ void Controller::MixAdjust(int delta, bool coarse)
 void Controller::MixEnter()
 {
   state_.mixFocus = state_.mixFocus >= kTrackCount ? static_cast<std::uint8_t>(state_.track) : static_cast<std::uint8_t>(kTrackCount);
+}
+
+void Controller::MixReset()
+{
+  if (state_.mixFocus >= kTrackCount) return;
+  const std::size_t track = state_.mixFocus;
+  if (state_.mixLane == kMixPan)
+  {
+    host_.SetTrackPan(track, kPanCenter);
+    ShowPanHud(track);
+  }
+  else
+  {
+    host_.SetTrackLevel(track, 100);
+    ShowHud("T" + std::to_string(track + 1) + " LEVEL", "100%", 1.0f);
+  }
+  MarkDirty();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2034,6 +2107,8 @@ MenuItems Controller::Menu() const
         }
         put(0, MenuAction::UnmuteAll, "UNMUTE", "ALL", nullptr, muted);
         put(1, MenuAction::UnsoloAll, "UNSOLO", "ALL", nullptr, soloed);
+        // FN + ENTER: the focused track's level (100 %) or pan (the centre).
+        put(2, MenuAction::Default, "RESET", state_.mixLane == kMixPan ? "PAN" : "LEVEL", "OK", state_.mixFocus < kTrackCount);
       }
       else
       {

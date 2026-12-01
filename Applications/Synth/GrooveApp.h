@@ -73,6 +73,8 @@ public:
   std::vector<std::string> ListSamples() const override;
   void SetTrackLevel(std::size_t track, std::uint8_t level) override;
   std::uint8_t TrackLevel(std::size_t track) const override;
+  void SetTrackPan(std::size_t track, int pan) override;
+  int TrackPan(std::size_t track) const override;
   void SetTrackMuted(std::size_t track, bool muted) override;
   bool TrackMuted(std::size_t track) const override;
   void SetTrackSoloed(std::size_t track, bool soloed) override;
@@ -95,6 +97,8 @@ public:
   bool Logging() const override;
   void SetScreenTheme(os::storage::Theme theme) override;
   os::storage::Theme ScreenTheme() const override;
+  void SetOutputChannels(os::storage::AudioOutput output) override;
+  os::storage::AudioOutput OutputChannels() const override;
   groove::SystemInfo QuerySystem() const override;
 
   static constexpr std::array<synth::SynthEngineKind, synth::kSynthTrackCount> kDefaultKinds{{
@@ -225,6 +229,7 @@ private:
   groove::Controller controller_;
   groove::Animator animator_;
   std::array<std::uint8_t, synth::kSynthTrackCount> levels_{{100, 100, 100, 100}};
+  std::array<std::uint8_t, synth::kSynthTrackCount> pans_{{64, 64, 64, 64}};
   std::array<bool, synth::kSynthTrackCount> muted_{};
   std::array<bool, synth::kSynthTrackCount> soloed_{};
   // SELECT as last written to the app settings, to notice changes cheaply every tick.

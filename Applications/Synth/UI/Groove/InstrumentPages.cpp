@@ -25,7 +25,7 @@ constexpr std::array<InstrumentPage, kSettingsPageCount> kSettingsPages{{
     InstrumentPage{"DEVICE", "SYSTEM",
                    // The volume, the key lights and the screen are the board's (the HOME menu's, every
                    // firmware's): not here. The volume keys (FN + 7 / U) and MIX change the board's volume.
-                   {{P("sys.log", "LOG"), P("sys.theme", "THEME"), E(), E(),
+                   {{P("sys.log", "LOG"), P("sys.theme", "THEME"), P("sys.output", "OUTPUT"), E(),
                      E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E()}},
                    PageGraphic::System, {2, 0, 2, 4}, 0},
 }};

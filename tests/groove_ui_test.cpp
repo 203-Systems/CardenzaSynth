@@ -849,6 +849,33 @@ void TestMix(Harness& h)
   h.Tap(kEnter);
   h.Tap(Grid(9));
   assert(!app.TrackSoloed(1) && app.TrackAudible(2));
+  // PAN: a second press on the focused track's top cell switches ADD / SUB to its pan (on release), and
+  // back; FN + ENTER centres it; it is the project's.
+  assert(h.State().mixFocus == 1 && h.State().mixLane == groove::kMixLevel && app.TrackPan(1) == groove::kPanCenter);
+  h.Tap(Grid(1));
+  assert(h.State().mixLane == groove::kMixPan && app.TrackLevel(1) == 89);
+  h.Tap(kSub);
+  assert(app.TrackPan(1) == groove::kPanCenter - 1 && app.TrackLevel(1) == 89);
+  h.Chord(kFn, kAdd);
+  assert(app.TrackPan(1) == groove::kPanCenter + 15);
+  for (int press = 0; press < 6; ++press) h.Chord(kFn, kAdd);
+  assert(app.TrackPan(1) == groove::kPanRight);
+  {
+    // Saved with the project and loaded back.
+    std::string message;
+    auto settings = app.Ui().Settings();
+    assert(app.SaveProject("PAN TEST", true, settings, message) == groove::SaveResult::Ok);
+    app.SetTrackPan(1, groove::kPanCenter);
+    assert(app.LoadProject("PAN TEST", settings, message) && app.TrackPan(1) == groove::kPanRight && app.TrackPan(0) == groove::kPanCenter);
+  }
+  h.Chord(kFn, kEnter);
+  assert(app.TrackPan(1) == groove::kPanCenter && h.State().mixLane == groove::kMixPan);
+  h.Hold(Grid(1), 300);  // the picker offers the lane's values: the pads span left to right
+  assert(app.Ui().CellPickerActive());
+  h.Up(Grid(1));
+  assert(h.State().mixLane == groove::kMixPan);  // a hold for the picker does not switch
+  h.Tap(Grid(1));
+  assert(h.State().mixLane == groove::kMixLevel);
   // FN + a number does nothing (the menu is on the GRID); it never mutes.
   h.Chord(kFn, Digit(1));
   assert(app.TrackMuted(0) && h.Modal() == nullptr);
@@ -1033,7 +1060,7 @@ void TestProject(Harness& h)
   assert(std::count(h.State().projects.begin(), h.State().projects.end(), "GROOVE 2") == 0);
   assert(h.State().projects[h.State().fileCursor] == "OTHER");
 
-  // SETUP SYSTEM page (CTRL steps the pages): the log and the theme. The volume, the key lights and the
+  // SETUP SYSTEM page (CTRL steps the pages): the log, the theme and the output. The volume, the key lights and the
   // screen are the board's (the HOME menu's): not here.
   while (h.App().Ui().CurrentPage() != groove::kSetupSystem) h.Tap(kCtrl);
   assert(std::string(h.App().Ui().SettingsPageShown()->tab) == "SYSTEM");
@@ -1065,6 +1092,15 @@ void TestProject(Harness& h)
   assert(app.ScreenTheme() == os::storage::Theme::Retro && fieldShown() == groove::theme::kRetroPalette.field);
   h.Chord(kFn, kEnter);  // the default
   assert(app.ScreenTheme() == os::storage::Theme::Dark && fieldShown() == groove::theme::kDarkPalette.field);
+  // OUTPUT: STEREO unless picked; MONO puts the mean of the two sides on both (sys.output).
+  assert(app.OutputChannels() == os::storage::AudioOutput::Stereo && !synth::audio::MonoOutput());
+  h.Tap(Grid(2));
+  h.Tap(kAdd);
+  assert(app.OutputChannels() == os::storage::AudioOutput::Mono && synth::audio::MonoOutput());
+  h.Tap(kAdd);  // MONO is the last
+  assert(app.OutputChannels() == os::storage::AudioOutput::Mono);
+  h.Chord(kFn, kEnter);
+  assert(app.OutputChannels() == os::storage::AudioOutput::Stereo && !synth::audio::MonoOutput());
   h.Tap(kEsc);
   assert(h.State().scene != Scene::Setup);
 }

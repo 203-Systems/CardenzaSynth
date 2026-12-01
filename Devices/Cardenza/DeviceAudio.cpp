@@ -66,21 +66,14 @@ void DropUnreadComputerAudio()
   for (int round = 0; round < 32 && CardenzaHAL::USB::AudioRead(scratch.data(), scratch.size() / 2) > 0; ++round) {}
 }
 
-void SendToComputer(const std::int16_t* mono, std::size_t frameCount)
+void SendToComputer(const std::int16_t* stereo, std::size_t frameCount)
 {
   if (!CardenzaHAL::USB::AudioInputActive()) return;
   g_framesToComputer.fetch_add(static_cast<std::uint32_t>(frameCount), std::memory_order_relaxed);
   int peak = g_peakToComputer.load(std::memory_order_relaxed);
-  for (std::size_t frame = 0; frame < frameCount; ++frame) peak = (std::max)(peak, std::abs(static_cast<int>(mono[frame])));
+  for (std::size_t i = 0; i < 2 * frameCount; ++i) peak = (std::max)(peak, std::abs(static_cast<int>(stereo[i])));
   g_peakToComputer.store(static_cast<std::uint16_t>((std::min)(peak, 32767)), std::memory_order_relaxed);
-  std::array<std::int16_t, 2 * 256> stereo;
-  for (std::size_t done = 0; done < frameCount;)
-  {
-    const std::size_t count = (std::min)(frameCount - done, stereo.size() / 2);
-    for (std::size_t frame = 0; frame < count; ++frame) stereo[2 * frame] = stereo[2 * frame + 1] = mono[done + frame];
-    (void)CardenzaHAL::USB::AudioWrite(stereo.data(), count);
-    done += count;
-  }
+  (void)CardenzaHAL::USB::AudioWrite(stereo, frameCount);
 }
 
 // Device::Audio::Timing: written by the output task only.
@@ -91,16 +84,14 @@ std::atomic<std::uint32_t> g_timingOverruns{0};
 std::atomic<std::uint32_t> g_timingUnderruns{0};
 std::atomic<std::uint32_t> g_timingLongestUs{0};
 
-std::size_t RenderSynthFrames(std::int16_t* destination, std::size_t frameCount)
+// The synth's interleaved stereo output: one 16-bit sample a side per frame, as CardenzaHAL's TX takes
+// it by default (Audio::Init's stereo slot mode; the ES8156's LOUT and ROUT drive the 3.5 mm jack's two
+// sides) and USB audio sends it.
+void RenderSynthFrames(std::int16_t* destination, std::size_t frameCount)
 {
-  const device::SynthAudioRenderCallback renderFrames = g_audioRenderCallback.load(std::memory_order_acquire);
-  if (renderFrames == nullptr)
-  {
-    std::fill(destination, destination + frameCount, 0);
-    return frameCount;
-  }
-
-  return renderFrames(destination, frameCount);
+  device::SynthAudioRenderProvider provider;
+  provider.renderStereoFrames = g_audioRenderCallback.load(std::memory_order_acquire);
+  provider.RenderStereo(destination, frameCount);
 }
 
 constexpr std::size_t kRenderFrameCount = 256;
@@ -174,7 +165,7 @@ void ResumeOutputAfterInput()
 {
   std::lock_guard<std::mutex> lock(g_audioOutputMutex);
   const bool pins = CardenzaHAL::Audio::RestoreOutputPins();
-  if (!pins || !CardenzaHAL::Audio::Init(I2S_SLOT_MODE_MONO))
+  if (!pins || !CardenzaHAL::Audio::Init())
   {
     // Silent until the render task gets it back (RecoverOutput, once a second).
     ESP_LOGW(kLogTag, "audio output not restored after input: trying again");
@@ -198,12 +189,12 @@ void RecoverOutput(int64_t nowUs, int64_t& nextTryUs)
     if (!CardenzaHAL::Audio::RestoreOutputPins()) return;
     g_outputPinsPending.store(false, std::memory_order_relaxed);
   }
-  if (CardenzaHAL::Audio::Init(I2S_SLOT_MODE_MONO) && CardenzaHAL::Audio::GetTxChannel() != nullptr)
+  if (CardenzaHAL::Audio::Init() && CardenzaHAL::Audio::GetTxChannel() != nullptr)
     ESP_LOGI(kLogTag, "audio output restored");
 }
 
 // Whether a block is more than silence (about -66 dBFS): the community presence service keeps Wi-Fi from
-// starting while the synth sounds (Devices/Cardenza/DevicePresence.h). 256 comparisons a block.
+// starting while the synth sounds (Devices/Cardenza/DevicePresence.h).
 bool BlockHasSound(const std::int16_t* samples, std::size_t count)
 {
   constexpr int kSoundLevel = 16;
@@ -215,24 +206,25 @@ bool BlockHasSound(const std::int16_t* samples, std::size_t count)
   return false;
 }
 
-bool WriteOutputFrames(i2s_chan_handle_t outputChannel, const std::int16_t* samples, std::size_t sampleCount)
+bool WriteOutputFrames(i2s_chan_handle_t outputChannel, const std::int16_t* samples, std::size_t frameCount)
 {
-  if (outputChannel == nullptr || samples == nullptr || sampleCount == 0)
+  if (outputChannel == nullptr || samples == nullptr || frameCount == 0)
   {
     return false;
   }
 
+  const std::size_t bytes = 2 * frameCount * sizeof(std::int16_t);
   std::size_t bytesWritten = 0;
   return i2s_channel_write(outputChannel,
                            samples,
-                           sampleCount * sizeof(std::int16_t),
+                           bytes,
                            &bytesWritten,
-                           portMAX_DELAY) == ESP_OK;
+                           portMAX_DELAY) == ESP_OK && bytesWritten == bytes;
 }
 
 void AudioRenderTask(void*)
 {
-  std::array<std::int16_t, kRenderFrameCount> buffer{};
+  std::array<std::int16_t, 2 * kRenderFrameCount> buffer{};
   std::uint32_t renderedBlocks = 0;
   int64_t maxRenderUs = 0;
   int64_t maxWriteUs = 0;
@@ -293,17 +285,17 @@ void AudioRenderTask(void*)
     }
 
     const int64_t renderStartUs = esp_timer_get_time();
-    RenderSynthFrames(buffer.data(), buffer.size());
+    RenderSynthFrames(buffer.data(), kRenderFrameCount);
     if (!held && BlockHasSound(buffer.data(), buffer.size())) device::presence::NoteSound();
     DropUnreadComputerAudio();
     const int64_t renderEndUs = esp_timer_get_time();
-    SendToComputer(buffer.data(), buffer.size());
+    SendToComputer(buffer.data(), kRenderFrameCount);
     const int64_t writeStartUs = esp_timer_get_time();
     if (held || OutputPaused()) continue;
 
     // This task also drains the engine events, so it never ends: an output that fails stays silent
     // and is tried again a second later.
-    if (!EnsureOutputChannelEnabled() || !WriteOutputFrames(outputChannel, buffer.data(), buffer.size()))
+    if (!EnsureOutputChannelEnabled() || !WriteOutputFrames(outputChannel, buffer.data(), kRenderFrameCount))
     {
       lastWriteEndUs = 0;
       if (OutputPaused()) continue;
@@ -389,10 +381,10 @@ bool EnsureAudioPumpStarted()
   {
     return true;
   }
-  // Mono: one sample per frame, the HAL sends it to both codec slots. The task starts even when the
-  // codec does not: it drains the engines' events (they pile up in memory otherwise) and tries the
-  // codec again once a second.
-  if (!CardenzaHAL::Audio::Init(I2S_SLOT_MODE_MONO) || CardenzaHAL::Audio::GetTxChannel() == nullptr)
+  // Stereo, CardenzaHAL's default: interleaved left / right samples. The task starts even when the codec
+  // does not: it drains the engines' events (they pile up in memory otherwise) and tries the codec again
+  // once a second.
+  if (!CardenzaHAL::Audio::Init() || CardenzaHAL::Audio::GetTxChannel() == nullptr)
   {
     ESP_LOGW(kLogTag, "audio output not ready: trying again");
   }
@@ -664,7 +656,7 @@ void SetSynthAudioRenderProvider(SynthAudioRenderProvider provider)
 {
   std::lock_guard<std::mutex> lock(g_audioProviderMutex);
   g_audioProvider = provider;
-  g_audioRenderCallback.store(provider.renderFrames, std::memory_order_release);
+  g_audioRenderCallback.store(provider.renderStereoFrames, std::memory_order_release);
 }
 
 SynthAudioPipelineBinding ConnectSynthAudioPipeline(std::size_t engineIndex) {
@@ -672,7 +664,7 @@ SynthAudioPipelineBinding ConnectSynthAudioPipeline(std::size_t engineIndex) {
   binding.engineIndex = engineIndex;
   binding.backendName = "cardenza-i2s";
 
-  const bool codec = CardenzaHAL::Audio::Init(I2S_SLOT_MODE_MONO);
+  const bool codec = CardenzaHAL::Audio::Init();
   // The render task runs whether or not the codec started (it tries again), so the engines always
   // have their output.
   binding.hasNativeOutput = EnsureAudioPumpStarted();

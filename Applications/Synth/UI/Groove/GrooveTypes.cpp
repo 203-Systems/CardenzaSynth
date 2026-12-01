@@ -196,6 +196,12 @@ std::string_view DrumName(int note)
   return {};
 }
 
+std::string PanText(int pan)
+{
+  if (pan == kPanCenter) return "C";
+  return (pan < kPanCenter ? "L" : "R") + std::to_string(pan < kPanCenter ? kPanCenter - pan : pan - kPanCenter);
+}
+
 std::string NoteName(int note)
 {
   if (note < 0 || note > 127) return "--";
