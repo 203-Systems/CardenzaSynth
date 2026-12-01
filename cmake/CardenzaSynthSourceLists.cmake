@@ -136,9 +136,12 @@ function(cardenza_collect_plaits_cpp_sources root_dir out_var)
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()
 
-# Effects DSP (no AMY dependency). Listed on its own for builds that compile
-# SynthAudioRuntimeAmy.cpp directly, such as the synth regression test.
+# What the runtime needs beside SynthAudioRuntimeAmy.cpp: the effects DSP, the sample streams and the
+# Plaits track (none depends on AMY). Listed on its own for builds that compile SynthAudioRuntimeAmy.cpp
+# directly, such as the synth regression test: every build that compiles the runtime gets the Plaits
+# sources (and their properties) through here.
 function(cardenza_collect_synth_fx_cpp_sources root_dir out_var)
+    cardenza_collect_plaits_cpp_sources(${root_dir} plaits_sources)
     set(sources
         ${root_dir}/Library/Synth/Audio/Fx/SynthFxDsp.cpp
         ${root_dir}/Library/Synth/Audio/SampleStream.cpp
@@ -147,6 +150,7 @@ function(cardenza_collect_synth_fx_cpp_sources root_dir out_var)
         ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Tables.cpp
         ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Track.cpp
         ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Voice.cpp
+        ${plaits_sources}
     )
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()
@@ -168,6 +172,7 @@ function(cardenza_collect_synth_core_cpp_sources root_dir out_var)
         ${root_dir}/Library/Synth/Core/Engines/Dx7/Dx7SynthEngine.cpp
         ${root_dir}/Library/Synth/Core/Engines/Juno/JunoFactoryPresets.cpp
         ${root_dir}/Library/Synth/Core/Engines/Juno/JunoSynthEngine.cpp
+        ${root_dir}/Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.cpp
         ${root_dir}/Library/Synth/Core/PagedSynthEngine.cpp
         ${root_dir}/Library/Synth/Core/Engines/Sampler/SamplerSynthEngine.cpp
         ${root_dir}/Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.cpp

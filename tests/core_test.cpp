@@ -1538,6 +1538,57 @@ void TestSoundFontEngineFile() {
   for (const char* file : {"fonts.ccproj", "fonts.ccx"}) std::filesystem::remove(projectDirectory / file);
 }
 
+// MACRO (Plaits, kind 5) in a project: the .ccproj holds a HERA pad of the same name (juno.a11, a factory
+// sound every firmware since 0.1.0 has, no parameters), the engine file the MACRO track with its values;
+// without the engine file, or with that pad changed in an older firmware, the HERA pad plays.
+void TestEngineFileMacro() {
+  using namespace synth;
+  auto sequencer = std::make_unique<SynthSequencer>();
+  ProjectData project;
+  project.sequence = sequencer->CaptureState();
+  for (std::size_t i = 0; i < kSynthTrackCount; ++i) {
+    project.kinds[i] = SynthEngineKind::Dx7;
+    project.engines[i] = {"dx7.rom1a.01", "dx7.rom1a.01", "Brass", {}};
+  }
+  project.kinds[1] = SynthEngineKind::Plaits;
+  project.engines[1] = {"plaits.modal", "plaits.modal", "Modal Bell", {{"osc.harmonics", 33}, {"mod.morph", -12}}};
+  assert(SaveProjectFile("macro", project, true) == ProjectResult::Ok);
+  const auto path = projectDirectory / "macro.ccproj";
+  const auto engines = projectDirectory / "macro.ccx";
+  const std::string text = ReadText(path);
+  assert(text.find("\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"Modal Bell\" \"\"\nPARAM 0\n") != std::string::npos);
+  assert(text.find("plaits") == std::string::npos && text.find("\nTRACK 1 5 ") == std::string::npos);
+  const std::string engineText = ReadText(engines);
+  assert(engineText.find("CARDENZA_ENGINES 1\nTRACK 1 5 \"plaits.modal\" \"plaits.modal\" \"Modal Bell\" \"\" ") == 0);
+  assert(engineText.find("\nPARAM 2\n\"mod.morph\" -12\n\"osc.harmonics\" 33\nEND\n") != std::string::npos);
+  ProjectData loaded;
+  assert(LoadProjectFile("macro", loaded) == ProjectResult::Ok && loaded.kinds[1] == SynthEngineKind::Plaits);
+  assert(loaded.engines[1].basePresetId == "plaits.modal" && loaded.engines[1].values.at("mod.morph") == -12 && loaded.samples[1].empty());
+  // 0.2.2 opened and saved it: the pad with all its parameters, the entry still matches.
+  {
+    std::string resaved = text;
+    const std::string bare = "\"Modal Bell\" \"\"\nPARAM 0\n";
+    resaved.replace(resaved.find(bare), bare.size(), "\"Modal Bell\" \"\"\nPARAM 2\n\"vcf.cutoff\" 70\n\"vca.level\" 100\n");
+    WriteText(path, resaved);
+    ProjectData opened;
+    assert(LoadProjectFile("macro", opened) == ProjectResult::Ok && opened.kinds[1] == SynthEngineKind::Plaits &&
+           opened.engines[1].values.at("osc.harmonics") == 33);
+    // Another sound put on that track there wins.
+    const std::string pad = "\"juno.a11\" \"juno.a11\"";
+    resaved.replace(resaved.find(pad), pad.size(), "\"juno.a12\" \"juno.a12\"");
+    WriteText(path, resaved);
+    ProjectData changed;
+    assert(LoadProjectFile("macro", changed) == ProjectResult::Ok && changed.kinds[1] == SynthEngineKind::Juno &&
+           changed.engines[1].basePresetId == "juno.a12");
+    WriteText(path, text);
+  }
+  std::filesystem::remove(engines);
+  ProjectData alone;
+  assert(LoadProjectFile("macro", alone) == ProjectResult::Ok && alone.kinds[1] == SynthEngineKind::Juno &&
+         alone.engines[1].basePresetId == "juno.a11" && alone.engines[1].presetName == "Modal Bell");
+  std::filesystem::remove(path);
+}
+
 void TestProjectVersion2() {
   using namespace synth;
   auto sequencer = std::make_unique<SynthSequencer>();
@@ -1896,6 +1947,7 @@ int main() {
   TestSongCueAndToggle();
   TestProjectVersion2();
   TestEngineFile();
+  TestEngineFileMacro();
   TestSoundFontEngineFile();
   TestLargestProject();
   TestProjectSong();

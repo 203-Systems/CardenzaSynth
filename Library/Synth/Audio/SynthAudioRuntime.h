@@ -68,6 +68,8 @@ struct RenderModel {
   float dx7Micros = 0.0f;
   float junoMicros = 0.0f;
   float drumsMicros = 0.0f;
+  // A voice of the dearest MACRO track (each track learns its own: its model decides it); 0 with none.
+  float plaitsMicros = 0.0f;
   // A voice of the dearest SoundFont track (each track learns its own: its patch decides it); 0 with none.
   float soundFontMicros = 0.0f;
   float overheadMicros = 0.0f;
@@ -81,6 +83,10 @@ NoteSet HeldNotes(std::size_t engineIndex);
 // Voices AMY kept sounding although their track held no note (each one is a bug somewhere); they get
 // released, so nothing rings on for ever.
 std::uint32_t ReleasedOrphanVoiceCount();
+// The voices a MACRO track got when it was set up (Plaits/PlaitsTrack.h): 1 to 4; -1 when there was no
+// memory for any, the track is silent; 0 for a track that is not a MACRO track (or not yet: the render
+// thread sets it up).
+int PlaitsVoiceCount(std::size_t engineIndex);
 void NoteOn(std::size_t engineIndex, std::uint8_t note, std::uint8_t velocity);
 void NoteOff(std::size_t engineIndex, std::uint8_t note);
 void AllNotesOff(std::size_t engineIndex);

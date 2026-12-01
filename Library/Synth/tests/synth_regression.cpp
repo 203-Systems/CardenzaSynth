@@ -22,6 +22,7 @@
 #include "Library/Synth/Core/Engines/Juno/JunoSynthEngine.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
+#include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "tests/sf2_font_builder.h"
 #include "Applications/Synth/StressSoundFont.h"
@@ -52,7 +53,7 @@ namespace synth::storage {
 std::string PresetDirectory(std::string_view instrument) { return (storageRoot / std::string(instrument)).string(); }
 bool EnsureLayout()
 {
-  for (const char* engine : {"DX7", "Juno", "Sampler", "Drums", "Chop"}) std::filesystem::create_directories(storageRoot / engine);
+  for (const char* engine : {"DX7", "Juno", "Sampler", "Drums", "Plaits", "Chop"}) std::filesystem::create_directories(storageRoot / engine);
   return true;
 }
 }
@@ -2126,5 +2127,330 @@ int main()
     }
   }
 
-  std::cout << "Synth regression passed: soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
+  // MACRO (the Plaits engine): a track whose voices the runtime renders itself (upstream's plaits::Voice,
+  // four to a track, PlaitsTrack) at 44.1 kHz with the pitch corrected. Every preset (every model) sounds
+  // and ends; a fifth note takes a voice; the budget and the safety net fade its voices as AMY's, from the
+  // busiest track, tails first, never the last; it goes through the track's pan, inserts and mute; with
+  // no memory for its voices it is silent and says so.
+  {
+    for (std::size_t param = 0; param < fx::kMasterParamCount; ++param)
+      SetMasterFx(static_cast<fx::MasterParam>(param), fx::kMasterParams[param].defaultValue);
+    for (std::size_t track = 0; track < kSynthTrackCount; ++track) EnsureEngine(track, SynthEngineKind::None);
+    for (int block = 0; block < 400; ++block) RenderFrames(pcm.data(), 256);  // the tests before have died away
+    const auto loudest = [&](int blocks) {
+      int peak = 0;
+      for (int block = 0; block < blocks; ++block)
+      {
+        RenderFrames(pcm.data(), 256);
+        for (std::size_t frame = 0; frame < 256; ++frame) peak = (std::max)(peak, std::abs(static_cast<int>(pcm[frame])));
+      }
+      return peak;
+    };
+    const auto holds = [](std::size_t track, int note) { return (HeldNotes(track)[static_cast<std::size_t>(note) / 32] & (1u << (note % 32))) != 0; };
+    const auto holdsNone = [](std::size_t track) {
+      const NoteSet held = HeldNotes(track);
+      return std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; });
+    };
+    const auto sounding = [](std::size_t track = 0) { return g_engines[track].plaits ? g_engines[track].plaits->SoundingVoices() : std::size_t{99}; };
+    const auto lasting = [](std::size_t track) {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      return OwnVoicesNoLock(track, false);
+    };
+
+    PlaitsSynthEngine plaits;
+    assert(plaits.Init({0, 0x4105, "regression-plaits"}));
+    assert(loudest(2) < 4);
+    assert(PlaitsVoiceCount(0) == static_cast<int>(PlaitsTrack::kMaxVoices) && PlaitsVoiceCount(1) == 0);
+    assert(g_engines[0].plaits && g_engines[0].plaits->VoiceCount() == PlaitsTrack::kMaxVoices);
+    assert(plaits.CurrentPresetId() == "plaits.analog" && plaits.DescribeParameterValue("osc.model") == "ANALOG");
+    assert(plaits.ListParameters({0, 64}).totalCount == 14 + 7);
+
+    // Every factory preset loads, comes back from a project and sounds on a track anew; every model has
+    // one. LEVEL evens them out as PresetLevels.inc does AMY's: a held C4's loudest 0.3 s at -18 dB, unless
+    // its peak would pass -6 dB (a struck sound) or LEVEL is all the way up (PRINT_PLAITS_LEVELS=1 prints).
+    std::size_t presetCount = 0;
+    std::array<bool, kPlaitsModelCount> models{};
+    for (;; ++presetCount)
+    {
+      const auto page = plaits.ListPresets({presetCount, 1});
+      if (page.items.empty()) break;
+      EnsureEngine(0, SynthEngineKind::None);
+      EnsureEngine(0, SynthEngineKind::Plaits);
+      assert(plaits.LoadPreset(page.items.front().id));
+      assert(plaits.RestoreState(plaits.CaptureState()) && !plaits.HasEdits());
+      SynthParameterInfo model;
+      assert(plaits.GetParameterInfo("osc.model", model));
+      models[static_cast<std::size_t>(model.value)] = true;
+      double peak = 0.0, loudness = 0.0;
+      MeasurePresetNote(0, peak, loudness);
+      if (std::getenv("PRINT_PLAITS_LEVELS") != nullptr)
+        std::cerr << page.items.front().id << " peak " << peak << " loudness " << loudness << "\n";
+      SynthParameterInfo level;
+      assert(plaits.GetParameterInfo("amp.level", level));
+      const bool even = peak <= -5.5 && (loudness >= -18.6 || peak >= -6.6 || level.value == level.maxValue);
+      if (!even) std::cerr << "MACRO preset not evened out: " << page.items.front().id << " peak " << peak << " loudness " << loudness << " dB\n";
+      assert(even && loudness > -32.0);
+      AllNotesOff(0);
+    }
+    assert(presetCount >= kPlaitsModelCount && std::all_of(models.begin(), models.end(), [](bool used) { return used; }));
+    SynthParameterInfo model;
+    assert(plaits.LoadPreset("plaits.modal") && plaits.GetParameterInfo("osc.model", model) && model.value == 20);
+    assert(plaits.DescribeParameterValue("osc.model") == "MODAL" && plaits.DescribeParameterValue("lpg.mode") == "PING");
+    assert(plaits.SetParameterValue("osc.tune", -7) && plaits.DescribeParameterValue("osc.tune") == "-7");
+    assert(plaits.SetParameterValue("mod.morph", 63) && plaits.DescribeParameterValue("mod.morph") == "+63");
+
+    // The track anew (its voices go with it, whatever still rang): one clean pitch, a short release.
+    EnsureEngine(0, SynthEngineKind::None);
+    EnsureEngine(0, SynthEngineKind::Plaits);
+    assert(plaits.LoadPreset("plaits.analog"));
+    assert(plaits.SetParameterValue("osc.harmonics", 64) && plaits.SetParameterValue("lpg.decay", 20));
+    assert(loudest(2) < 4 && sounding() == 0);
+    // A4 is 440 Hz: a period of 100.2 frames at 44.1 kHz. Plaits tunes itself for the rate of its own
+    // codec; without the correction this would be 108.8 frames, a semitone and a half flat.
+    NoteOn(0, 69, 110);
+    assert(loudest(16) > 1000);
+    RenderFrames(pcm.data(), pcm.size());
+    std::size_t period = 0;
+    double best = 0.0;
+    for (std::size_t lag = 60; lag <= 140; ++lag)
+    {
+      double sum = 0.0;
+      for (std::size_t index = 0; index + lag < pcm.size(); ++index) sum += static_cast<double>(pcm[index]) * static_cast<double>(pcm[index + lag]);
+      if (sum > best)
+      {
+        best = sum;
+        period = lag;
+      }
+    }
+    if (period < 99 || period > 101) std::cerr << "MACRO A4 period: " << period << " frames\n";
+    assert(period >= 99 && period <= 101);
+    assert(holds(0, 69) && sounding() == 1);
+    NoteOff(0, 69);
+    (void)loudest(1);
+    assert(!holds(0, 69));
+    (void)loudest(240);  // 1.4 s: the gate has closed and the voice ended
+    assert(loudest(8) < 4 && sounding() == 0 && holdsNone(0));
+
+    // Four voices; a fifth note takes the oldest held one's, the same key again its own.
+    for (const int note : {48, 52, 55, 59}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
+    (void)loudest(1);
+    assert(sounding() == 4);
+    const auto stolen = GivenUpVoiceCounts().stolen;
+    NoteOn(0, 62, 100);
+    (void)loudest(1);
+    assert(GivenUpVoiceCounts().stolen == stolen + 1 && sounding() == 4 && !holds(0, 48) && holds(0, 62));
+    NoteOn(0, 62, 100);
+    (void)loudest(1);
+    assert(GivenUpVoiceCounts().stolen == stolen + 1 && sounding() == 4 && holds(0, 52));
+    // RenderLoad's net: a MACRO voice fades out like any other, over one block.
+    const auto shed = ShedVoiceCount();
+    assert(ShedVoice());
+    (void)loudest(1);
+    assert(ShedVoiceCount() == shed + 1 && sounding() == 3);
+    AllNotesOff(0);
+    (void)loudest(240);
+    assert(sounding() == 0 && loudest(8) < 4 && holdsNone(0));
+
+    // The budget (the board's: KeepOwnVoicesWithinBudgetNoLock gives FitOwnVoicesNoLock what is left of
+    // the audio core). Two MACRO tracks, three notes on one, one on the other, every voice 1 ms a block.
+    PlaitsSynthEngine second;
+    assert(second.Init({1, 0x4106, "regression-plaits-2"}));
+    (void)loudest(1);
+    for (const int note : {60, 64, 67}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
+    NoteOn(1, 72, 100);
+    (void)loudest(2);
+    assert(sounding(0) == 3 && sounding(1) == 1);
+    // A track whose voices were not measured yet is not budgeted.
+    {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      g_ownVoiceMicros[0] = 0.0f;
+      g_ownVoiceMicros[1] = 0.0f;
+      assert(FitOwnVoicesNoLock(0.0f) == 0);
+      g_ownVoiceMicros[0] = 1000.0f;
+      g_ownVoiceMicros[1] = 1000.0f;
+    }
+    // 4 ms of voices into 2.5: the busiest track gives two of its own; the other keeps its note.
+    GivenUpVoices before = GivenUpVoiceCounts();
+    const auto fadedBefore = FadedVoiceCount();
+    {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      assert(FitOwnVoicesNoLock(2500.0f) == 2);
+      g_ownVoiceMicros[0] = 1000.0f;  // the renders since may have learnt the host's cost
+      g_ownVoiceMicros[1] = 1000.0f;
+    }
+    assert(lasting(0) == 1 && lasting(1) == 1 && FadedVoiceCount() == fadedBefore + 2 && GivenUpVoiceCounts().held == before.held + 2);
+    (void)loudest(1);
+    assert(sounding(0) == 1 && sounding(1) == 1 && holds(1, 72));
+    // Nothing fits: down to the last voice, which stays.
+    {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      g_ownVoiceMicros[0] = 1000.0f;
+      g_ownVoiceMicros[1] = 1000.0f;
+      assert(FitOwnVoicesNoLock(0.0f) == 1);
+    }
+    (void)loudest(1);
+    assert(sounding(0) + sounding(1) == 1);
+    AllNotesOff(0);
+    AllNotesOff(1);
+    (void)loudest(240);
+    // A let-go tail goes before a held note, even a louder one.
+    EnsureEngine(0, SynthEngineKind::None);
+    EnsureEngine(0, SynthEngineKind::Plaits);
+    assert(plaits.LoadPreset("plaits.ensemble") && plaits.SetParameterValue("lpg.decay", 120));
+    NoteOn(0, 60, 127);
+    NoteOn(0, 67, 40);
+    (void)loudest(8);
+    NoteOff(0, 60);
+    (void)loudest(2);
+    assert(sounding(0) == 2 && holds(0, 67) && !holds(0, 60));
+    before = GivenUpVoiceCounts();
+    {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      g_ownVoiceMicros[0] = 1000.0f;
+      assert(FitOwnVoicesNoLock(1500.0f) == 1);
+    }
+    assert(GivenUpVoiceCounts().tails == before.tails + 1 && GivenUpVoiceCounts().held == before.held);
+    (void)loudest(1);
+    assert(sounding(0) == 1 && holds(0, 67));
+    // A shorter DECAY reaches the voice that sounds: it ends sooner.
+    assert(plaits.SetParameterValue("lpg.decay", 20));
+    AllNotesOff(0);
+    (void)loudest(400);
+    assert(sounding(0) == 0 && holdsNone(0));
+    EnsureEngine(1, SynthEngineKind::None);
+
+    // A struck model rings past its key: the note is no longer held the moment its key goes up, and the
+    // voice ends by itself, nothing left for the safety net.
+    assert(plaits.LoadPreset("plaits.mallet"));
+    NoteOn(0, 60, 110);
+    (void)loudest(4);
+    NoteOff(0, 60);
+    (void)loudest(1);
+    assert(holdsNone(0) && sounding(0) == 1 && loudest(2) > 100);
+    int rang = 0;
+    for (; rang < 2400 && sounding(0) != 0; ++rang) (void)loudest(1);  // at most 14 s: past the 12 s any voice is let ring
+    if (std::getenv("PRINT_PLAITS_LEVELS") != nullptr) std::cerr << "mallet rang " << rang * 256 / 44 << " ms after its key\n";
+    assert(sounding(0) == 0 && loudest(4) < 4);
+
+    // Through the track's mix: hard left on the dry path and through an insert, muted, and beside an
+    // AMY track on the effects path with a send.
+    assert(plaits.LoadPreset("plaits.analog"));
+    std::array<std::int16_t, 2 * 2048> stereo{};
+    const auto sides = [&]() {
+      for (int i = 0; i < 2; ++i) (void)RenderStereoFrames(stereo.data(), 256);
+      int peaks[2]{};
+      for (std::size_t i = 0; i < 2 * 256; ++i) peaks[i % 2] = (std::max)(peaks[i % 2], std::abs(int(stereo[i])));
+      return std::array<int, 2>{peaks[0], peaks[1]};
+    };
+    NoteOn(0, 60, 110);
+    (void)loudest(8);
+    auto level = sides();
+    assert(level[0] > 500 && std::abs(level[0] - level[1]) <= 2);
+    SetTrackPan(0, kTrackPanLeft);
+    (void)loudest(4);
+    level = sides();
+    assert(level[0] > 500 && level[1] <= 2);
+    assert(plaits.SetParameterValue("fx.drive", 30));
+    (void)loudest(4);
+    assert(g_fx.insertRouted[0]);
+    level = sides();
+    assert(level[0] > 500 && level[1] <= 2);
+    SetTrackPan(0, kTrackPanCenter);
+    SetTrackMuted(0, true);
+    (void)loudest(8);
+    assert(loudest(4) < 4 && sounding(0) == 1);  // muted voices keep running, silent
+    SetTrackMuted(0, false);
+    assert(loudest(8) > 500);
+    EnsureEngine(1, SynthEngineKind::Juno);
+    SetEnginePreset(1, "juno.a51");
+    assert(plaits.SetParameterValue("fx.reverb", 80));
+    NoteOn(1, 64, 100);
+    assert(loudest(8) > 1000 && sounding(0) == 1);
+    AllNotesOff(0);
+    AllNotesOff(1);
+    (void)loudest(400);
+    assert(sounding(0) == 0 && holdsNone(0) && holdsNone(1));
+
+    // Without memory for its voices the track is silent, and says so.
+    failAllocationsFrom = 4096;
+    EnsureEngine(0, SynthEngineKind::None);
+    EnsureEngine(0, SynthEngineKind::Plaits);
+    assert(plaits.LoadPreset("plaits.analog"));
+    NoteOn(0, 60, 100);
+    (void)loudest(2);
+    assert(PlaitsVoiceCount(0) == -1 && g_engines[0].plaits && g_engines[0].plaits->VoiceCount() == 0 && !holds(0, 60));
+    failAllocationsFrom = 0;
+    EnsureEngine(0, SynthEngineKind::None);
+    EnsureEngine(1, SynthEngineKind::None);
+    (void)loudest(2);
+    assert(PlaitsVoiceCount(0) == 0 && CurrentRenderModel().plaitsMicros == 0.0f);
+  }
+
+  // MACRO and SoundFont tracks share one budget (both render on the audio core after AMY's): the track
+  // with the most voices gives way, whichever engine it plays, and the last voice stays.
+  {
+    namespace sf2 = synth::audio::sf2;
+    using namespace sf2test;
+    for (std::size_t track = 0; track < kSynthTrackCount; ++track) EnsureEngine(track, SynthEngineKind::None);
+    for (int block = 0; block < 8; ++block) RenderFrames(pcm.data(), 256);
+    FontSpec spec;
+    SampleSpec sine;
+    sine.name = "sine";
+    sine.frames = Sine(100.0, 1000, 12000.0);
+    sine.loopStart = 200;
+    sine.loopEnd = 1000;
+    sine.pitch = 69;
+    spec.samples.push_back(sine);
+    spec.instruments.push_back({"Sine", {{G(sf2::kSampleModes, 1), G(sf2::kSampleId, 0)}}});
+    spec.presets.push_back({"Sine", 0, 0, {{G(sf2::kInstrument, 0)}}});
+    const std::vector<std::uint8_t> bytes = spec.Build();
+    sf2::MemorySource source(bytes.data(), bytes.size());
+    std::array<std::uint8_t, 1024> window{};
+    sf2::Reader reader(source, window.data(), window.size());
+    sf2::File file;
+    assert(file.Open(reader) == sf2::Status::Ok);
+    sf2::Program::Result built = sf2::Program::Build(file, static_cast<std::size_t>(file.FindPreset(0, 0)), 1u << 20);
+    assert(built.program);
+    PlaitsSynthEngine macro;
+    assert(macro.Init({0, 0x4107, "regression-shared-budget"}) && macro.LoadPreset("plaits.ensemble"));
+    EnsureEngine(1, SynthEngineKind::SoundFont);
+    SetSoundFontProgram(1, std::shared_ptr<const sf2::Program>(std::move(built.program)));
+    for (int block = 0; block < 2; ++block) RenderFrames(pcm.data(), 256);
+    const auto voices = [](std::size_t track) {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      return OwnVoicesNoLock(track, false);
+    };
+    const auto fit = [](float allowed) {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      g_ownVoiceMicros[0] = 1000.0f;
+      g_ownVoiceMicros[1] = 1000.0f;
+      return FitOwnVoicesNoLock(allowed);
+    };
+    for (const int note : {60, 64, 67}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
+    NoteOn(1, 69, 100);
+    for (int block = 0; block < 4; ++block) RenderFrames(pcm.data(), 256);
+    assert(voices(0) == 3 && voices(1) == 1);
+    // The MACRO track has the most: it gives two of its own, the SoundFont note stays.
+    assert(fit(2500.0f) == 2 && voices(0) == 1 && voices(1) == 1);
+    RenderFrames(pcm.data(), 256);
+    // Now the SoundFont track has the most: it gives way, MACRO's last note stays.
+    NoteOn(1, 72, 100);
+    NoteOn(1, 76, 100);
+    for (int block = 0; block < 2; ++block) RenderFrames(pcm.data(), 256);
+    assert(voices(1) == 3 && voices(0) == 1);
+    assert(fit(2500.0f) == 2 && voices(1) == 1 && voices(0) == 1);
+    // Down to the last voice of all of them.
+    assert(fit(0.0f) == 1 && voices(0) + voices(1) == 1);
+    RenderFrames(pcm.data(), 256);
+    assert(CurrentRenderModel().plaitsMicros > 0.0f && CurrentRenderModel().soundFontMicros > 0.0f);
+    AllNotesOff(0);
+    AllNotesOff(1);
+    EnsureEngine(0, SynthEngineKind::None);
+    EnsureEngine(1, SynthEngineKind::None);
+    for (int block = 0; block < 4; ++block) RenderFrames(pcm.data(), 256);
+    CollectSoundFontPrograms();
+    assert(CurrentRenderModel().plaitsMicros == 0.0f && CurrentRenderModel().soundFontMicros == 0.0f);
+  }
+
+  std::cout << "Synth regression passed: MACRO (presets of every model, pitch, voices, release, budget and shedding, pan, inserts, mute, no memory), one budget for MACRO and soundfont, soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
 }
