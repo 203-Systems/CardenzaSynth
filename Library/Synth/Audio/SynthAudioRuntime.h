@@ -96,14 +96,14 @@ RenderModel CurrentRenderModel();
 // and of those the cycles the core stalled on instruction fetches (flash code through the cache) and on
 // data (PSRAM, flash tables), from the Xtensa core's performance counters.
 struct RenderProfile {
-  static constexpr std::size_t kStages = 13;
+  static constexpr std::size_t kStages = 16;
   std::uint32_t blocks = 0;  // calls of one AMY block
   std::array<std::uint64_t, kStages> cycles{};
   std::array<std::uint64_t, kStages> instructionStalls{};
   std::array<std::uint64_t, kStages> dataStalls{};
 };
 RenderProfile TakeRenderProfile();
-// A stage's short name: ev dl pl vo hw fi am ow in bu ma ou tl.
+// A stage's short name: ev dr ga dl pl vo hw fi am ow in bu ma ou mt tl.
 const char* RenderProfileStageName(std::size_t stage);
 // One cycle of a Wave engine oscillator's wave (wave::Wave, WaveParameters.h: the wavetables, then the
 // classic shapes) at a POSITION of 0..1, as `count` points of -127..127: what the screen draws. Read

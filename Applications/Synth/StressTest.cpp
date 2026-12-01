@@ -767,7 +767,7 @@ void PrintProfile(std::size_t index)
 {
   if (index >= g_profiles.size() || g_profiles[index].blocks == 0) return;
   const StageProfile& kept = g_profiles[index];
-  char line[320];
+  char line[384];
   int length = std::snprintf(line, sizeof(line), "stress: P %2u %-14s blocks %u |", static_cast<unsigned>(index),
                              index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", static_cast<unsigned>(kept.blocks));
   unsigned total = 0;
@@ -808,7 +808,9 @@ void MacroModelStep(GrooveApp& app)
   {
     ModelCost& cost = g_modelCosts[static_cast<std::size_t>(g_model)];
     cost.voiceMicros = Cap16(static_cast<std::uint32_t>(synth::audio::CurrentRenderModel().plaitsMicros));
-    constexpr std::size_t kOwn = 7;  // RenderProfile's stage of the tracks the runtime renders itself
+    // RenderProfile's stage of the tracks the runtime renders itself.
+    std::size_t kOwn = 0;
+    while (kOwn + 1 < synth::audio::RenderProfile::kStages && std::strcmp(synth::audio::RenderProfileStageName(kOwn), "ow") != 0) ++kOwn;
     if (profile.blocks != 0)
     {
       const std::uint64_t per = static_cast<std::uint64_t>(profile.blocks) * kCyclesPerMicro;

@@ -7,9 +7,12 @@ cardenza_read_firmware_version("${CARDENZA_ROOT}" PROJECT_VER)
 set(CARDENZA_FIRMWARE_BUILD_DIR "${CARDENZA_ROOT}/build/Cardenza")
 set(CARDENZA_IDF_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}")
 set(CARDENZA_POWERSHELL_EXE "$ENV{SystemRoot}/System32/WindowsPowerShell/v1.0/powershell.exe")
-# The effects' per-sample kernels (Library/Synth/Audio/Fx) in IRAM instead of flash: no flash-cache
-# misses while AMY competes for the 16 KB instruction cache, at the cost of internal RAM.
-option(CARDENZA_FX_IRAM "Place the audio effects' per-sample kernels in IRAM" OFF)
+# The effects' per-sample kernels (Library/Synth/Audio/Fx) and the runtime's per-block mix (SYNTH_FX_HOT in
+# SynthAudioRuntimeAmy.cpp) in IRAM instead of flash, about 14 KB of internal RAM: from flash they stalled
+# on the instruction cache, which both cores share with the UI, some 0.5 ms of every block with effects
+# on (the stress test's `stress: P` lines, 2026-12-01). The heap's functions moved to flash to make room
+# (sdkconfig.defaults).
+option(CARDENZA_FX_IRAM "Place the audio effects' per-sample kernels in IRAM" ON)
 # The on-board stress test (Applications/Synth/StressTest.cpp): make DEVICE=Cardenza stress. Never a release.
 option(CARDENZA_STRESS_TEST "Run the stress test 20 s after boot" OFF)
 # CardenzaHAL, an ESP-IDF component of its own: the submodule, or a HAL clone for a test build of a HAL

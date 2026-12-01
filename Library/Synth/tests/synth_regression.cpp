@@ -2634,35 +2634,36 @@ int main()
     (void)loudest(240);  // 1.4 s: the gate has closed and the voice ended
     assert(loudest(8) < 4 && sounding() == 0 && holdsNone(0));
 
-    // Four voices; a fifth note takes the oldest held one's, the same key again its own.
-    for (const int note : {48, 52, 55, 59}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
+    // Two voices (kMaxVoices); a third note takes the oldest held one's, the same key again its own.
+    static_assert(PlaitsTrack::kMaxVoices == 2, "the steps below play two voices");
+    for (const int note : {48, 52}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
     (void)loudest(1);
-    assert(sounding() == 4);
+    assert(sounding() == 2);
     const auto stolen = GivenUpVoiceCounts().stolen;
     NoteOn(0, 62, 100);
     (void)loudest(1);
-    assert(GivenUpVoiceCounts().stolen == stolen + 1 && sounding() == 4 && !holds(0, 48) && holds(0, 62));
+    assert(GivenUpVoiceCounts().stolen == stolen + 1 && sounding() == 2 && !holds(0, 48) && holds(0, 62));
     NoteOn(0, 62, 100);
     (void)loudest(1);
-    assert(GivenUpVoiceCounts().stolen == stolen + 1 && sounding() == 4 && holds(0, 52));
+    assert(GivenUpVoiceCounts().stolen == stolen + 1 && sounding() == 2 && holds(0, 52));
     // RenderLoad's net: a MACRO voice fades out like any other, over one block.
     const auto shed = ShedVoiceCount();
     assert(ShedVoice());
     (void)loudest(1);
-    assert(ShedVoiceCount() == shed + 1 && sounding() == 3);
+    assert(ShedVoiceCount() == shed + 1 && sounding() == 1);
     AllNotesOff(0);
     (void)loudest(240);
     assert(sounding() == 0 && loudest(8) < 4 && holdsNone(0));
 
     // The budget (the board's: KeepOwnVoicesWithinBudgetNoLock gives FitOwnVoicesNoLock what is left of
-    // the audio core). Two MACRO tracks, three notes on one, one on the other, every voice 1 ms a block.
+    // the audio core). Two MACRO tracks, two notes on one, one on the other, every voice 1 ms a block.
     PlaitsSynthEngine second;
     assert(second.Init({1, 0x4106, "regression-plaits-2"}));
     (void)loudest(1);
-    for (const int note : {60, 64, 67}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
+    for (const int note : {60, 64}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
     NoteOn(1, 72, 100);
     (void)loudest(2);
-    assert(sounding(0) == 3 && sounding(1) == 1);
+    assert(sounding(0) == 2 && sounding(1) == 1);
     // A track whose voices were not measured yet is not budgeted.
     {
       std::lock_guard<std::mutex> lock(g_renderMutex);
@@ -2672,16 +2673,16 @@ int main()
       g_ownVoiceMicros[0] = 1000.0f;
       g_ownVoiceMicros[1] = 1000.0f;
     }
-    // 4 ms of voices into 2.5: the busiest track gives two of its own; the other keeps its note.
+    // 3 ms of voices into 2.5: the busiest track gives one of its own; the other keeps its note.
     GivenUpVoices before = GivenUpVoiceCounts();
     const auto fadedBefore = FadedVoiceCount();
     {
       std::lock_guard<std::mutex> lock(g_renderMutex);
-      assert(FitOwnVoicesNoLock(2500.0f) == 2);
+      assert(FitOwnVoicesNoLock(2500.0f) == 1);
       g_ownVoiceMicros[0] = 1000.0f;  // the renders since may have learnt the host's cost
       g_ownVoiceMicros[1] = 1000.0f;
     }
-    assert(lasting(0) == 1 && lasting(1) == 1 && FadedVoiceCount() == fadedBefore + 2 && GivenUpVoiceCounts().held == before.held + 2);
+    assert(lasting(0) == 1 && lasting(1) == 1 && FadedVoiceCount() == fadedBefore + 1 && GivenUpVoiceCounts().held == before.held + 1);
     (void)loudest(1);
     assert(sounding(0) == 1 && sounding(1) == 1 && holds(1, 72));
     // Nothing fits: down to the last voice, which stays.
@@ -2829,12 +2830,12 @@ int main()
       g_ownVoiceMicros[1] = 1000.0f;
       return FitOwnVoicesNoLock(allowed);
     };
-    for (const int note : {60, 64, 67}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
+    for (const int note : {60, 64}) NoteOn(0, static_cast<std::uint8_t>(note), 100);
     NoteOn(1, 69, 100);
     for (int block = 0; block < 4; ++block) RenderFrames(pcm.data(), 256);
-    assert(voices(0) == 3 && voices(1) == 1);
-    // The MACRO track has the most: it gives two of its own, the SoundFont note stays.
-    assert(fit(2500.0f) == 2 && voices(0) == 1 && voices(1) == 1);
+    assert(voices(0) == 2 && voices(1) == 1);
+    // The MACRO track has the most: it gives one of its own, the SoundFont note stays.
+    assert(fit(2500.0f) == 1 && voices(0) == 1 && voices(1) == 1);
     RenderFrames(pcm.data(), 256);
     // Now the SoundFont track has the most: it gives way, MACRO's last note stays.
     NoteOn(1, 72, 100);

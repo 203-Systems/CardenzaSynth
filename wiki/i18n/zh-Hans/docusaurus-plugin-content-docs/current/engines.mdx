@@ -120,7 +120,7 @@ HERA 音色自带的 Chorus I / II 映射到轨道 FX 页的 **CHORUS**。
 - **OSC**：**MODEL** 选模型（按住这一格，24 个模型铺在演奏区前 24 个键上）。**HARM**、**TIMBRE**、**MORPH** 在每个模型里管不同的东西，页面上写着各管什么。**AUX** 混入模型的第二路输出（0 只有 OUT，127 只有 AUX），**TUNE** ±24 半音。
 - **LPG**：塑造每个音的低通门。**ENV GATE** 按住键时开着，松开后按 **DECAY** 关上（**ATTACK** 最长 2 秒）；**PING** 每个音敲一下，长度是 DECAY。**COLOUR** 从滤波器变到纯音量。自带包络的模型（6OP A–C、CHIP、STRING、MODAL、KICK、SNARE、HIHAT）不经过低通门，页面上写明它们怎么收尾。
 - **MOD**：每个音的内部包络（敲一下，长度是 DECAY）对音高、TIMBRE、MORPH 推多少，可正可负。
-- 每轨 4 个声部。MACRO 比别的引擎更吃处理器：同时响的太多时，声部最多的轨道先收掉最轻的已松开的尾音，再收最轻的按住的音，节奏不会乱。
+- 每轨 2 个声部（重一些的模型一个声部就占处理器的一大块）。MACRO 比别的引擎更吃处理器：同时响的太多时，声部最多的轨道先收掉最轻的已松开的尾音，再收最轻的按住的音，节奏不会乱。
 
 <Strip>
   <Step keys="hold CTRL + G5" shot="instr-macro-lpg" at="cells:2,1-4,4">**LPG**：ENV（GATE / PING）、ATTACK、DECAY、COLOUR，画成按键长短下的一个音。</Step>

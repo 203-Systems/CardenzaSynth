@@ -120,7 +120,7 @@ A macro oscillator with 24 sound models: classic and FM waves, wavetables, chord
 - **OSC**: **MODEL** picks the model (hold its cell and the 24 models lie on the first 24 pads). **HARM**, **TIMBRE**, and **MORPH** do something different in every model; the page spells out what. **AUX** mixes the model's second output in (0 only OUT, 127 only AUX), **TUNE** ±24 semitones.
 - **LPG**: the low-pass gate that shapes each note. **ENV GATE** keeps it open while the key is held and closes it over **DECAY** (with **ATTACK** up to 2 s); **PING** strikes it once a note, DECAY long. **COLOUR** goes from filter to plain volume. The models with an envelope of their own (6OP A–C, CHIP, STRING, MODAL, KICK, SNARE, HIHAT) skip the gate; the page says how they end.
 - **MOD**: how far each note's internal envelope (struck once, DECAY long) moves the pitch, TIMBRE, and MORPH, up or down.
-- Four voices a track. MACRO takes more of the processor than the other engines: when too much plays, the busiest track lets its quietest released tails go first, then its quietest held note; the timing never slips.
+- Two voices a track (a voice of the heavier models takes a good part of the processor). MACRO takes more of the processor than the other engines: when too much plays, the busiest track lets its quietest released tails go first, then its quietest held note; the timing never slips.
 
 <Strip>
   <Step keys="hold CTRL + G5" shot="instr-macro-lpg" at="cells:2,1-4,4">**LPG**: ENV (GATE / PING), ATTACK, DECAY, COLOUR, drawn as one note over the key's length.</Step>
