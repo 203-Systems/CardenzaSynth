@@ -114,6 +114,7 @@ void MeasurePresetNote(std::size_t track, double& peak, double& loudness, std::s
 // The notes PresetLevels.inc measures each AMY preset with (MeasurePresetNote).
 constexpr std::size_t kPresetLevelNotes = 4;
 
+
 // Prints the contents of Library/Synth/Audio/Amy/PresetLevels.inc, then ends the program.
 [[noreturn]] void PrintPresetLevels()
 {
@@ -128,13 +129,19 @@ constexpr std::size_t kPresetLevelNotes = 4;
     char id[32];
     if (juno) std::snprintf(id, sizeof(id), "juno.%c%zu%zu", index < 64 ? 'a' : 'b', (index % 64) / 8 + 1, index % 8 + 1);
     else std::snprintf(id, sizeof(id), "dx7.rom%zu%c.%02zu", index / 64 + 1, index % 64 < 32 ? 'a' : 'b', index % 32 + 1);
-    EnsureEngine(track, juno ? SynthEngineKind::Juno : SynthEngineKind::Dx7);
-    SetEnginePreset(track, id);
-    RenderFrames(block.data(), block.size());
-    assert(g_engines[track].patchNumber == static_cast<int>(patch));
     double level = 0.0;
     for (int pass = 0; pass < 4; ++pass)
     {
+      // Every pass on a fresh track, as a new track or a loaded project plays the preset: the same four
+      // notes each time. On an engine that has played, a DX7's operators go on where they were and its
+      // notes peak another way (dx7.rom1b.11's first notes peak 6 dB above its ninth to twelfth; the
+      // passes measured those one after the other, and the search went wrong).
+      EnsureEngine(track, SynthEngineKind::None);
+      RenderFrames(block.data(), block.size());
+      EnsureEngine(track, juno ? SynthEngineKind::Juno : SynthEngineKind::Dx7);
+      SetEnginePreset(track, id);
+      RenderFrames(block.data(), block.size());
+      assert(g_engines[track].patchNumber == static_cast<int>(patch));
       g_engines[track].presetGain = static_cast<float>(std::pow(10.0, level / 20.0));
       for (std::size_t settle = 0; settle < 6; ++settle) RenderFrames(block.data(), block.size());
       double peak = 0.0, loudness = 0.0;
@@ -145,6 +152,9 @@ constexpr std::size_t kPresetLevelNotes = 4;
         break;
       }
       const double change = (std::min)(kTargetLoudness - loudness, kHighestPeak - peak);
+      // TRACE_LEVELS=1: the search, pass by pass, on stderr.
+      if (std::getenv("TRACE_LEVELS") != nullptr)
+        std::fprintf(stderr, "%s pass %d level %.1f loudness %.1f peak %.1f change %.1f\n", id, pass, level, loudness, peak, change);
       if (std::abs(change) < 1.0) break;
       level = std::clamp(level + change, -30.0, 30.0);
     }
@@ -160,7 +170,7 @@ constexpr std::size_t kPresetLevelNotes = 4;
 // the spectrum of the held part in third-octave bands (dB against its total) and the envelope in
 // 50 ms frames (dBFS). tools/audio/compare_preset_profiles.py compares two such files.
 // PRESET_WAV_DIR=<dir> also writes each one as a WAV file there, to listen to.
-void WriteWav(const std::filesystem::path& path, const std::vector<std::int16_t>& audio)
+void WriteWav(const std::filesystem::path& path, const std::vector<std::int16_t>& audio, std::uint16_t channels = 1)
 {
   std::FILE* file = std::fopen(path.string().c_str(), "wb");
   if (file == nullptr) return;
@@ -168,7 +178,7 @@ void WriteWav(const std::filesystem::path& path, const std::vector<std::int16_t>
   const auto u16 = [&](std::uint16_t value) { std::fwrite(&value, 2, 1, file); };
   const auto bytes = static_cast<std::uint32_t>(audio.size() * 2);
   std::fwrite("RIFF", 1, 4, file); u32(36 + bytes); std::fwrite("WAVEfmt ", 1, 8, file);
-  u32(16); u16(1); u16(1); u32(kSampleRate); u32(kSampleRate * 2); u16(2); u16(16);
+  u32(16); u16(1); u16(channels); u32(kSampleRate); u32(kSampleRate * 2 * channels); u16(static_cast<std::uint16_t>(2 * channels)); u16(16);
   std::fwrite("data", 1, 4, file); u32(bytes);
   std::fwrite(audio.data(), 2, audio.size(), file);
   std::fclose(file);
@@ -687,6 +697,71 @@ void TestWaveEngine()
   (void)Listen(8);
 }
 
+// RENDER_PRESET_AB=<folder> RENDER_PRESET_AB_TAG=<before|after> RENDER_PRESET_AB_IDS=<id,id,...>: each
+// preset as the device plays it with the PresetLevels.inc this build has, for comparing two tables by
+// ear: <id>-<tag>.wav (stereo 16-bit 44.1 kHz through the output stage, RenderStereoFrames) with a held
+// C4 of 2 s and its release, then C4 E4 G4 C5 a quarter of a second each, and the tail; one line a preset
+// on stdout: id, its table entry, loudness and peak (MeasurePresetNote, four notes). Ends the program.
+[[noreturn]] void RenderPresetAb()
+{
+  const std::filesystem::path folder = std::getenv("RENDER_PRESET_AB");
+  const char* tagText = std::getenv("RENDER_PRESET_AB_TAG");
+  const char* idsText = std::getenv("RENDER_PRESET_AB_IDS");
+  const std::string tag = tagText != nullptr ? tagText : "render";
+  std::filesystem::create_directories(folder);
+  std::array<std::int16_t, 2 * 256> block{};
+  std::string ids = idsText != nullptr ? idsText : "juno.a11,dx7.rom1a.11";
+  for (std::size_t start = 0; start < ids.size();)
+  {
+    const std::size_t comma = ids.find(',', start);
+    const std::string id = ids.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+    start = comma == std::string::npos ? ids.size() : comma + 1;
+    if (id.empty()) continue;
+    const bool juno = id.rfind("juno.", 0) == 0;
+    const std::size_t track = juno ? 1 : 2;
+    for (std::size_t other = 0; other < kSynthTrackCount; ++other) EnsureEngine(other, SynthEngineKind::None);
+    for (int index = 0; index < 40; ++index) RenderStereoFrames(block.data(), 256);
+    const auto fresh = [&]() {
+      EnsureEngine(track, SynthEngineKind::None);
+      RenderStereoFrames(block.data(), 256);
+      EnsureEngine(track, juno ? SynthEngineKind::Juno : SynthEngineKind::Dx7);
+      SetEnginePreset(track, id);
+      for (int index = 0; index < 20; ++index) RenderStereoFrames(block.data(), 256);
+    };
+    fresh();
+    std::vector<std::int16_t> audio;
+    const auto play = [&](double seconds) {
+      for (std::size_t frames = static_cast<std::size_t>(seconds * kSampleRate); frames > 0;)
+      {
+        const std::size_t now = (std::min)(frames, std::size_t{256});
+        RenderStereoFrames(block.data(), now);
+        audio.insert(audio.end(), block.begin(), block.begin() + 2 * now);
+        frames -= now;
+      }
+    };
+    NoteOn(track, 60, 110);
+    play(2.0);
+    NoteOff(track, 60);
+    play(0.8);
+    for (const std::uint8_t note : {60, 64, 67, 72})
+    {
+      NoteOn(track, note, 110);
+      play(0.22);
+      NoteOff(track, note);
+      play(0.03);
+    }
+    play(1.2);
+    WriteWav(folder / (id + "-" + tag + ".wav"), audio, 2);
+    fresh();
+    double peak = 0.0, loudness = 0.0;
+    MeasurePresetNote(track, peak, loudness, kPresetLevelNotes);
+    const int patch = g_engines[track].patchNumber;
+    std::printf("%s entry %d loudness %.1f peak %.1f\n", id.c_str(), static_cast<int>(kPresetLevels[std::clamp(patch, 0, 255)]), loudness, peak);
+  }
+  std::fflush(stdout);
+  _Exit(0);
+}
+
 }  // namespace
 
 int main()
@@ -716,6 +791,7 @@ int main()
 
   if (std::getenv("PRINT_PRESET_LEVELS") != nullptr) PrintPresetLevels();
   if (std::getenv("PRINT_PRESET_PROFILE") != nullptr) PrintPresetProfiles();
+  if (std::getenv("RENDER_PRESET_AB") != nullptr) RenderPresetAb();
   if (std::getenv("PRINT_WAVE_LEVELS") != nullptr) PrintWaveLevels();
   {
     device::SynthAudioRenderProvider provider;
