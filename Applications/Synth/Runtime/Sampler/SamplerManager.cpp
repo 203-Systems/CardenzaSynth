@@ -2,6 +2,7 @@
 
 #include "Devices/Device.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
+#include "Library/Memory/Memory.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
 
@@ -9,6 +10,7 @@
 #include <array>
 #include <cctype>
 #include <cerrno>
+#include <cstdlib>
 #include <cstdio>
 #include <cmath>
 #include <fstream>
@@ -294,7 +296,10 @@ void SamplerManager::OnTrackEngineChanged(std::size_t trackIndex, SynthEngineKin
   }
 
   TrackState& state = tracks_[trackIndex];
-  state.isSampler = kind == SynthEngineKind::Sampler;
+  // The chop plays a file as the sampler does (loaded, streamed and kept the same way), and records into
+  // its track as the sampler does: its take is kept whole, then sliced like any file.
+  state.isSampler = EnginePlaysSample(kind);
+  state.chop = kind == SynthEngineKind::Chop;
   if (!state.isSampler)
   {
     if (activeRecordingTrack_ == static_cast<int>(trackIndex))
@@ -307,6 +312,7 @@ void SamplerManager::OnTrackEngineChanged(std::size_t trackIndex, SynthEngineKin
     StopPreview(trackIndex, state);
     audio::SetSamplerFrames(trackIndex, {}, audio::kSampleRate);
     state = TrackState{};
+    peakCache_.fill(PeakCache{});
     return;
   }
 
@@ -737,6 +743,7 @@ bool SamplerManager::ApplySample(std::size_t trackIndex, const PreparedSample& s
   }
   TrackState& state = tracks_[trackIndex];
   StopPreview(trackIndex, state);
+  peakCache_.fill(PeakCache{});
   state.currentFrames = sample.frames;
   state.currentSampleRate = sample.sampleRate;
   state.draftFrames.reset();
@@ -754,11 +761,86 @@ bool SamplerManager::ApplySample(std::size_t trackIndex, const PreparedSample& s
   state.ui.trimEndFrame = state.ui.frameCount;
   state.ui.previewCursorFrame = 0;
   BuildWaveform(state.ui.waveform, state.currentFrames);
+  BuildOverview(state);
   state.ui.phase = state.ui.hasSample ? SamplerTrackPhase::Ready : SamplerTrackPhase::Empty;
   state.ui.statusText = PhaseStatus(state.ui.phase);
   state.trimResetPending = true;
   SyncAudioSample(trackIndex, state);
   return state.ui.hasSample;
+}
+
+// A sample on the card cannot be scanned for a waveform while it plays: a look at the start of each
+// of these stretches when it is loaded is what a chop shows of it (one read of the card each).
+void SamplerManager::BuildOverview(TrackState& state)
+{
+  state.overview.reset();
+  const auto& frames = state.currentFrames;
+  if (!state.chop || !frames || !frames->stream || frames->frameCount == 0) return;
+  std::unique_ptr<std::uint8_t[]> overview(new (memory::slow) std::uint8_t[kOverviewBins]);
+  // Into internal RAM: the card's DMA cannot reach PSRAM.
+  std::unique_ptr<std::int16_t[]> probe(new (std::nothrow) std::int16_t[kOverviewProbeFrames]);
+  if (!overview || !probe) return;
+  for (std::size_t bin = 0; bin < kOverviewBins; ++bin)
+  {
+    const std::size_t begin = bin * frames->frameCount / kOverviewBins;
+    const std::size_t count = std::min(kOverviewProbeFrames, frames->frameCount - begin);
+    overview[bin] = count != 0 && frames->stream->ReadFrames(begin, probe.get(), count)
+                        ? static_cast<std::uint8_t>(std::lround(PeakLevel(probe.get(), count) * 255.0f))
+                        : 0;
+  }
+  state.overview = std::move(overview);
+}
+
+bool SamplerManager::WaveformPeaks(std::size_t trackIndex, std::size_t firstFrame, std::size_t lastFrame, std::uint8_t* peaks,
+                                   std::size_t columns) const
+{
+  if (trackIndex >= tracks_.size() || columns == 0) return false;
+  const TrackState& state = tracks_[trackIndex];
+  const auto& frames = ActiveFrames(state);
+  if (!frames || frames->frameCount == 0) return false;
+  lastFrame = std::min(lastFrame, frames->frameCount);
+  firstFrame = std::min(firstFrame, lastFrame);
+  const std::size_t span = lastFrame - firstFrame;
+  for (PeakCache& cached : peakCache_)
+    if (cached.buffer == frames.get() && cached.first == firstFrame && cached.last == lastFrame && cached.columns == columns && columns <= cached.peaks.size())
+    {
+      std::copy_n(cached.peaks.begin(), columns, peaks);
+      return true;
+    }
+  PeakCache& entry = peakCache_[peakCacheNext_];
+  peakCacheNext_ = (peakCacheNext_ + 1) % peakCache_.size();
+  entry = PeakCache{};
+  const std::size_t shown = std::min(columns, entry.peaks.size());
+  for (std::size_t column = 0; column < shown; ++column)
+  {
+    // In 64 bits: a five minute sample's frames times the columns do not fit in 32.
+    const auto begin = static_cast<std::size_t>(firstFrame + static_cast<std::uint64_t>(span) * column / shown);
+    const auto end = std::max(begin + 1, static_cast<std::size_t>(firstFrame + static_cast<std::uint64_t>(span) * (column + 1) / shown));
+    int peak = 0;
+    if (frames->frames)
+    {
+      // Exact, a frame in every few: a column of a long view would read the whole sample each time.
+      const std::size_t stride = std::max<std::size_t>(1, (end - begin) / kPeakReadsPerColumn);
+      for (std::size_t frame = begin; frame < end && frame < frames->frameCount; frame += stride)
+        peak = std::max(peak, std::abs(static_cast<int>(frames->frames[frame])));
+      peak = peak * 255 / 32767;
+    }
+    else if (state.overview && !state.ui.hasDraft)
+    {
+      const std::uint64_t count = frames->frameCount;
+      const auto fromBin = static_cast<std::size_t>(static_cast<std::uint64_t>(begin) * kOverviewBins / count);
+      const auto toBin = std::max(fromBin + 1, static_cast<std::size_t>((static_cast<std::uint64_t>(end) * kOverviewBins + count - 1) / count));
+      for (std::size_t bin = fromBin; bin < toBin && bin < kOverviewBins; ++bin) peak = std::max<int>(peak, state.overview[bin]);
+    }
+    entry.peaks[column] = static_cast<std::uint8_t>(std::min(peak, 255));
+  }
+  entry.buffer = frames.get();
+  entry.first = firstFrame;
+  entry.last = lastFrame;
+  entry.columns = shown;
+  std::copy_n(entry.peaks.begin(), shown, peaks);
+  std::fill(peaks + shown, peaks + columns, std::uint8_t{0});
+  return true;
 }
 
 bool SamplerManager::DeleteBrowserSample(std::size_t trackIndex, std::string_view id)
@@ -801,6 +883,8 @@ bool SamplerManager::DeleteBrowserSample(std::size_t trackIndex, std::string_vie
   {
     StopPreview(trackIndex, state);
     state.currentFrames.reset();
+    state.overview.reset();
+    peakCache_.fill(PeakCache{});
     state.currentSampleRate = audio::kSampleRate;
     state.ui = SamplerTrackUiState{};
     state.trimResetPending = true;
@@ -1200,6 +1284,8 @@ bool SamplerManager::SaveDraftAs(TrackState& state, std::string_view name, bool 
   state.ui.trimEndFrame = state.ui.frameCount;
   state.ui.previewCursorFrame = state.ui.trimStartFrame;
   BuildWaveform(state.ui.waveform, state.currentFrames);
+  // A chop's pages draw the saved take from now on (a long one from the card: its overview).
+  BuildOverview(state);
   state.ui.previewing = false;
   state.trimResetPending = true;
   SyncAudioSample(trackIndex, state);

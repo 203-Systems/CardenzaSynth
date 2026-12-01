@@ -10,6 +10,7 @@
 #include <new>
 #include <ostream>
 #include <set>
+#include <sstream>
 #include <streambuf>
 #include <string_view>
 #include <sys/stat.h>
@@ -68,15 +69,94 @@ bool ValidText(const std::string& text, std::size_t maximum) {
 }
 
 bool IsProjectEngineKind(int kind) {
-  switch (kind) {
-    case static_cast<int>(SynthEngineKind::Dx7):
-    case static_cast<int>(SynthEngineKind::Juno):
-    case static_cast<int>(SynthEngineKind::Sampler):
-    case static_cast<int>(SynthEngineKind::Drums):
-      return true;
-    default:
-      return false;
+  return kind > 0 && kind < static_cast<int>(kSynthEngineKindCount) && IsKnownEngineKind(static_cast<SynthEngineKind>(kind));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The engine file (<name>.ccx): tracks of engines older firmware does not have (ProjectData::foreign
+// says why). Its text: "CARDENZA_ENGINES 1", then per such track "TRACK <index> <kind> <base preset>
+// <preset> <name> <sample> <hash of the fallback's text in the .ccproj>" and its PARAM block as the
+// .ccproj writes one, then END. Up to 64 KB.
+constexpr int kEngineFileVersion = 1;
+constexpr std::size_t kMaxEngineFileBytes = 64 * 1024;
+// Factory presets every firmware since 0.1.0 has: the fallbacks' sounds.
+constexpr const char* kFallbackSamplerPreset = "sampler.empty";
+constexpr const char* kFallbackJunoPreset = "juno.a11";
+
+// A track as a file holds it.
+struct StoredTrack {
+  int kind = 0;
+  SynthEngineState state;
+  std::string sample;
+};
+
+// What older firmware plays in place of an engine it does not have: a chop's file on the sampler (the
+// whole file, a key a pitch), any other engine a HERA pad. The sound keeps its name (at most 48
+// characters, what older engines accept), nothing else: older engines refuse parameters they do not have.
+StoredTrack FallbackTrack(SynthEngineKind kind, const SynthEngineState& state, const std::string& sample) {
+  StoredTrack fallback;
+  const bool samples = EnginePlaysSample(kind);
+  fallback.kind = static_cast<int>(samples ? SynthEngineKind::Sampler : SynthEngineKind::Juno);
+  fallback.state.basePresetId = samples ? kFallbackSamplerPreset : kFallbackJunoPreset;
+  fallback.state.presetId = fallback.state.basePresetId;
+  fallback.state.presetName = state.presetName.empty() ? std::string("Fallback") : state.presetName.substr(0, 48);
+  if (samples) fallback.sample = sample;
+  return fallback;
+}
+
+// The track `track` as the .ccproj holds it: a legacy engine as it is, anything else as its fallback.
+StoredTrack ProjectTrack(const ProjectData& project, std::size_t track) {
+  const SynthEngineKind kind = project.kinds[track];
+  if (!IsLegacyEngineKind(kind)) return FallbackTrack(kind, project.engines[track], project.samples[track]);
+  return StoredTrack{static_cast<int>(kind), project.engines[track], project.samples[track]};
+}
+
+void WriteTrackText(std::ostream& file, std::size_t index, const StoredTrack& track, const char* extra = nullptr) {
+  const auto& state = track.state;
+  file << "TRACK " << index << ' ' << track.kind << ' ' << std::quoted(state.basePresetId) << ' ' << std::quoted(state.presetId) << ' '
+       << std::quoted(state.presetName) << ' ' << std::quoted(track.sample);
+  if (extra != nullptr) file << ' ' << extra;
+  file << "\nPARAM " << state.values.size() << '\n';
+  for (const auto& parameter : state.values) file << std::quoted(parameter.first) << ' ' << parameter.second << '\n';
+}
+
+// Ties an engine file's entry to the fallback it goes with: FNV-1a of what the fallback is, its track,
+// kind, presets, name and sample, not its parameters. Older firmware writes a sound's parameters its
+// own way (0.2.2 saved the fallback sampler with all 18, in format 7), so a project it only opened and
+// saved keeps its chop; one where it put another sound or file on the track keeps that instead (a
+// parameter it changed on the fallback itself is the one thing the engine file then overrides).
+std::uint32_t TrackHash(std::size_t index, const StoredTrack& track) {
+  std::ostringstream text;
+  text << index << ' ' << track.kind << ' ' << std::quoted(track.state.basePresetId) << ' ' << std::quoted(track.state.presetId) << ' '
+       << std::quoted(track.state.presetName) << ' ' << std::quoted(track.sample);
+  std::uint32_t hash = 2166136261u;
+  for (const unsigned char c : text.str()) hash = (hash ^ c) * 16777619u;
+  return hash;
+}
+
+// The engine file's text for `project`; false when no track needs one.
+bool WriteEngineText(std::ostream& file, const ProjectData& project) {
+  bool any = false;
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track) {
+    const bool own = !IsLegacyEngineKind(project.kinds[track]);
+    if (!own && !project.foreign[track]) continue;
+    if (!any) file << "CARDENZA_ENGINES " << kEngineFileVersion << '\n';
+    any = true;
+    StoredTrack stored;
+    if (own) stored = StoredTrack{static_cast<int>(project.kinds[track]), project.engines[track], project.samples[track]};
+    else stored = StoredTrack{project.foreign[track]->kind, project.foreign[track]->state, project.foreign[track]->sample};
+    const std::string hash = std::to_string(TrackHash(track, ProjectTrack(project, track)));
+    WriteTrackText(file, track, stored, hash.c_str());
   }
+  if (any) file << "END\n";
+  return any;
+}
+
+std::string EnginePath(const std::string& projectPath) {
+  constexpr std::string_view kExtension = ".ccproj";
+  if (projectPath.size() >= kExtension.size() && projectPath.compare(projectPath.size() - kExtension.size(), kExtension.size(), kExtension) == 0)
+    return projectPath.substr(0, projectPath.size() - kExtension.size()) + ".ccx";
+  return projectPath + ".ccx";
 }
 
 bool ValidMetadata(const ProjectData& project) {
@@ -98,7 +178,7 @@ bool ValidMetadata(const ProjectData& project) {
         state.basePresetId.empty() || !ValidText(state.basePresetId, 128) || !ValidText(state.presetId, 128) ||
         !ValidText(state.presetName, 64) || state.values.size() > 128) return false;
     const auto& sample = project.samples[track];
-    if (!sample.empty() && (project.kinds[track] != SynthEngineKind::Sampler || !ValidText(sample, 96) ||
+    if (!sample.empty() && (!EnginePlaysSample(project.kinds[track]) || !ValidText(sample, 96) ||
         sample == "." || sample == ".." || sample.find_first_of("/\\:\r\n") != std::string::npos)) return false;
     for (const auto& parameter : state.values)
       if (parameter.first.empty() || !ValidText(parameter.first, 64)) return false;
@@ -188,13 +268,8 @@ void WriteProjectText(std::ostream& file, const ProjectData& project, int versio
          << static_cast<int>(play.arp.rate) << ' ' << static_cast<int>(play.arp.octaves) << ' ' << static_cast<int>(play.arp.gate) << ' '
          << (play.arp.latch ? 1 : 0) << '\n';
   }
-  for (std::size_t track = 0; track < kSynthTrackCount; ++track) {
-    const auto& state = project.engines[track];
-    file << "TRACK " << track << ' ' << static_cast<int>(project.kinds[track]) << ' ' << std::quoted(state.basePresetId) << ' '
-         << std::quoted(state.presetId) << ' ' << std::quoted(state.presetName) << ' ' << std::quoted(project.samples[track]) << '\n';
-    file << "PARAM " << state.values.size() << '\n';
-    for (const auto& parameter : state.values) file << std::quoted(parameter.first) << ' ' << parameter.second << '\n';
-  }
+  // Engines older firmware does not have are their fallbacks here, themselves in the engine file.
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track) WriteTrackText(file, track, ProjectTrack(project, track));
   file << "SEQ " << project.sequence->bpm << ' ' << static_cast<int>(project.sequence->swing) << '\n';
   for (const auto& track : project.sequence->tracks) {
     file << "T " << track.patternCount << ' ' << track.activePattern << ' ' << static_cast<int>(track.defaultVelocity) << ' '
@@ -260,7 +335,29 @@ private:
   std::uint32_t hash_ = 2166136261u;
 };
 
+// The engine file goes first (or a stale one away): a cut between the two writes leaves an engine file
+// whose entries the old .ccproj's fallbacks may not match, which then plays them (TrackHash).
+bool WriteEngineFile(const std::string& path, const ProjectData& project) {
+  const std::string enginePath = EnginePath(path);
+  std::ostringstream text;
+  if (!WriteEngineText(text, project)) return !Exists(enginePath) || std::remove(enginePath.c_str()) == 0;
+  // Written whole beside it, then put in its place (FAT cannot rename over a file).
+  const std::string temporary = enginePath + ".tmp";
+  std::ofstream file(temporary, std::ios::trunc | std::ios::binary);
+  if (!file) return false;
+  file << text.str();
+  file.flush();
+  const bool written = file.good();
+  file.close();
+  if (!written || file.fail() || (Exists(enginePath) && std::remove(enginePath.c_str()) != 0) || std::rename(temporary.c_str(), enginePath.c_str()) != 0) {
+    std::remove(temporary.c_str());
+    return false;
+  }
+  return true;
+}
+
 ProjectResult WriteProject(const std::string& path, const ProjectData& project, int version = kProjectWriteVersion) {
+  if (!WriteEngineFile(path, project)) return ProjectResult::StorageError;
   const bool existing = Exists(path);
   const std::string temporary = path + ".tmp";
   const std::string backup = path + ".bak";
@@ -297,6 +394,58 @@ public:
 
 ProjectResult ReadProjectText(std::istream& file, ProjectData& destination);
 
+// Takes the engine file's tracks into `project` where its fallbacks still match (ProjectData::foreign);
+// a missing, unreadable or later-format file changes nothing: the fallbacks play.
+void ApplyEngineFile(const std::string& path, ProjectData& project) {
+  struct stat info{};
+  if (stat(path.c_str(), &info) != 0 || info.st_size <= 0 || static_cast<std::size_t>(info.st_size) > kMaxEngineFileBytes) return;
+  std::ifstream file(path);
+  if (!file) return;
+  int version = 0;
+  if (!ReadExpected(file, "CARDENZA_ENGINES") || !(file >> version) || version != kEngineFileVersion) return;
+  std::array<std::optional<StoredTrack>, kSynthTrackCount> entries;
+  for (;;) {
+    char token[16]{};
+    if (!(file >> std::setw(sizeof(token)) >> token)) return;
+    if (std::string_view(token) == "END") break;
+    std::size_t index = 0, parameterCount = 0;
+    std::uint32_t hash = 0;
+    StoredTrack entry;
+    if (std::string_view(token) != "TRACK" || !(file >> index >> entry.kind) || index >= kSynthTrackCount || entry.kind <= 0 ||
+        !ReadQuoted(file, entry.state.basePresetId, 128) || !ReadQuoted(file, entry.state.presetId, 128) ||
+        !ReadQuoted(file, entry.state.presetName, 64) || !ReadQuoted(file, entry.sample, 96) || !(file >> hash) ||
+        !ReadExpected(file, "PARAM") || !(file >> parameterCount) || parameterCount > 256) return;
+    for (std::size_t p = 0; p < parameterCount; ++p) {
+      std::string id;
+      int value = 0;
+      if (!ReadQuoted(file, id, 64) || !(file >> value) || !entry.state.values.emplace(id, value).second) return;
+    }
+    // Only where the .ccproj still holds the fallback this entry was written with.
+    if (hash == TrackHash(index, ProjectTrack(project, index))) entries[index] = std::move(entry);
+  }
+  ProjectData taken;
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track) {
+    if (!entries[track]) continue;
+    StoredTrack& entry = *entries[track];
+    if (IsProjectEngineKind(entry.kind) && !IsLegacyEngineKind(static_cast<SynthEngineKind>(entry.kind))) {
+      const SynthEngineKind kind = project.kinds[track];
+      SynthEngineState state = project.engines[track];
+      std::string sample = project.samples[track];
+      project.kinds[track] = static_cast<SynthEngineKind>(entry.kind);
+      project.engines[track] = std::move(entry.state);
+      project.samples[track] = std::move(entry.sample);
+      // An entry this firmware cannot take (a bad name, a sample on an engine without one): the fallback.
+      if (!ValidMetadata(project)) {
+        project.kinds[track] = kind;
+        project.engines[track] = std::move(state);
+        project.samples[track] = std::move(sample);
+      }
+      continue;
+    }
+    if (!IsProjectEngineKind(entry.kind)) project.foreign[track] = ProjectData::ForeignTrack{entry.kind, std::move(entry.state), std::move(entry.sample)};
+  }
+}
+
 ProjectResult ReadProject(const std::string& path, ProjectData& destination) {
   // A backup is recoverable after interruption between the two rename operations.
   const std::string source = Exists(path) ? path : path + ".bak";
@@ -305,7 +454,9 @@ ProjectResult ReadProject(const std::string& path, ProjectData& destination) {
   if (info.st_size <= 0 || static_cast<std::size_t>(info.st_size) > kMaxProjectBytes) return ProjectResult::Invalid;
   std::ifstream file(source);
   if (!file) return ProjectResult::StorageError;
-  return ReadProjectText(file, destination);
+  const ProjectResult result = ReadProjectText(file, destination);
+  if (result == ProjectResult::Ok) ApplyEngineFile(EnginePath(path), destination);
+  return result;
 }
 
 ProjectResult ReadProjectText(std::istream& file, ProjectData& destination) {
@@ -507,6 +658,11 @@ ProjectResult RenameProjectFile(const std::string& from, const std::string& to) 
     if (file) move(target, source);
     return ProjectResult::StorageError;
   }
+  // The engine file goes along (one left behind by an older firmware's rename under the new name is
+  // not this project's). A failure here costs only the tracks older firmware does not have.
+  const std::string engines = EnginePath(source);
+  if (!caseOnly && Exists(EnginePath(target))) std::remove(EnginePath(target).c_str());
+  if (Exists(engines)) (void)move(engines, EnginePath(target));
   return ProjectResult::Ok;
 }
 
@@ -520,6 +676,7 @@ std::uint32_t ProjectFingerprint(const ProjectData& project) {
   HashBuffer buffer;
   std::ostream text(&buffer);
   WriteProjectText(text, project, kProjectWriteVersion);
+  (void)WriteEngineText(text, project);
   return buffer.Hash() | 1u;  // never 0, which means none
 }
 

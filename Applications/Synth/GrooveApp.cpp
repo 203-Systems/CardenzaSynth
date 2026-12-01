@@ -30,6 +30,7 @@
 #include "Devices/Device.h"
 #include "Devices/LedLight.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
+#include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "OS/MIDI/MIDI.h"
 #include "OS/Storage/DeviceSettings.h"
 #include "OS/Storage/Settings.h"
@@ -89,6 +90,8 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Juno: return 6 * 1024;
     case synth::SynthEngineKind::Sampler: return 6 * 1024;
     case synth::SynthEngineKind::Drums: return 4 * 1024;
+    // 90 parameters (sixteen slices of five) of about 100 bytes each.
+    case synth::SynthEngineKind::Chop: return 10 * 1024;
     case synth::SynthEngineKind::None:
     default: return 0;
   }
@@ -97,7 +100,7 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
 std::size_t KindIndex(synth::SynthEngineKind kind)
 {
   const auto index = static_cast<std::size_t>(kind);
-  return index < 5 ? index : 0;
+  return index < synth::kSynthEngineKindCount ? index : 0;
 }
 
 os::storage::Settings& AppSettings()
@@ -386,7 +389,7 @@ void GrooveApp::ApplyPendingSamples()
     if (pendingSamples_[track].empty()) continue;
     const std::string name = std::move(pendingSamples_[track]);
     pendingSamples_[track].clear();
-    if (rack_.Slot(track).kind != synth::SynthEngineKind::Sampler || !sampler_.BuildUiState(track).sampleFileName.empty()) continue;
+    if (!synth::EnginePlaysSample(rack_.Slot(track).kind) || !sampler_.BuildUiState(track).sampleFileName.empty()) continue;
     synth::SamplerManager::PreparedSample sample;
     if (!synth::SamplerManager::PrepareSample(name, sample)) continue;
     (void)sampler_.ApplySample(track, sample);
@@ -950,8 +953,9 @@ void GrooveApp::SendSequencerMidi(void* context, std::size_t trackIndex, const m
 
 void GrooveApp::PreviewSample(std::size_t track)
 {
-  std::uint8_t note = 60;
-  if (const auto* engine = Engine(track))
+  // The sampler plays its sample at its root; a chop has no pitch, it plays the whole file.
+  std::uint8_t note = EngineKind(track) == synth::SynthEngineKind::Chop ? synth::kChopWholeFileNote : 60;
+  if (const auto* engine = Engine(track); engine != nullptr && EngineKind(track) != synth::SynthEngineKind::Chop)
   {
     synth::SynthParameterInfo root;
     if (engine->GetParameterInfo("sample.root", root)) note = static_cast<std::uint8_t>(std::clamp(root.value, 0, 127));
@@ -1070,6 +1074,11 @@ float GrooveApp::TrackActivity(std::size_t track) const
   return synth::audio::TrackActivity(track);
 }
 
+std::int32_t GrooveApp::ChopPlayhead(std::size_t track) const
+{
+  return synth::audio::ChopPlayhead(track);
+}
+
 float GrooveApp::OutputPeak() const
 {
   return synth::audio::OutputPeak();
@@ -1133,7 +1142,16 @@ bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth:
     else project.engines[track] = forSession ? slot.engine->CaptureChanges() : slot.engine->CaptureState();
     project.samples[track] = sample.sampleFileName;
     // Still waiting for the card it is on.
-    if (forSession && sample.sampleFileName.empty() && slot.kind == synth::SynthEngineKind::Sampler) project.samples[track] = pendingSamples_[track];
+    if (forSession && sample.sampleFileName.empty() && synth::EnginePlaysSample(slot.kind)) project.samples[track] = pendingSamples_[track];
+    // A later firmware's track goes back as it came while the track is still the fallback it loaded.
+    project.foreign[track].reset();
+    if (foreign_[track] && slot.kind == foreignFallbackKind_[track] && project.samples[track] == foreignFallbackSample_[track])
+    {
+      const synth::SynthEngineState now = slot.engine->CaptureState();
+      const synth::SynthEngineState& then = foreignFallback_[track];
+      if (now.basePresetId == then.basePresetId && now.presetId == then.presetId && now.presetName == then.presetName && now.values == then.values)
+        project.foreign[track] = foreign_[track];
+    }
   }
   project.sequence = sequencer_.CaptureState();
   if (!project.sequence)
@@ -1455,6 +1473,19 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   ApplyMix();
   ApplyMasterFx(project.masterFx);
   pendingSamples_ = std::move(pending);
+  // A track of an engine a later firmware has and this one does not plays its fallback; what it was is
+  // kept and saved back as long as the track stays that fallback (ProjectData::foreign).
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    foreign_[track] = std::move(project.foreign[track]);
+    if (!foreign_[track]) continue;
+    const auto& slot = rack_.Slot(track);
+    foreignFallbackKind_[track] = slot.kind;
+    foreignFallback_[track] = slot.engine ? slot.engine->CaptureState() : synth::SynthEngineState{};
+    foreignFallbackSample_[track] = createNew ? std::string{} : project.samples[track];
+    std::printf("Groove: track %u has engine %d from a later firmware: it plays its fallback\n", static_cast<unsigned>(track + 1),
+                foreign_[track]->kind);
+  }
   return true;
 }
 

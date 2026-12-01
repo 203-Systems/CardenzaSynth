@@ -3,6 +3,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,6 +72,23 @@ struct ProjectData {
   int lock = 0;        // 0..kProjectLockCount - 1
   int velocity = 110;  // 1..127
   std::array<TrackPlay, kSynthTrackCount> play{};
+
+  // Engines older firmware does not have (kinds past Drums, SynthTypes.h). The .ccproj, which every
+  // reader since 0.2.1 opens, holds a fallback for such a track (an engine those know: a chop's file on
+  // the sampler, anything else a HERA pad); <name>.ccx beside it, the engine file, holds the track as
+  // it is, with a hash of the fallback it goes with. A reader that knows the engine takes the track
+  // from there, as long as the .ccproj's track is still that fallback (an older firmware that changed
+  // the track, or saved the project, leaves its own version); one that does not plays the fallback.
+  //
+  // A track of an engine this firmware does not know (a later firmware's) comes in as its fallback,
+  // with the engine file's entry kept here; the groovebox hands it back while the track is unchanged,
+  // so saving does not lose it (GrooveApp drops it once the track changes).
+  struct ForeignTrack {
+    int kind = 0;
+    SynthEngineState state;
+    std::string sample;
+  };
+  std::array<std::optional<ForeignTrack>, kSynthTrackCount> foreign{};
 
   static std::array<std::uint8_t, fx::kMasterParamCount> DefaultMasterFx()
   {

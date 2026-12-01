@@ -5,13 +5,37 @@
 
 namespace synth {
 
+// Project files store these numbers: a kind keeps its number for good. 1-4 are the 0.1.0 release's (the
+// screen calls them FM7, HERA, SAMPLE and DRUMS) and every firmware since knows them. The later engines
+// were numbered by the user on 2026-11-23 in the engine picker's order (5 Plaits, MACRO on screen; 6
+// Vocal; 7 Wave; 8 Chop; 9 SoundFont); they reach a project file only in its engine file (<name>.ccx,
+// ProjectStorage.h), never on a .ccproj's TRACK line, which older firmware would refuse.
 enum class SynthEngineKind {
   None,
   Dx7,
   Juno,
   Sampler,
   Drums = 4,
+  // One sample cut into slices: a pad plays a part of the file, never a pitch (ChopSynthEngine).
+  Chop = 8,
 };
+// One more than the highest kind: tables indexed by kind.
+inline constexpr std::size_t kSynthEngineKindCount = 9;
+// The kinds every firmware since 0.1.0 knows.
+constexpr bool IsLegacyEngineKind(SynthEngineKind kind)
+{
+  return kind == SynthEngineKind::Dx7 || kind == SynthEngineKind::Juno || kind == SynthEngineKind::Sampler || kind == SynthEngineKind::Drums;
+}
+// The kinds this firmware builds.
+constexpr bool IsKnownEngineKind(SynthEngineKind kind)
+{
+  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Chop;
+}
+// Engines whose track plays a file of the card (Samples/): the sampler and the chop.
+constexpr bool EnginePlaysSample(SynthEngineKind kind)
+{
+  return kind == SynthEngineKind::Sampler || kind == SynthEngineKind::Chop;
+}
 
 enum class OverlayPage {
   None,

@@ -68,6 +68,10 @@ public:
   // The app is going away, not the takes: a recording ends as a take and the files stay.
   void KeepTakesOnCard();
   SamplerTrackUiState BuildUiState(std::size_t trackIndex) const;
+  // How loud `columns` equal stretches of [firstFrame, lastFrame) of the track's sample are, 0..255
+  // (the chop's waveform at any zoom). Measured for a sample in RAM; for one played from the card, the
+  // stretches looked at when it was loaded (a chop's) or nothing. False without a sample.
+  bool WaveformPeaks(std::size_t trackIndex, std::size_t firstFrame, std::size_t lastFrame, std::uint8_t* peaks, std::size_t columns) const;
   bool Previewing(std::size_t trackIndex) const;
   // The track the microphone is recording for, -1 when it is off.
   int RecordingTrack() const { return activeRecordingTrack_; }
@@ -90,12 +94,28 @@ private:
     audio::SharedSampleBuffer currentFrames;
     std::uint32_t currentSampleRate = audio::kSampleRate;
     std::string pendingDeleteFileName;
+    // A chop's sample on the card: a look at it every 1/kOverviewBins, taken when it was loaded (PSRAM).
+    std::unique_ptr<std::uint8_t[]> overview;
     bool trimResetPending = false;
+    // The engine plays a sample file and its track records takes: the sampler or the chop (its take kept
+    // whole: the chop has no start and end of its own, EVEN cuts a part out).
     bool isSampler = false;
+    bool chop = false;  // the chop: a file on the card gets an overview for its pages (BuildOverview)
     std::uint8_t previewNote = 60;
     std::chrono::steady_clock::time_point previewTickAt{};
   };
 
+  static constexpr std::size_t kOverviewBins = 256;
+  static constexpr std::size_t kOverviewProbeFrames = 256;
+  static constexpr std::size_t kPeakReadsPerColumn = 256;
+  struct PeakCache {
+    const audio::SampleBuffer* buffer = nullptr;
+    std::size_t first = 0;
+    std::size_t last = 0;
+    std::size_t columns = 0;
+    std::array<std::uint8_t, 240> peaks{};
+  };
+  void BuildOverview(TrackState& state);
   bool IsValidSamplerTrack(std::size_t trackIndex) const;
   bool CanReplaceSample(std::size_t trackIndex);
   bool FileUsedByOtherTrack(std::size_t trackIndex, std::string_view fileName) const;
@@ -110,6 +130,9 @@ private:
   void RemoveTakeFile(std::size_t trackIndex);
 
   std::array<TrackState, kSynthTrackCount> tracks_{};
+  // WaveformPeaks' last two answers: the screen asks every frame, and a page turn draws two pages.
+  mutable std::array<PeakCache, 2> peakCache_{};
+  mutable std::size_t peakCacheNext_ = 0;
   int recordGainDb_ = kDefaultRecordGainDb;
   int activeRecordingTrack_ = -1;
   std::FILE* takeFile_ = nullptr;

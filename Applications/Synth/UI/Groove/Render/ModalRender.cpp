@@ -153,10 +153,13 @@ void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)
 
 void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
 {
-  static constexpr std::array<const char*, 4> kDetails{{"6-OPERATOR FM", "ANALOG POLY", "SAMPLE PLAYER", "808 DRUM KIT"}};
-  for (std::size_t index = 0; index < modal.items.size() && index < 4; ++index)
+  static constexpr std::array<const char*, 5> kDetails{{"6-OPERATOR FM", "ANALOG POLY", "SAMPLE PLAYER", "808 DRUM KIT", "SLICED SAMPLE"}};
+  // Four to a row, each tile on its GRID key; what the one under the cursor is, and the warning, below.
+  const std::size_t shown = std::min(modal.items.size(), kGridCount - 2 * kGridColumns);
+  const std::size_t rows = (shown + kGridColumns - 1) / kGridColumns;
+  for (std::size_t index = 0; index < shown; ++index)
   {
-    const Rect cell = Cell(0, index);
+    const Rect cell = Cell(index / kGridColumns, index % kGridColumns);
     const bool selected = index == modal.cursor;
     const auto& item = modal.items[index];
     if (selected)
@@ -169,9 +172,9 @@ void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
     if (item.marked) g.DrawGlyph(cell.x + 3, cell.y + 15, Glyph::Check, selected ? kBlack : kTab);
   }
   if (modal.cursor < kDetails.size())
-    fx::DecodeText(g, Cell(1, 0).x, Cell(1, 0).y + 6, kDetails[modal.cursor], kDim, Font::Micro,
+    fx::DecodeText(g, Cell(rows, 0).x, Cell(rows, 0).y + 6, kDetails[modal.cursor], kDim, Font::Micro,
                    fx::Progress(animator.Now(), animator.ModalOpenedAt(), 400), static_cast<std::uint32_t>(modal.cursor) + animator.Now() / 50);
-  g.Text(Cell(2, 0).x, Cell(2, 0).y + 6, "THE TRACK SOUND IS REPLACED", kFaint);
+  g.Text(Cell(rows + 1, 0).x, Cell(rows + 1, 0).y + 6, "THE TRACK SOUND IS REPLACED", kFaint);
 }
 
 // SAMPLE RECORD keeps one layout in its three states. Row 0 is what the GRID's top row does: record
@@ -278,10 +281,20 @@ void DrawSampleRecord(Gfx& g, const Controller& controller)
     const bool hasEnd = engine != nullptr && engine->GetParameterInfo("sample.end", end);
     const Modal* modal = controller.TopModal();
     const std::uint8_t marker = modal != nullptr ? modal->trimMarker : 0;
-    widgets::ParamCell(g, Cell(0, 0), "START", hasStart ? engine->DescribeParameterValue("sample.start") : "--", hasStart ? start.value / 127.0f : -1.0f,
-                       marker == 0 ? CellStyle::Focused : CellStyle::Normal);
-    widgets::ParamCell(g, Cell(0, 1), "END", hasEnd ? engine->DescribeParameterValue("sample.end") : "--", hasEnd ? end.value / 127.0f : -1.0f,
-                       marker == 1 ? CellStyle::Focused : CellStyle::Normal);
+    if (controller.ChopTrack())
+    {
+      // A chop keeps its take whole and slices it like any file (EVEN cuts a part of it out later).
+      const Rect note = CellSpan(0, 0, 1, 2);
+      g.TextFit(note.x + 2, note.y + 4, note.width - 4, "WHOLE TAKE", kInk, Font::Small);
+      g.TextFit(note.x + 2, note.y + 15, note.width - 4, "SLICED AFTER SAVE", kDim);
+    }
+    else
+    {
+      widgets::ParamCell(g, Cell(0, 0), "START", hasStart ? engine->DescribeParameterValue("sample.start") : "--", hasStart ? start.value / 127.0f : -1.0f,
+                         marker == 0 ? CellStyle::Focused : CellStyle::Normal);
+      widgets::ParamCell(g, Cell(0, 1), "END", hasEnd ? engine->DescribeParameterValue("sample.end") : "--", hasEnd ? end.value / 127.0f : -1.0f,
+                         marker == 1 ? CellStyle::Focused : CellStyle::Normal);
+    }
     widgets::ActionCell(g, Cell(0, 2), "PLAY", state.gridDown[2], kPlay);
     widgets::ActionCell(g, Cell(0, 3), "SAVE", state.gridDown[3], kTab);
     char length[24];
@@ -491,7 +504,8 @@ const char* ModalHint(const Controller& controller, const Modal& modal)
     {
       const auto sampler = controller.HostView().Sampler().BuildUiState(controller.State().track);
       if (sampler.recording) return "ENTER STOP   ESC CANCEL";
-      if (sampler.hasDraft) return "ENTER START/END   ESC DISCARD";
+      // A chop keeps its take whole: no trim to move, ENTER keeps it.
+      if (sampler.hasDraft) return controller.ChopTrack() ? "ENTER SAVE   ESC DISCARD" : "ENTER START/END   ESC DISCARD";
       return "ENTER RECORD   ESC CLOSE";
     }
     case ModalKind::None:

@@ -1,5 +1,7 @@
 #include "Applications/Synth/UI/Groove/GrooveController.h"
 
+#include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -184,6 +186,7 @@ std::string Controller::PageTab(Scene scene, std::size_t page) const
     }
     case Scene::Sequence:
       if (page == 0 && DrumLayout()) return "DRUMS";
+      if (page == 0 && ChopTrack() && View() == SeqView::Step) return "SLICES";
       if (page == 0) return View() == SeqView::Roll ? "ROLL" : "STEP";
       return page < kSequence.size() ? kSequence[page] : "";
     case Scene::Tape: return page < kTape.size() ? kTape[page] : "";
@@ -203,6 +206,13 @@ void Controller::ClampPages()
 
 bool Controller::PadNoteFor(std::size_t row, std::size_t column, int& note) const
 {
+  if (ChopTrack())
+  {
+    std::size_t slice = 0;
+    if (!ChopPadSlice(ChopSliceCount(), row, column, slice)) return false;
+    note = synth::ChopSliceNote(slice);
+    return true;
+  }
   return PadNote(state_.keyboard, ActiveKind(), row, column, note);
 }
 
@@ -581,10 +591,14 @@ void Controller::PressPad(std::size_t row, std::size_t column)
   const std::size_t voices = PadNotes(state_.keyboard, state_.chords[state_.track], ActiveKind(), note, chord);
   if (voices == 0) return;
   auto& sequencer = host_.Sequencer();
-  // On a drum track the row says how hard. On the drum page a pad also chooses what the GRID puts on
-  // the steps: this drum, this hard.
+  // On a drum track the row says how hard, and on a chop of eight slices (laid out as a kit). On the
+  // drum page a pad also chooses what the GRID puts on the steps: this drum, this hard.
   const bool drums = ActiveKind() == synth::SynthEngineKind::Drums;
-  const std::uint8_t velocity = drums ? kDrumRowVelocity[row] : state_.keyboard.velocity;
+  const bool chop = ChopTrack();
+  const bool rowVelocity = drums || (chop && ChopRowVelocity(ChopSliceCount()));
+  const std::uint8_t velocity = rowVelocity ? kDrumRowVelocity[row] : state_.keyboard.velocity;
+  // The slice a chop's pads play is the one its SLICE page edits and its SEQ GRID shows.
+  if (chop) state_.chopSlice[state_.track] = static_cast<std::uint8_t>(std::max(0, synth::ChopNoteSlice(note)));
   state_.padVelocity[index] = velocity;
   if (drums) state_.drumPadHits[column - kPadFirstColumn] = DrumHit{state_.now == 0 ? 1 : state_.now, static_cast<std::uint8_t>(row), velocity};
   // Selected steps (held or tapped) turn the pads into a note editor for them; on the drum machine a
@@ -597,18 +611,18 @@ void Controller::PressPad(std::size_t row, std::size_t column)
       state_.drumLane[state_.track] = static_cast<std::uint8_t>(column - kPadFirstColumn);
       state_.drumVelocity[state_.track] = velocity;
     }
-    else state_.noteLane[state_.track] = static_cast<std::uint8_t>(note);
+    else if (!chop) state_.noteLane[state_.track] = static_cast<std::uint8_t>(note);
     // The pad's notes as one: a chord goes in whole, or (any of it in a step) comes out whole when the
     // pad lets go untouched (held, ADD / SUB edit them alone).
-    editing = PadForSequence(index, note, chord.data(), voices, drums ? velocity : std::uint8_t{0});
+    editing = PadForSequence(index, note, chord.data(), voices, rowVelocity ? velocity : std::uint8_t{0});
   }
   const bool audition = !editing || !sequencer.Playing();
   state_.padNote[index] = static_cast<std::uint8_t>(note);
   state_.padChord[index] = chord;
   state_.padChordCount[index] = static_cast<std::uint8_t>(voices);
   state_.padTrack[index] = static_cast<std::uint8_t>(state_.track);
-  // Drums skip the arpeggiator: one hit per press.
-  state_.padArp[index] = audition && sequencer.GetArpSettings(state_.track).mode != synth::ArpMode::Off && ActiveKind() != synth::SynthEngineKind::Drums;
+  // Drums and slices skip the arpeggiator: one hit per press.
+  state_.padArp[index] = audition && sequencer.GetArpSettings(state_.track).mode != synth::ArpMode::Off && !drums && !chop;
   state_.lastTrackNoteAt[state_.track] = state_.now;
   if (!audition)
   {
@@ -866,6 +880,7 @@ void Controller::Tick(std::uint32_t nowMs)
 {
   state_.now = nowMs;
   OkTick();
+  KeepChopWindow();
   if (CellPickerActive()) ShowCellHud();
   if (synth::SynthSequencer::ConsumePatternMemoryFull()) ShowToast("MEMORY FULL - NOTE NOT WRITTEN", ToastKind::Error);
   auto& repeat = state_.repeat;
@@ -900,7 +915,8 @@ void Controller::Tick(std::uint32_t nowMs)
   if (modal != nullptr && modal->kind == ModalKind::SampleRecord)
   {
     const auto sampler = host_.Sampler().BuildUiState(state_.track);
-    if (host_.EngineKind(state_.track) != synth::SynthEngineKind::Sampler) CloseModal();
+    // The tracks that record: the sampler and the chop (its take kept whole).
+    if (!synth::EnginePlaysSample(host_.EngineKind(state_.track))) CloseModal();
     else if (sampler.needsName && !sampler.overwritePending && sampler.phase == synth::SamplerTrackPhase::Naming)
     {
       // A new recording takes the next free name and no field opens: renaming is in the sample list.
@@ -1039,8 +1055,11 @@ AdjustMeaning Controller::AdjustKeysMean() const
       case ModalKind::TextEntry:
         return AdjustMeaning::Erase;
       case ModalKind::Record:
-      case ModalKind::SampleRecord:
         return AdjustMeaning::Value;
+      case ModalKind::SampleRecord:
+        // The recording gain before a take; then a sampler's take is trimmed with them, a chop's is kept
+        // whole.
+        return ChopTrack() && host_.Sampler().BuildUiState(state_.track).hasDraft ? AdjustMeaning::None : AdjustMeaning::Value;
       default:
         return AdjustMeaning::None;
     }
@@ -1325,6 +1344,9 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
       enterAction = enterAction || page != kSetupFiles || !state_.projects.empty();
       break;
   }
+  // A chop's take has no trim: ADD / SUB do nothing there (AdjustKeysMean).
+  const bool chopTake = modal != nullptr && modal->kind == ModalKind::SampleRecord && ChopTrack() && host_.Sampler().BuildUiState(state_.track).hasDraft;
+  if (chopTake) adjustable = false;
   set(addKey, adjustable ? kLedHalf : kLedOff);
   set(subKey, adjustable ? kLedHalf : kLedOff);
   if (modal != nullptr && modal->kind == ModalKind::Confirm) set(enterKey, kLedFull, LedEffect::Blink);
@@ -1432,7 +1454,19 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
         const std::uint32_t pressed = state_.keyPressedAt[index];
         set(index, choice(pressed != 0 && state_.now - pressed < kLedPressFlashMs));
       }
-    if (state_.presetAudition.note != kNoNote) set(KeyIndex(kRows - 1, kPadFirstColumn), kLedFull);
+    // The pad that plays the audition's note (from the bottom left): the keyboard's lowest key, the
+    // first drum, a chop's picked slice.
+    if (state_.presetAudition.note != kNoNote)
+    {
+      bool found = false;
+      for (std::size_t row = kRows; row-- > 0 && !found;)
+        for (std::size_t column = kPadFirstColumn; column < kPadFirstColumn + kPadColumns && !found; ++column)
+        {
+          int note = 0;
+          found = PadNoteFor(row, column, note) && note == state_.presetAudition.note;
+          if (found) set(KeyIndex(row, column), kLedFull);
+        }
+    }
     finish();
     return;
   }
@@ -1535,6 +1569,15 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
       }
       int note = 0;
       if (!PadNoteFor(row, column, note)) continue;
+      if (kind == synth::SynthEngineKind::Chop)
+      {
+        // A slice: full while it sounds (held, in the selected step, under the playhead) and for the
+        // one the pads chose (what the SLICE page edits, what SEQ's GRID shows); half otherwise.
+        const bool chosen = synth::ChopNoteSlice(note) == static_cast<int>(ChopSlice()) &&
+                            (state_.scene == Scene::Instrument || (state_.scene == Scene::Sequence && page == 0 && modal == nullptr && !chordEditor));
+        set(index, choice(chosen || lit[static_cast<std::size_t>(note)] || IsChordNoteHeld(note)));
+        continue;
+      }
       const bool melodic = kind != synth::SynthEngineKind::Drums;
       if (melodic && keys.lock == ScaleLock::Mute && !InScale(keys, note)) continue;
       if (!melodic)
@@ -1551,9 +1594,10 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
   if (modal != nullptr)
   {
     if (modal->kind == ModalKind::SampleRecord)
-      for (std::size_t index = 0; index < 4; ++index) setGrid(index, choice(index < 2 && modal->trimMarker == index));
+      // A chop's take has no START and END (it is kept whole): only PLAY and SAVE are there.
+      for (std::size_t index = chopTake ? 2 : 0; index < 4; ++index) setGrid(index, choice(index < 2 && modal->trimMarker == index));
     if (modal->kind == ModalKind::EnginePicker)
-      for (std::size_t index = 0; index < modal->items.size() && index < 4; ++index) setGrid(index, choice(index == modal->cursor));
+      for (std::size_t index = 0; index < modal->items.size() && index < kGridCount; ++index) setGrid(index, choice(index == modal->cursor));
     if (modal->kind == ModalKind::Record)
     {
       const RecordState& rec = state_.record;

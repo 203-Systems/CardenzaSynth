@@ -1,4 +1,5 @@
 #include "Applications/Synth/UI/Groove/GrooveController.h"
+#include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "OS/Storage/DeviceSettings.h"
 
 #include <algorithm>
@@ -77,9 +78,30 @@ bool Controller::SlotValue(const Slot& slot, synth::SynthParameterInfo& info, st
   if (!slot.IsParameter()) return false;
   if (SettingValue(slot.id, info, text)) return true;
   const synth::ISynthEngine* engine = ActiveEngine();
-  if (engine == nullptr || !engine->GetParameterInfo(slot.id, info)) return false;
-  text = engine->DescribeParameterValue(slot.id);
+  const std::string id = EngineParameterId(slot.id);
+  if (engine == nullptr || !engine->GetParameterInfo(id, info)) return false;
+  text = engine->DescribeParameterValue(id);
+  // A chop's point says where it is in the sample, when there is one.
+  synth::ChopField field = synth::ChopField::Start;
+  std::size_t slice = 0;
+  if (!ChopTrack() || !synth::ParseChopParameterId(id, slice, field) || (field != synth::ChopField::Start && field != synth::ChopField::End)) return true;
+  const auto sample = host_.Sampler().BuildUiState(state_.track);
+  if (sample.hasSample && sample.sampleRate > 0)
+  {
+    const auto frame = static_cast<long long>(sample.frameCount) * info.value / synth::kChopPositionMax;
+    const long long millis = frame * 1000 / sample.sampleRate;
+    char seconds[24];
+    std::snprintf(seconds, sizeof(seconds), "%lld.%03lldS", millis / 1000, millis % 1000);
+    text = seconds;
+  }
   return true;
+}
+
+std::string Controller::EngineParameterId(const char* id) const
+{
+  synth::ChopField field = synth::ChopField::Start;
+  if (id != nullptr && ChopTrack() && synth::ParseChopFieldAlias(id, field)) return synth::ChopParameterId(ChopSlice(), field);
+  return id != nullptr ? std::string(id) : std::string();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -666,7 +688,7 @@ void Controller::SetCellParameter(std::size_t index, int value)
   if (slot != nullptr)
   {
     if (IsSetting(slot->id)) AdjustSetting(slot->id, value - info.value);
-    else if (synth::ISynthEngine* engine = ActiveEngine(); engine != nullptr && engine->SetParameterValue(slot->id, value)) MarkDirty();
+    else if (synth::ISynthEngine* engine = ActiveEngine(); engine != nullptr && engine->SetParameterValue(EngineParameterId(slot->id), value)) MarkDirty();
     return;
   }
   const std::size_t track = index % kGridColumns;
@@ -736,10 +758,78 @@ void Controller::InstrumentAdjust(int delta, bool coarse)
   }
   synth::ISynthEngine* engine = ActiveEngine();
   synth::SynthParameterInfo info;
-  if (engine == nullptr || !engine->GetParameterInfo(slot.id, info)) return;
+  const std::string id = EngineParameterId(slot.id);
+  if (engine == nullptr || !engine->GetParameterInfo(id, info)) return;
   int scaled = delta;
   if (coarse) scaled *= info.maxValue - info.minValue >= 40 ? 10 : 3;
-  if (engine->AdjustParameterValue(slot.id, scaled)) MarkDirty();
+  // A chop's point moves a pixel of the waveform on its page at a time, however far it is magnified.
+  synth::ChopField field = synth::ChopField::Start;
+  std::size_t slice = 0;
+  if (ChopTrack() && synth::ParseChopParameterId(id, slice, field) && (field == synth::ChopField::Start || field == synth::ChopField::End))
+  {
+    const ChopWindow& window = ChopView();
+    scaled *= std::max(1, (window.last - window.first) / kChopWaveformWidth);
+  }
+  if (engine->AdjustParameterValue(id, scaled)) MarkDirty();
+}
+
+void Controller::KeepChopWindow()
+{
+  if (!ChopTrack()) return;
+  const synth::ISynthEngine* engine = ActiveEngine();
+  synth::SynthParameterInfo start, end;
+  const std::size_t slice = ChopSlice();
+  if (engine == nullptr || !engine->GetParameterInfo(synth::ChopParameterId(slice, synth::ChopField::Start), start) ||
+      !engine->GetParameterInfo(synth::ChopParameterId(slice, synth::ChopField::End), end))
+    return;
+  ChopWindow& window = state_.chopWindow[state_.track];
+  const int length = end.value - start.value;
+  if (window.slice != static_cast<int>(slice) || window.last <= window.first)
+  {
+    // The slice with as much again around it, at least a sixty-fourth of the file.
+    const int span = std::clamp(length * 2, synth::kChopPositionMax / 64, synth::kChopPositionMax);
+    window.first = std::clamp((start.value + end.value - span) / 2, 0, synth::kChopPositionMax - span);
+    window.last = window.first + span;
+    window.slice = static_cast<int>(slice);
+    return;
+  }
+  // A point near an edge takes the window along, as it is.
+  const int span = window.last - window.first;
+  const int margin = span / 20;
+  const int low = std::min(start.value, end.value);
+  const int high = std::max(start.value, end.value);
+  if (high - low > span - 2 * margin)
+  {
+    // The slice outgrew it: fitted again.
+    window.slice = -1;
+    KeepChopWindow();
+    return;
+  }
+  int shift = 0;
+  if (low < window.first + margin) shift = low - margin - window.first;
+  else if (high > window.last - margin) shift = high + margin - window.last;
+  window.first = std::clamp(window.first + shift, 0, synth::kChopPositionMax - span);
+  window.last = window.first + span;
+}
+
+// Equal slices from the first slice's start to the last one's end: the quick way to cut a bar of a
+// longer file evenly.
+void Controller::ChopEven()
+{
+  synth::ISynthEngine* engine = ActiveEngine();
+  if (engine == nullptr || !ChopTrack()) return;
+  const std::size_t slices = ChopSliceCount();
+  synth::SynthParameterInfo first, last;
+  if (!engine->GetParameterInfo(synth::ChopParameterId(0, synth::ChopField::Start), first) ||
+      !engine->GetParameterInfo(synth::ChopParameterId(slices - 1, synth::ChopField::End), last))
+    return;
+  const synth::ChopPoints points = synth::ChopEvenPoints(first.value, last.value, slices);
+  // In order: each point lands at or past the one before, so none carries another away.
+  for (std::size_t index = 0; index < points.size(); ++index)
+    (void)engine->SetParameterValue(synth::ChopParameterId(index / 2, index % 2 == 0 ? synth::ChopField::Start : synth::ChopField::End), points[index]);
+  state_.chopWindow[state_.track].slice = -1;
+  MarkDirty();
+  ShowToast(std::to_string(slices) + " EVEN SLICES", ToastKind::Ok);
 }
 
 void Controller::InstrumentEnter()
@@ -761,7 +851,8 @@ void Controller::InstrumentEnter()
     if (info.value >= info.maxValue)
     {
       if (IsSetting(slot.id)) StepSetting(slot.id);
-      else if (synth::ISynthEngine* engine = ActiveEngine(); engine != nullptr && engine->SetParameterValue(slot.id, info.minValue)) MarkDirty();
+      else if (synth::ISynthEngine* engine = ActiveEngine(); engine != nullptr && engine->SetParameterValue(EngineParameterId(slot.id), info.minValue))
+        MarkDirty();
     }
     else InstrumentAdjust(1, false);
   }
@@ -779,7 +870,8 @@ void Controller::InstrumentReset()
   }
   synth::ISynthEngine* engine = ActiveEngine();
   synth::SynthParameterInfo info;
-  if (engine != nullptr && engine->GetParameterInfo(slot.id, info) && engine->SetParameterValue(slot.id, info.defaultValue))
+  const std::string id = EngineParameterId(slot.id);
+  if (engine != nullptr && engine->GetParameterInfo(id, info) && engine->SetParameterValue(id, info.defaultValue))
   {
     MarkDirty();
     ShowToast(std::string(slot.label) + " DEFAULT");
@@ -870,7 +962,7 @@ bool Controller::PadForSequence(std::size_t pad, int key, const std::uint8_t* no
   if (!sequencer.HasHeldSteps()) return false;
   PadEdit& edit = state_.padEdit[pad];
   edit.active = true;
-  edit.root = static_cast<std::uint8_t>(DrumTrack() ? key : SnapToScale(state_.keyboard, key));
+  edit.root = static_cast<std::uint8_t>(DrumTrack() || ChopTrack() ? key : SnapToScale(state_.keyboard, key));
   edit.velocity = velocity;
   edit.count = static_cast<std::uint8_t>(std::min(count, edit.notes.size()));
   std::copy(notes, notes + edit.count, edit.notes.begin());
@@ -910,7 +1002,7 @@ bool Controller::AdjustHeldPadNotes(int delta, bool coarse)
   UsePadEdits();
   auto& sequencer = host_.Sequencer();
   const synth::SequencerEditLane lane = sequencer.EditLane();
-  const auto name = [&](std::uint8_t note) { return DrumTrack() ? std::string(DrumName(note)) : NoteName(note); };
+  const auto name = [&](std::uint8_t note) { return DrumTrack() ? std::string(DrumName(note)) : ChopTrack() ? "S" + SliceName(note) : NoteName(note); };
   if (lane == synth::SequencerEditLane::Note)
   {
     MovePadNotes(pads.data(), padCount, delta, coarse);
@@ -940,8 +1032,9 @@ bool Controller::AdjustHeldPadNotes(int delta, bool coarse)
 // (NextKeyboardNote: a semitone, the next scale note on SCALE or with the scale lock on; FN: an
 // octave), past notes those steps already hold. A chord pad's notes become the next key's chord. On a
 // drum track a hit moves to the next drum of the kit in pad order (kDrumNotes; FN the same), past the
-// drums those steps already hold, and never off the kit. Stopped, the pad sounds where its notes went;
-// it keeps moving the same notes while it is down.
+// drums those steps already hold, and never off the kit; on a chop to the next slice in play (FN the
+// same), never off them. Stopped, the pad sounds where its notes went; it keeps moving the same notes
+// while it is down.
 void Controller::MovePadNotes(const std::size_t* heldPads, std::size_t padCount, int delta, bool coarse)
 {
   std::array<std::size_t, kRows * kPadColumns> pads{};
@@ -949,11 +1042,15 @@ void Controller::MovePadNotes(const std::size_t* heldPads, std::size_t padCount,
   std::copy(heldPads, heldPads + padCount, pads.begin());
   const int direction = delta > 0 ? 1 : -1;
   const bool drums = DrumTrack();
-  // Where a note is on the way: its pitch, or a drum's pad (-1: not a drum of the kit).
+  const bool chop = ChopTrack();
+  const bool lanes = drums || chop;
+  const int laneCount = drums ? static_cast<int>(kDrumNotes.size()) : static_cast<int>(ChopSliceCount());
+  const auto laneNote = [&](int lane) { return drums ? static_cast<int>(kDrumNotes[static_cast<std::size_t>(lane)]) : synth::ChopSliceNote(static_cast<std::size_t>(lane)); };
+  // Where a note is on the way: its pitch, or a drum's pad, a chop's slice (-1: none in play).
   const auto rank = [&](int note) {
-    if (!drums) return note;
-    for (std::size_t lane = 0; lane < kDrumNotes.size(); ++lane)
-      if (kDrumNotes[lane] == note) return static_cast<int>(lane);
+    if (!lanes) return note;
+    for (int lane = 0; lane < laneCount; ++lane)
+      if (laneNote(lane) == note) return lane;
     return -1;
   };
   // Up from the highest pad, down from the lowest: held pads never land on each other.
@@ -981,11 +1078,11 @@ void Controller::MovePadNotes(const std::size_t* heldPads, std::size_t padCount,
         bool found = false;
         while (!found)
         {
-          if (drums)
+          if (lanes)
           {
             const int lane = rank(next) + direction;
-            if (rank(next) < 0 || lane < 0 || lane >= static_cast<int>(kDrumNotes.size())) break;
-            next = kDrumNotes[static_cast<std::size_t>(lane)];
+            if (rank(next) < 0 || lane < 0 || lane >= laneCount) break;
+            next = laneNote(lane);
           }
           else next = coarse ? next + 12 * direction : NextKeyboardNote(state_.keyboard, next, direction);
           if (next < 0 || next > 127) break;
@@ -1012,13 +1109,15 @@ void Controller::MovePadNotes(const std::size_t* heldPads, std::size_t padCount,
         state_.padNote[pad] = edit.root;
         // The STEP view's GRID shows the row the note went to.
         if (drums) state_.drumLane[state_.track] = static_cast<std::uint8_t>(rank(root));
+        else if (chop) state_.chopSlice[state_.track] = static_cast<std::uint8_t>(rank(root));
         else state_.noteLane[state_.track] = edit.root;
       }
     }
     for (std::size_t voice = 0; voice < edit.count; ++voice)
-      names += (names.empty() ? "" : " ") + (drums ? std::string(DrumName(edit.notes[voice])) : NoteName(edit.notes[voice]));
+      names += (names.empty() ? "" : " ") +
+               (drums ? std::string(DrumName(edit.notes[voice])) : chop ? "S" + SliceName(edit.notes[voice]) : NoteName(edit.notes[voice]));
   }
-  ShowHud(drums ? "DRUM" : "NOTE", names);
+  ShowHud(drums ? "DRUM" : chop ? "SLICE" : "NOTE", names);
 }
 
 // The note page's step keys, as MatrixOS's sequencer has them: a step is selected while its key is
@@ -1043,10 +1142,10 @@ void Controller::StepKeyPress(std::size_t index)
   if (count > 0)
   {
     key.wrote = true;
-    // Drums go in as hard as the row of the pad that holds them; melodic notes at the track's
-    // new-note velocity.
+    // Drums (and a chop's eight slices) go in as hard as the row of the pad that holds them; melodic
+    // notes at the track's new-note velocity.
     std::array<std::uint8_t, kRows * kPadColumns> velocities{};
-    const bool drums = ActiveKind() == synth::SynthEngineKind::Drums;
+    const bool drums = ActiveKind() == synth::SynthEngineKind::Drums || (ChopTrack() && ChopRowVelocity(ChopSliceCount()));
     for (std::size_t held = 0; drums && held < count; ++held)
       for (std::size_t pad = 0; pad < state_.padNote.size(); ++pad)
         if (state_.padNote[pad] == notes[held] && state_.padTrack[pad] == state_.track)
@@ -1125,6 +1224,23 @@ void Controller::StopStepAudition()
 bool Controller::DrumTrack() const
 {
   return ActiveKind() == synth::SynthEngineKind::Drums;
+}
+
+bool Controller::ChopTrack() const
+{
+  return ActiveKind() == synth::SynthEngineKind::Chop;
+}
+
+std::size_t Controller::ChopSliceCount() const
+{
+  synth::SynthParameterInfo info;
+  const synth::ISynthEngine* engine = ActiveEngine();
+  return engine != nullptr && engine->GetParameterInfo(synth::kChopSlicesId, info) && info.value == 0 ? synth::kChopFewSlices : synth::kChopSliceCount;
+}
+
+std::size_t Controller::ChopSlice() const
+{
+  return std::min<std::size_t>(state_.chopSlice[state_.track], ChopSliceCount() - 1);
 }
 
 bool Controller::DrumLayout() const
@@ -1211,11 +1327,11 @@ void Controller::SequenceAdjust(int delta, bool coarse)
       if (state_.repeat.down && state_.repeat.padMove) return;
       if (ui.hasHeldSteps)
       {
-        // On a drum track the pads pick the drum: the NOTE lane does not move hits to pitches that
-        // are no drum (OK goes on to the length, velocity and timing).
-        if (DrumTrack() && ui.editLane == synth::SequencerEditLane::Note)
+        // On a drum track the pads pick the drum, on a chop the slice: the NOTE lane does not move
+        // hits to pitches that are none (OK goes on to the length, velocity, timing and hits).
+        if ((DrumTrack() || ChopTrack()) && ui.editLane == synth::SequencerEditLane::Note)
         {
-          ShowHud("NOTE", "PADS PICK DRUMS");
+          ShowHud("NOTE", DrumTrack() ? "PADS PICK DRUMS" : "PADS PICK SLICES");
           return;
         }
         if (sequencer.AdjustSelectedSteps(delta, coarse)) MarkDirty();
@@ -1754,10 +1870,12 @@ void Controller::Paste()
       ShowToast("SELECT STEPS TO PASTE");
       return;
     }
-    // A drum track sounds only its kit's pads: the other notes stay out (and are counted).
-    const bool drums = DrumTrack();
-    const auto report = sequencer.PasteStep(fromTrack, fromPattern, state_.clipboardStep, drums ? kDrumNotes.data() : nullptr,
-                                            drums ? kDrumNotes.size() : 0);
+    // A drum track sounds only its kit's pads, a chop its slices: the other notes stay out (and are
+    // counted).
+    std::array<std::uint8_t, synth::kChopSliceCount> keep{};
+    std::string kept;
+    const std::size_t keepCount = PasteKeeps(keep, kept);
+    const auto report = sequencer.PasteStep(fromTrack, fromPattern, state_.clipboardStep, keepCount != 0 ? keep.data() : nullptr, keepCount);
     const std::string step = "STEP " + std::to_string(state_.clipboardStep + 1);
     if (report.noMemory)
     {
@@ -1767,24 +1885,26 @@ void Controller::Paste()
     if (!report.pasted)
     {
       const std::string source = "T" + std::to_string(fromTrack + 1) + " " + step;
-      if (report.leftOut > 0) ShowToast(source + " HAS NO DRUMS", ToastKind::Error);
+      if (report.leftOut > 0) ShowToast(source + " HAS NO " + kept, ToastKind::Error);
       else if (report.notes == 0) ShowToast(source + " IS EMPTY");
       else ShowToast("SELECT OTHER STEPS");  // only the copied step itself is selected
       return;
     }
     MarkDirty();
-    if (report.leftOut > 0) ShowToast(step + " > " + here + " - " + std::to_string(report.leftOut) + " NOT DRUMS");
+    if (report.leftOut > 0) ShowToast(step + " > " + here + " - " + std::to_string(report.leftOut) + " NOT " + kept);
     else ShowToast(TrackPatternLabel(fromTrack, fromPattern) + " " + step + " > " + here, ToastKind::Ok);
     return;
   }
   // The pattern onto itself: nothing to do (the menu's tile is unusable).
   if (fromTrack == state_.track && fromPattern == pattern) return;
-  // A melody with none of the kit's drums is no paste for a drum track: said before anything is asked.
-  const bool drums = DrumTrack();
-  if (!sequencer.PastePatternPreview(fromTrack, fromPattern, pattern, drums ? kDrumNotes.data() : nullptr, drums ? kDrumNotes.size() : 0)
-           .pasted)
+  // A melody with none of the kit's drums is no paste for a drum track (nor one without slices for a
+  // chop): said before anything is asked.
+  std::array<std::uint8_t, synth::kChopSliceCount> keep{};
+  std::string kept;
+  const std::size_t keepCount = PasteKeeps(keep, kept);
+  if (!sequencer.PastePatternPreview(fromTrack, fromPattern, pattern, keepCount != 0 ? keep.data() : nullptr, keepCount).pasted)
   {
-    ShowToast(TrackPatternLabel(fromTrack, fromPattern) + " HAS NO DRUMS", ToastKind::Error);
+    ShowToast(TrackPatternLabel(fromTrack, fromPattern) + " HAS NO " + kept, ToastKind::Error);
     return;
   }
   // Over notes: they would be gone, so it asks first (danger), about this source and this pattern.
@@ -1801,10 +1921,12 @@ void Controller::Paste()
 
 void Controller::PastePatternNow(std::size_t fromTrack, std::size_t fromPattern, std::size_t pattern)
 {
-  // A drum track sounds only its kit's pads: the other notes stay out (and are counted).
-  const bool drums = DrumTrack();
-  const auto report = host_.Sequencer().PastePattern(fromTrack, fromPattern, pattern, drums ? kDrumNotes.data() : nullptr,
-                                                     drums ? kDrumNotes.size() : 0);
+  // A drum track sounds only its kit's pads, a chop its slices: the other notes stay out (and are
+  // counted).
+  std::array<std::uint8_t, synth::kChopSliceCount> keep{};
+  std::string kept;
+  const std::size_t keepCount = PasteKeeps(keep, kept);
+  const auto report = host_.Sequencer().PastePattern(fromTrack, fromPattern, pattern, keepCount != 0 ? keep.data() : nullptr, keepCount);
   const std::string from = TrackPatternLabel(fromTrack, fromPattern);
   const std::string to = TrackPatternLabel(state_.track, pattern);
   if (report.noMemory)
@@ -1814,12 +1936,31 @@ void Controller::PastePatternNow(std::size_t fromTrack, std::size_t fromPattern,
   }
   if (!report.pasted)
   {
-    ShowToast(report.leftOut > 0 ? from + " HAS NO DRUMS" : std::string("NOTHING TO PASTE"), ToastKind::Error);
+    ShowToast(report.leftOut > 0 ? from + " HAS NO " + kept : std::string("NOTHING TO PASTE"), ToastKind::Error);
     return;
   }
   MarkDirty();
-  if (report.leftOut > 0) ShowToast(from + " > " + to + " - " + std::to_string(report.leftOut) + " NOT DRUMS");
+  if (report.leftOut > 0) ShowToast(from + " > " + to + " - " + std::to_string(report.leftOut) + " NOT " + kept);
   else ShowToast(from + " > " + to, ToastKind::Ok);
+}
+
+std::size_t Controller::PasteKeeps(std::array<std::uint8_t, synth::kChopSliceCount>& notes, std::string& noun) const
+{
+  if (DrumTrack())
+  {
+    std::copy(kDrumNotes.begin(), kDrumNotes.end(), notes.begin());
+    noun = "DRUMS";
+    return kDrumNotes.size();
+  }
+  if (ChopTrack())
+  {
+    const std::size_t count = ChopSliceCount();
+    for (std::size_t slice = 0; slice < count; ++slice) notes[slice] = static_cast<std::uint8_t>(synth::ChopSliceNote(slice));
+    noun = "SLICES";
+    return count;
+  }
+  noun.clear();
+  return 0;
 }
 
 void Controller::Clear()
@@ -2041,6 +2182,12 @@ MenuItems Controller::Menu() const
         put(9, MenuAction::SampleRecord, "RECORD", "SAMPLE");
         put(10, MenuAction::SamplePreview, "PREVIEW", "SAMPLE");
       }
+      if (ChopTrack())
+      {
+        put(8, MenuAction::SampleFiles, "SAMPLES", "FILES");
+        put(9, MenuAction::ChopEven, "EVEN", "INTO " + std::to_string(ChopSliceCount()));
+        put(10, MenuAction::SampleRecord, "RECORD", "SAMPLE");
+      }
       break;
     }
     case Scene::Sequence:
@@ -2192,6 +2339,9 @@ void Controller::RunMenuAction(const MenuItem& item)
     case MenuAction::SampleFiles: RunSlotAction(SlotAction::SampleFile); break;
     case MenuAction::SampleRecord: RunSlotAction(SlotAction::SampleRecord); break;
     case MenuAction::SamplePreview: RunSlotAction(SlotAction::SamplePreview); break;
+    case MenuAction::ChopEven:
+      OpenConfirm(ConfirmPurpose::ChopEven, "EVEN SLICES?", "THE SLICE POINTS ARE REPLACED", true);
+      break;
     case MenuAction::Default:
     case MenuAction::Capture: FnEnter(); break;
     case MenuAction::SongMode: TogglePlayMode(); break;

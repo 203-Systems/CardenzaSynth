@@ -84,6 +84,7 @@ public:
   std::uint8_t MasterVolume() const override;
   float TrackActivity(std::size_t track) const override;
   float OutputPeak() const override;
+  std::int32_t ChopPlayhead(std::size_t track) const override;
   void SetMasterFx(std::size_t param, int value) override;
   int MasterFx(std::size_t param) const override;
   float FxReturnLevel(std::size_t bus) const override;
@@ -222,7 +223,7 @@ private:
   std::uint32_t (*clock_)() = nullptr;
   HeapProbe heapProbe_ = nullptr;
   // By SynthEngineKind: the most an engine of the kind gave back when destroyed (0 = none yet).
-  std::array<std::size_t, 5> engineBytes_{};
+  std::array<std::size_t, synth::kSynthEngineKindCount> engineBytes_{};
   synth::SynthRack rack_;
   synth::SamplerManager sampler_;
   synth::SynthSequencer sequencer_;
@@ -230,6 +231,12 @@ private:
   groove::Animator animator_;
   std::array<std::uint8_t, synth::kSynthTrackCount> levels_{{100, 100, 100, 100}};
   std::array<std::uint8_t, synth::kSynthTrackCount> pans_{{64, 64, 64, 64}};
+  // Tracks a later firmware saved with an engine this one does not have (ProjectData::foreign), and the
+  // fallback each one loaded as: kept while the track stays that.
+  std::array<std::optional<synth::ProjectData::ForeignTrack>, synth::kSynthTrackCount> foreign_{};
+  std::array<synth::SynthEngineKind, synth::kSynthTrackCount> foreignFallbackKind_{};
+  std::array<synth::SynthEngineState, synth::kSynthTrackCount> foreignFallback_{};
+  std::array<std::string, synth::kSynthTrackCount> foreignFallbackSample_{};
   std::array<bool, synth::kSynthTrackCount> muted_{};
   std::array<bool, synth::kSynthTrackCount> soloed_{};
   // SELECT as last written to the app settings, to notice changes cheaply every tick.
