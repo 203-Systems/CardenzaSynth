@@ -44,6 +44,9 @@ enum class PageGraphic : std::uint8_t {
   Waveform,
   ChopFile,          // chop SAMPLE: the whole file and its slices
   ChopSlice,         // chop SLICE: the picked slice, magnified, with its start and end
+  PlaitsOsc,         // MACRO OSC: the model, what its three macro controls do and where they stand, OUT / AUX
+  PlaitsGate,        // MACRO LPG: the low-pass gate over a note (held open, or struck)
+  PlaitsMod,         // MACRO MOD: the internal envelope and how far it moves pitch, TIMBRE and MORPH
   DrumPads,
   FxChain,           // track insert chain and sends
   Chord,             // INSTR CHORD: the chord one key plays, on a keyboard

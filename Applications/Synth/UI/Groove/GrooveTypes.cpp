@@ -180,8 +180,9 @@ std::size_t PadNotes(const KeyboardSettings& settings, const ChordSettings& shap
 }
 
 // The engines' names on screen (the user, 2026-11-23 and 2026-12-01): FM7 for the DX7, HERA for the Juno,
-// SAMPLE for the sampler, CHOP for the chop, SFONT for the SoundFont, short enough for an engine picker tile. Only the screen says them: the code,
-// preset folders (Presets/DX7, Juno, Sampler), preset ids and project files keep the original names.
+// SAMPLE for the sampler, CHOP for the chop, MACRO for Plaits, SFONT for the SoundFont, short enough for an engine picker
+// tile. Only the screen says them: the code, preset folders (Presets/DX7, Juno, Sampler, Plaits), preset ids and project
+// files keep the original names.
 std::string_view EngineShortName(synth::SynthEngineKind kind)
 {
   switch (kind)
@@ -190,6 +191,7 @@ std::string_view EngineShortName(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Juno: return "HERA";
     case synth::SynthEngineKind::Sampler: return "SAMPLE";
     case synth::SynthEngineKind::Drums: return "DRUMS";
+    case synth::SynthEngineKind::Plaits: return "MACRO";
     case synth::SynthEngineKind::Chop: return "CHOP";
     case synth::SynthEngineKind::SoundFont: return "SFONT";
     case synth::SynthEngineKind::None:
@@ -205,10 +207,27 @@ std::string_view EngineCode(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Juno: return "HRA";
     case synth::SynthEngineKind::Sampler: return "SMP";
     case synth::SynthEngineKind::Drums: return "DRM";
+    case synth::SynthEngineKind::Plaits: return "MAC";
     case synth::SynthEngineKind::Chop: return "CHP";
     case synth::SynthEngineKind::SoundFont: return "SF2";
     case synth::SynthEngineKind::None:
     default: return "---";
+  }
+}
+
+std::string_view EngineDetail(synth::SynthEngineKind kind)
+{
+  switch (kind)
+  {
+    case synth::SynthEngineKind::Dx7: return "6-OPERATOR FM";
+    case synth::SynthEngineKind::Juno: return "ANALOG POLY";
+    case synth::SynthEngineKind::Sampler: return "SAMPLE PLAYER";
+    case synth::SynthEngineKind::Drums: return "808 DRUM KIT";
+    case synth::SynthEngineKind::Plaits: return "MACRO OSCILLATOR  24 MODELS";
+    case synth::SynthEngineKind::Chop: return "SLICED SAMPLE";
+    case synth::SynthEngineKind::SoundFont: return "SOUNDFONT (.SF2) PLAYER";
+    case synth::SynthEngineKind::None:
+    default: return {};
   }
 }
 

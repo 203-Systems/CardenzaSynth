@@ -135,6 +135,29 @@ constexpr std::array<InstrumentPage, 6> kSamplerPages{{
     kFxPage,
 }};
 
+// MACRO (Plaits): the oscillator model with its three macro controls, then its low-pass gate, then the
+// internal envelope's reach into pitch, TIMBRE and MORPH (the module's attenuverters with TRIG patched;
+// the envelope is the gate's DECAY). A melodic engine: CHORD and ARP come first.
+constexpr std::array<InstrumentPage, 7> kPlaitsPages{{
+    kVoicePage,
+    kChordPage,
+    kArpPage,
+    InstrumentPage{"MODEL", "OSC",
+                   {{P("osc.model", "MODEL"), P("osc.harmonics", "HARM"), P("osc.timbre", "TIMBRE"), P("osc.morph", "MORPH"),
+                     P("osc.aux", "AUX"), P("osc.tune", "TUNE"), P("amp.level", "LEVEL"), E(),
+                     E(), E(), E(), E(), E(), E(), E(), E()}},
+                   PageGraphic::PlaitsOsc, {2, 0, 2, 4}, 0},
+    InstrumentPage{"GATE", "LPG",
+                   {{P("lpg.mode", "ENV"), P("lpg.attack", "ATTACK"), P("lpg.decay", "DECAY"), P("lpg.colour", "COLOUR"),
+                     E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E()}},
+                   PageGraphic::PlaitsGate, {1, 0, 3, 4}, 0},
+    InstrumentPage{"ENV MOD", "MOD",
+                   {{P("mod.frequency", "PITCH"), P("mod.timbre", "TIMBRE"), P("mod.morph", "MORPH"), E(),
+                     E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E()}},
+                   PageGraphic::PlaitsMod, {1, 0, 3, 4}, 0},
+    kFxPage,
+}};
+
 // Drums play one drum per key: no chord, no arpeggiator.
 constexpr std::array<InstrumentPage, 3> kDrumPages{{
     kVoicePage,
@@ -196,6 +219,7 @@ InstrumentPageList InstrumentPagesFor(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Juno: return {kJunoPages.data(), kJunoPages.size()};
     case synth::SynthEngineKind::Sampler: return {kSamplerPages.data(), kSamplerPages.size()};
     case synth::SynthEngineKind::Drums: return {kDrumPages.data(), kDrumPages.size()};
+    case synth::SynthEngineKind::Plaits: return {kPlaitsPages.data(), kPlaitsPages.size()};
     case synth::SynthEngineKind::Chop: return {kChopPages.data(), kChopPages.size()};
     case synth::SynthEngineKind::SoundFont: return {kSoundFontPages.data(), kSoundFontPages.size()};
     case synth::SynthEngineKind::None:

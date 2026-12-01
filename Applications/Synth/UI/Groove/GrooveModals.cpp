@@ -356,10 +356,13 @@ void Controller::OpenEnginePicker()
   Modal modal;
   modal.kind = ModalKind::EnginePicker;
   const auto current = ActiveKind();
-  // Four to a row of the GRID (the title takes the first row): FM7 HERA SAMPLE DRUMS / CHOP SFONT.
-  const std::array<synth::SynthEngineKind, 6> kinds{{synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Juno,
+  // Four to a row of the GRID, in the order of their kinds (the user numbered them in the picker's
+  // order, 2026-11-23: FM7 HERA SAMPLE DRUMS / MACRO VOCAL WAVE CHOP / SFONT; the kinds this firmware
+  // has fill it in that order): FM7 HERA SAMPLE DRUMS / MACRO CHOP SFONT.
+  const std::array<synth::SynthEngineKind, 7> kinds{{synth::SynthEngineKind::Dx7, synth::SynthEngineKind::Juno,
                                                       synth::SynthEngineKind::Sampler, synth::SynthEngineKind::Drums,
-                                                      synth::SynthEngineKind::Chop, synth::SynthEngineKind::SoundFont}};
+                                                      synth::SynthEngineKind::Plaits, synth::SynthEngineKind::Chop,
+                                                      synth::SynthEngineKind::SoundFont}};
   for (std::size_t index = 0; index < kinds.size(); ++index)
   {
     modal.items.push_back({std::to_string(static_cast<int>(kinds[index])), std::string(EngineShortName(kinds[index])), kinds[index] == current});

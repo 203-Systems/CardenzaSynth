@@ -31,6 +31,7 @@
 #include "Devices/Device.h"
 #include "Devices/LedLight.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
+#include "Library/Synth/Audio/Plaits/PlaitsTrack.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "OS/MIDI/MIDI.h"
@@ -94,6 +95,9 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Drums: return 4 * 1024;
     // 90 parameters (sixteen slices of five) of about 100 bytes each.
     case synth::SynthEngineKind::Chop: return 10 * 1024;
+    // The engine's parameters and presets only: its voices are the audio runtime's (PlaitsTrack, in
+    // PSRAM), which looks for their memory itself and plays with fewer, or none, when it is short.
+    case synth::SynthEngineKind::Plaits: return 6 * 1024;
     // The engine's parameters and its list of the file's patches; a patch's regions and samples are
     // in PSRAM, within the track's budget (SoundFontSynthEngine), the voices are the runtime's.
     case synth::SynthEngineKind::SoundFont: return 6 * 1024;
@@ -674,6 +678,26 @@ void GrooveApp::Tick()
   CheckMissingNotice(now);
   KeepSessionCurrent(now);
   EndOrphanNotes(now);
+  CheckPlaitsVoices();
+}
+
+// A MACRO track plays with the voices its memory allowed (the audio side allocates them when it sets the
+// track up): fewer than four, or none and a silent track, is said in the log once. Its OSC page says
+// NO MEMORY.
+void GrooveApp::CheckPlaitsVoices()
+{
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    const auto voices = static_cast<std::int8_t>(PlaitsVoices(track));
+    if (voices == plaitsVoices_[track]) continue;
+    plaitsVoices_[track] = voices;
+    if (voices < 0)
+      std::printf("Groove: T%u macro: no memory for its voices, the track is silent (psram %u free)\n", static_cast<unsigned>(track + 1),
+                  static_cast<unsigned>(memory::SlowFree()));
+    else if (voices > 0 && voices < static_cast<int>(synth::audio::PlaitsTrack::kMaxVoices))
+      std::printf("Groove: T%u macro: memory for %d of its %u voices (psram %u free)\n", static_cast<unsigned>(track + 1), static_cast<int>(voices),
+                  static_cast<unsigned>(synth::audio::PlaitsTrack::kMaxVoices), static_cast<unsigned>(memory::SlowFree()));
+  }
 }
 
 // The MISSING FILES notice of the start closed (ENTER or ESC): its set is seen, and the autosave keeps
@@ -1187,6 +1211,11 @@ float GrooveApp::TrackActivity(std::size_t track) const
 std::int32_t GrooveApp::ChopPlayhead(std::size_t track) const
 {
   return synth::audio::ChopPlayhead(track);
+}
+
+int GrooveApp::PlaitsVoices(std::size_t track) const
+{
+  return EngineKind(track) == synth::SynthEngineKind::Plaits ? synth::audio::PlaitsVoiceCount(track) : 0;
 }
 
 float GrooveApp::OutputPeak() const

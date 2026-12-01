@@ -176,6 +176,7 @@ The official firmware and every third-party firmware are released the same way: 
 
 - **[M5Stack Cardputer](https://docs.m5stack.com/en/core/Cardputer)**: a wonderful project. It inspired the Cardenza and is why we set out to make it; thank you to the M5Stack team. The Cardenza is not compatible with M5Stack devices, and this firmware is built for the Cardenza only.
 - **[AMY](https://github.com/shorepine/amy)** (Brian Whitman and Daniel PW Ellis, MIT): the synthesis engine behind the four engines. We keep a branch of it, [203-Systems/amy](https://github.com/203-Systems/amy).
+- **[Plaits](https://github.com/pichenettes/eurorack)** (Emilie Gillet, MIT): the sound engine of the MACRO engine, its 24 models as she wrote them (`Library/third_party/eurorack`).
 - **[ESP-IDF](https://github.com/espressif/esp-idf)** and **[TinyUSB](https://github.com/hathach/tinyusb)**: the frameworks the firmware and its USB are built on.
 - **[Emscripten](https://emscripten.org)**: runs the same code in a browser, which is what the web simulator is.
 - **[Docusaurus](https://docusaurus.io)**: the Learn site.

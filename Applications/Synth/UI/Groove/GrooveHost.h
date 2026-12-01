@@ -92,6 +92,9 @@ public:
   virtual float OutputPeak() const = 0;
   // The frame of its sample a chop track plays now (its newest slice), -1 when none.
   virtual std::int32_t ChopPlayhead(std::size_t track) const = 0;
+  // A MACRO track's voices: 1 to 4; -1 when it found no memory for any (it is silent); 0 for another
+  // engine, or while the audio side still sets the track up.
+  virtual int PlaitsVoices(std::size_t track) const = 0;
 
   // Master effects, indexed by synth::fx::MasterParam (ranges in synth::fx::kMasterParams). They
   // belong to the project. Track inserts and sends are "fx.*" parameters of each track's engine.
