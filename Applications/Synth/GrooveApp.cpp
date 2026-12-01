@@ -24,6 +24,7 @@
 
 #include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
+#include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
 #include "Applications/Synth/Runtime/SynthStorage.h"
 #include "Applications/Synth/UI/Groove/Render/Gfx.h"
 #include "Applications/Synth/UI/Groove/Render/GrooveRenderer.h"
@@ -31,6 +32,7 @@
 #include "Devices/LedLight.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "OS/MIDI/MIDI.h"
 #include "OS/Storage/DeviceSettings.h"
 #include "OS/Storage/Settings.h"
@@ -92,6 +94,9 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Drums: return 4 * 1024;
     // 90 parameters (sixteen slices of five) of about 100 bytes each.
     case synth::SynthEngineKind::Chop: return 10 * 1024;
+    // The engine's parameters and its list of the file's patches; a patch's regions and samples are
+    // in PSRAM, within the track's budget (SoundFontSynthEngine), the voices are the runtime's.
+    case synth::SynthEngineKind::SoundFont: return 6 * 1024;
     case synth::SynthEngineKind::None:
     default: return 0;
   }
@@ -194,7 +199,8 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   // this app (a new device, or a run without a card) opens the demo instead of an empty project; tests
   // and tools that script the screens from an empty project boot with kNoFirstRunDemoArg.
   const bool demo = std::find(args.begin(), args.end(), kNoFirstRunDemoArg) == args.end();
-  if (!RestoreSessionState() && demo && synth::demo::IsFirstRun()) (void)OpenFirstRunDemo();
+  groove::MissingProjectFiles missing;
+  if (!RestoreSessionState(&missing) && demo && synth::demo::IsFirstRun()) (void)OpenFirstRunDemo();
   cardWasMounted_ = os::storage::CardMounted();
   if (cardWasMounted_)
   {
@@ -204,6 +210,15 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   // Without a card nothing is kept: said in a notice that waits for ENTER or ESC, so it is still there
   // when the boot animation ends.
   if (os::storage::CardMissingThisRun()) controller_.ShowNoCardNotice();
+  // The files the autosave names that the card does not have: the tracks wait for them, and the
+  // notice says which (it waits for ENTER or ESC too). Once for a set of them: the same files still
+  // missing at the next start show no notice (VOICE still says why a track is silent).
+  else
+  {
+    const std::uint32_t key = synth::MissingFilesKey(missing);
+    if (key == 0) missingSeen_ = 0;
+    else if (key != missingSeen_ && controller_.ShowMissingFiles(missing, true)) missingShown_ = key;
+  }
   initialized_ = true;
 }
 
@@ -283,12 +298,13 @@ synth::SessionInfo GrooveApp::NextSessionInfo()
   synth::SessionInfo info;
   info.name = view.projectName;
   info.dirty = view.dirty;
+  info.missingSeen = missingSeen_;
   info.generation = ++sessionGeneration_;
   if (info.generation == 0) info.generation = ++sessionGeneration_;  // 0 means none
   return info;
 }
 
-bool GrooveApp::RestoreSessionState()
+bool GrooveApp::RestoreSessionState(groove::MissingProjectFiles* missing)
 {
   // No card, no autosave. And none on it: nothing counted.
   synth::SessionInfo info;
@@ -302,7 +318,8 @@ bool GrooveApp::RestoreSessionState()
   std::string message;
   const bool found = synth::SessionStore::Load(info, project);
   sessionGeneration_ = std::max(sessionGeneration_, info.generation);
-  const bool restored = found && ReplaceSession(info.name, project, false, message, true);
+  const bool restored = found && ReplaceSession(info.name, project, false, message, true, missing);
+  if (found) missingSeen_ = info.missingSeen;
   std::printf("Groove: autosave generation %u: %s\n", static_cast<unsigned>(info.generation),
               restored ? "restored" : found ? message.c_str() : "unreadable");
   if (restored)
@@ -381,20 +398,36 @@ void GrooveApp::CheckCard(std::uint32_t now)
   if (take >= 0) controller_.ResumeTake(static_cast<std::size_t>(take));
 }
 
-// The samples the autosave names, for when it came back before the card did.
+// The files the autosave names (samples, SoundFont files), for when it came back before the card did.
+// A name stays until its file is there (saving keeps it meanwhile) or the track changes engine.
 void GrooveApp::ApplyPendingSamples()
 {
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
-    if (pendingSamples_[track].empty()) continue;
-    const std::string name = std::move(pendingSamples_[track]);
-    pendingSamples_[track].clear();
-    if (!synth::EnginePlaysSample(rack_.Slot(track).kind) || !sampler_.BuildUiState(track).sampleFileName.empty()) continue;
-    synth::SamplerManager::PreparedSample sample;
-    if (!synth::SamplerManager::PrepareSample(name, sample)) continue;
-    (void)sampler_.ApplySample(track, sample);
-    // The engine already carries the saved trim.
-    (void)sampler_.ConsumeTrimReset(track);
+    std::string& name = pendingSamples_[track];
+    if (name.empty()) continue;
+    if (auto* font = synth::SoundFontSynthEngine::From(rack_.Slot(track).engine.get()))
+    {
+      // The patch the track played waits in the engine: it comes back with its file.
+      if (!font->HasFont())
+      {
+        std::string message;
+        std::shared_ptr<synth::soundfont::Font> file = synth::OpenSoundFont(name, message);
+        if (!file) continue;
+        font->SetFont(std::move(file), name);
+        if (!font->RetryPatch() && !font->PatchWaits()) (void)font->LoadFirstPatch();
+      }
+      name.clear();
+      continue;
+    }
+    if (synth::EnginePlaysSample(rack_.Slot(track).kind) && sampler_.BuildUiState(track).sampleFileName.empty())
+    {
+      synth::SamplerManager::PreparedSample sample;
+      if (!synth::SamplerManager::PrepareSample(name, sample) || !sampler_.ApplySample(track, sample)) continue;
+      // The engine already carries the saved trim.
+      (void)sampler_.ConsumeTrimReset(track);
+    }
+    name.clear();
   }
 }
 
@@ -421,7 +454,7 @@ CardSessionWrite g_cardSession;
 std::uint32_t SessionFingerprint(const synth::SessionInfo& info, const synth::ProjectData& project)
 {
   std::uint32_t hash = synth::ProjectFingerprint(project);
-  for (const char c : info.name + (info.dirty ? "\n1" : "\n0")) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+  for (const char c : info.name + (info.dirty ? "\n1" : "\n0") + std::to_string(info.missingSeen)) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
   return hash | 1u;
 }
 
@@ -637,8 +670,35 @@ void GrooveApp::Tick()
   animator_.Update(controller_, now);
   StorePlaySettings();
   CheckCard(now);
+  CheckSoundFontLoads(now);
+  CheckMissingNotice(now);
   KeepSessionCurrent(now);
   EndOrphanNotes(now);
+}
+
+// The MISSING FILES notice of the start closed (ENTER or ESC): its set is seen, and the autosave keeps
+// that, so the next start does not show it again.
+void GrooveApp::CheckMissingNotice(std::uint32_t now)
+{
+  if (missingShown_ == 0 || controller_.MissingFilesShown()) return;
+  missingSeen_ = missingShown_;
+  missingShown_ = 0;
+  MarkSessionChanged(now);
+}
+
+void GrooveApp::CheckSoundFontLoads(std::uint32_t now)
+{
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    auto* font = synth::SoundFontSynthEngine::From(rack_.Slot(track).engine.get());
+    if (font == nullptr) continue;
+    const std::string failure = font->TakeLoadFailure();
+    if (failure.empty()) continue;
+    // The track went back to the patch it had: an autosave taken while the read was pending named the
+    // one that did not load.
+    MarkSessionChanged(now);
+    controller_.ReportTrackProblem(track, failure);
+  }
 }
 
 // The safety net under every path that starts a note: the audio side's notes against those someone
@@ -686,6 +746,8 @@ void GrooveApp::SyncSamplerTrim()
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
     const auto& slot = rack_.Slot(track);
+    // A sample chosen for a track that waited for its own: the one it waited for is not wanted any more.
+    if (!pendingSamples_[track].empty() && synth::EnginePlaysSample(slot.kind) && sampler_.HasSample(track)) pendingSamples_[track].clear();
     if (slot.kind != synth::SynthEngineKind::Sampler || slot.engine == nullptr) continue;
     if (sampler_.ConsumeTrimReset(track))
     {
@@ -783,12 +845,17 @@ void GrooveApp::RenderFrame()
 #endif
 }
 
+void GrooveApp::MarkSessionChanged(std::uint32_t now)
+{
+  if (!sessionChanged_) sessionChangedAt_ = now;
+  sessionChanged_ = true;
+}
+
 void GrooveApp::HandleMatrixKeyEvent(std::size_t row, std::size_t column, bool pressed)
 {
   const std::uint32_t now = NowMs();
   controller_.KeyEvent(row, column, pressed, now);
-  if (!sessionChanged_) sessionChangedAt_ = now;
-  sessionChanged_ = true;
+  MarkSessionChanged(now);
   lastKeyAt_ = now;
   keysHeld_ = pressed ? keysHeld_ + 1 : std::max(0, keysHeld_ - 1);
   // The lesson page follows every key, but not the ones it pressed itself.
@@ -847,7 +914,18 @@ bool GrooveApp::SwitchEngine(std::size_t track, synth::SynthEngineKind kind, std
   std::swap(slot.engine, engine);
   DropEngine(engine, slot.kind);
   slot.kind = kind;
+  // A file the track waited for was its old engine's.
+  pendingSamples_[track].clear();
   sampler_.OnTrackEngineChanged(track, kind);
+  // A SoundFont track starts with the first file on the card, so it sounds at once; without one it is
+  // silent and says where the files go (INSTR VOICE).
+  if (kind == synth::SynthEngineKind::SoundFont)
+  {
+    const std::vector<std::string> fonts = synth::ListSoundFonts();
+    std::string message;
+    if (!fonts.empty() && !SetSoundFont(track, fonts.front(), message))
+      std::printf("Groove: track %u: %s: %s\n", static_cast<unsigned>(track + 1), fonts.front().c_str(), message.c_str());
+  }
   return true;
 }
 
@@ -946,6 +1024,38 @@ void GrooveApp::SendSequencerMidi(void* context, std::size_t trackIndex, const m
   }
   else if (packet.status == midi::MidiStatus::ControlChange && (packet.data[1] == 120 || packet.data[1] == 123))
     synth::audio::AllNotesOff(trackIndex);
+}
+
+// ---------------------------------------------------------------------------------------------
+// SoundFont tracks
+
+std::vector<std::string> GrooveApp::ListSoundFonts() const
+{
+  return synth::ListSoundFonts();
+}
+
+bool GrooveApp::SetSoundFont(std::size_t track, const std::string& fileName, std::string& message)
+{
+  auto* engine = track < synth::kSynthTrackCount ? synth::SoundFontSynthEngine::From(rack_.Slot(track).engine.get()) : nullptr;
+  if (engine == nullptr)
+  {
+    message = "NOT A SOUNDFONT TRACK";
+    return false;
+  }
+  // The file as another track has it open already (one list of patches for both), or opened now.
+  std::shared_ptr<synth::soundfont::Font> font = synth::OpenSoundFont(fileName, message);
+  if (!font) return false;
+  // The same instrument of the new file when it has one there (a piano stays a piano).
+  unsigned bank = 0;
+  unsigned program = 0;
+  const bool hadPatch = engine->CurrentPatch(bank, program);
+  synth::audio::AllNotesOff(track);
+  engine->SetFont(std::move(font), fileName);
+  pendingSamples_[track].clear();
+  std::printf("Groove: track %u plays from %s\n", static_cast<unsigned>(track + 1), fileName.c_str());
+  if ((hadPatch && engine->LoadPatch(bank, program)) || engine->LoadFirstPatch()) return true;
+  message = engine->LoadMessage().empty() ? "NO PATCH LOADED" : engine->LoadMessage();
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1140,9 +1250,12 @@ bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth:
     // changes only: the rest is its preset's) is what the autosave and a project keep.
     if (const synth::SynthEngineState* kept = controller_.PresetPreviewKept(track)) project.engines[track] = *kept;
     else project.engines[track] = forSession ? slot.engine->CaptureChanges() : slot.engine->CaptureState();
-    project.samples[track] = sample.sampleFileName;
-    // Still waiting for the card it is on.
-    if (forSession && sample.sampleFileName.empty() && synth::EnginePlaysSample(slot.kind)) project.samples[track] = pendingSamples_[track];
+    // The track's file: a sample, or a SoundFont track's .sf2.
+    const auto* font = synth::SoundFontSynthEngine::From(slot.engine.get());
+    project.samples[track] = font != nullptr ? font->FontFileName() : sample.sampleFileName;
+    // A file not there (yet): an autosave and a saved project both keep its name until it comes back
+    // or the track gets another (MISSING FILES).
+    if (project.samples[track].empty() && synth::EngineNamesFile(slot.kind)) project.samples[track] = pendingSamples_[track];
     // A later firmware's track goes back as it came while the track is still the fallback it loaded.
     project.foreign[track].reset();
     if (foreign_[track] && slot.kind == foreignFallbackKind_[track] && project.samples[track] == foreignFallbackSample_[track])
@@ -1319,7 +1432,8 @@ std::unique_ptr<synth::ISynthEngine> GrooveApp::BuildEngine(synth::SynthEngineKi
   return engine;
 }
 
-bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& project, bool createNew, std::string& message, bool workingState)
+bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& project, bool createNew, std::string& message, bool workingState,
+                                groove::MissingProjectFiles* missing)
 {
   (void)name;
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
@@ -1404,14 +1518,28 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     }
     if (probe) DropEngine(probe, probe->Descriptor().kind);
   }
+  // The files the project names that are not on the card, for the MISSING FILES notice. Looked for
+  // only after a read failed: a file that is there and did not read (a damaged WAV) is not missing.
+  const auto listMissing = [&](const std::array<std::string, synth::kSynthTrackCount>& names) {
+    if (missing == nullptr) return;
+    for (std::size_t track = 0; track < names.size(); ++track)
+    {
+      if (names[track].empty() || !synth::EngineNamesFile(project.kinds[track])) continue;
+      const bool font = project.kinds[track] == synth::SynthEngineKind::SoundFont;
+      const std::string file = font ? names[track] : synth::SamplerManager::SampleFileName(names[track]);
+      const std::string folder = font ? synth::storage::SoundFontDirectory() : synth::storage::SampleDirectory();
+      if (!file.empty() && !os::storage::IsFile(os::storage::JoinPath(folder, file))) (*missing)[track] = file;
+    }
+  };
   std::array<synth::SamplerManager::PreparedSample, synth::kSynthTrackCount> samples;
   std::array<std::string, synth::kSynthTrackCount> pending;
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
-    if (project.samples[track].empty()) continue;
+    // A sampler's or a chop's sample (a SoundFont track's file is its font, below).
+    if (project.samples[track].empty() || !synth::EnginePlaysSample(project.kinds[track])) continue;
     bool shared = false;
     for (std::size_t previous = 0; previous < track; ++previous)
-      if (project.samples[previous] == project.samples[track])
+      if (!samples[previous].fileName.empty() && project.samples[previous] == project.samples[track])
       {
         samples[track] = samples[previous];
         shared = true;
@@ -1426,9 +1554,32 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
         project.samples[track].clear();
         continue;
       }
+      listMissing(project.samples);
       message = "SAMPLE MISSING";
       return false;
     }
+  }
+  // The files of the SoundFont tracks (tracks naming the same file share its list of patches). A patch
+  // itself is read when its engine takes the track, below.
+  std::array<std::shared_ptr<synth::soundfont::Font>, synth::kSynthTrackCount> fonts;
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    if (project.kinds[track] != synth::SynthEngineKind::SoundFont || project.samples[track].empty()) continue;
+    for (std::size_t previous = 0; previous < track && !fonts[track]; ++previous)
+      if (project.kinds[previous] == synth::SynthEngineKind::SoundFont && project.samples[previous] == project.samples[track]) fonts[track] = fonts[previous];
+    std::string why;
+    if (!fonts[track]) fonts[track] = synth::OpenSoundFont(project.samples[track], why);
+    if (fonts[track]) continue;
+    // The working state does not fall over a file that is not there: the track is silent and keeps
+    // its patch until the file comes back.
+    if (workingState)
+    {
+      pending[track] = project.samples[track];
+      continue;
+    }
+    listMissing(project.samples);
+    message = why == "FONT MISSING" || why.empty() ? std::string("FONT MISSING") : why;
+    return false;
   }
 
   // Nothing that can fail for a reason other than memory remains, and memory was checked: swap the
@@ -1438,10 +1589,32 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   sequencer_.SetRecordArmed(false);
   sequencer_.ClearSelectedSteps();
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track) sampler_.OnTrackEngineChanged(track, synth::SynthEngineKind::None);
+  // SoundFont patches the project does not play go back to the heap before its own are read: a patch is
+  // up to 512 KB of PSRAM, which the old and the new together may not have. One it plays too stays and
+  // is shared (OpenSoundFont). The output holds: the audio lets go of them at once.
+  bool letGo = false;
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    auto* old = synth::SoundFontSynthEngine::From(rack_.Slot(track).engine.get());
+    if (old == nullptr || old->LoadedPatchId().empty()) continue;
+    bool kept = false;
+    for (std::size_t other = 0; other < synth::kSynthTrackCount && !kept && !createNew; ++other)
+      kept = project.kinds[other] == synth::SynthEngineKind::SoundFont && project.samples[other] == old->FontFileName() &&
+             project.engines[other].basePresetId == old->LoadedPatchId();
+    if (!kept) letGo = old->LetGoOfPatch() || letGo;
+  }
+  if (letGo)
+  {
+    synth::audio::WarmUp();
+    synth::audio::CollectSoundFontPrograms();
+  }
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
     auto& slot = rack_.Slot(track);
     auto engine = BuildEngine(project.kinds[track], 0, true);
+    // A SoundFont track's file first: its patches are the presets the saved state names.
+    if (auto* font = synth::SoundFontSynthEngine::From(engine.get()); font != nullptr && fonts[track])
+      font->SetFont(fonts[track], project.samples[track]);
     if (engine && !createNew && !engine->RestoreState(project.engines[track]) && !workingState)
       std::printf("Groove: track %u lost its sound while loading\n", static_cast<unsigned>(track + 1));
     // Its values are in the engine now: they go back to the heap before the next track is built.
@@ -1449,6 +1622,9 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     if (!engine || !engine->CanReplace(*slot.engine))
     {
       std::printf("Groove: track %u kept its engine while loading\n", static_cast<unsigned>(track + 1));
+      // What it waited for, it still waits for; a SoundFont patch let go of above is read again.
+      pending[track] = pendingSamples_[track];
+      if (synth::SoundFontSynthEngine::From(slot.engine.get()) != nullptr) (void)slot.engine->RestoreState(slot.engine->CaptureState());
       sampler_.OnTrackEngineChanged(track, slot.kind);
       if (engine) DropEngine(engine, project.kinds[track]);
       continue;
@@ -1459,7 +1635,7 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     DropEngine(engine, slot.kind);
     slot.kind = project.kinds[track];
     sampler_.OnTrackEngineChanged(track, slot.kind);
-    if (!project.samples[track].empty()) (void)sampler_.ApplySample(track, samples[track]);
+    if (!project.samples[track].empty() && synth::EnginePlaysSample(slot.kind)) (void)sampler_.ApplySample(track, samples[track]);
     // The engine already carries the project's saved trim.
     (void)sampler_.ConsumeTrimReset(track);
   }
@@ -1472,6 +1648,7 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   pans_ = project.mixer.pan;
   ApplyMix();
   ApplyMasterFx(project.masterFx);
+  if (workingState) listMissing(pending);
   pendingSamples_ = std::move(pending);
   // A track of an engine a later firmware has and this one does not plays its fallback; what it was is
   // kept and saved back as long as the track stays that fallback (ProjectData::foreign).
@@ -1533,8 +1710,9 @@ bool GrooveApp::RestoreSessionPatterns()
   return restored;
 }
 
-bool GrooveApp::LoadProject(const std::string& name, groove::ProjectUiSettings& settings, std::string& message)
+bool GrooveApp::LoadProject(const std::string& name, groove::ProjectUiSettings& settings, std::string& message, groove::MissingProjectFiles* missing)
 {
+  if (missing != nullptr) *missing = {};
   if (!os::storage::CardPresent())
   {
     message = "NO SD CARD";
@@ -1555,13 +1733,13 @@ bool GrooveApp::LoadProject(const std::string& name, groove::ProjectUiSettings& 
   bool loaded = false;
   if (result == synth::ProjectResult::Ok)
   {
-    loaded = ReplaceSession(name, project, false, message);
+    loaded = ReplaceSession(name, project, false, message, false, missing);
     // NO MEMORY changed nothing yet: the room the current patterns and the effects hold may be what
     // is missing.
     if (!loaded && !cleared && message == "NO MEMORY" && MakeRoom(message))
     {
       cleared = true;
-      loaded = ReplaceSession(name, project, false, message);
+      loaded = ReplaceSession(name, project, false, message, false, missing);
     }
   }
   else if (result == synth::ProjectResult::NoMemory) message = "NO MEMORY";

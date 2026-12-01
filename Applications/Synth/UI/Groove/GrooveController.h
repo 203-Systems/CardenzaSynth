@@ -60,6 +60,7 @@ enum class ModalKind : std::uint8_t {
   SampleBrowser,
   SampleOptions,
   SampleRecord,
+  FontBrowser,  // SoundFont: the .sf2 files on the card
   Menu,    // a tap on FN: the menu of the screen underneath, kept open
   Record,  // SEQ: hold OK. Live recording, the note view and the captured takes
 };
@@ -303,6 +304,7 @@ enum class MenuAction : std::uint8_t {
   SampleRecord,
   SamplePreview,
   ChopEven,  // chop: equal slices from the first one's start to the last one's end
+  SoundFont,  // SoundFont: choose the .sf2 file
   // SEQ
   Copy,
   Paste,
@@ -428,6 +430,9 @@ struct PresetAudition {
   std::uint32_t offAt = 0;      // the note ends then
   std::uint8_t note = kNoNote;  // the note sounding; kNoNote = none
   std::uint8_t track = 0;
+  // A SoundFont patch on trial is read in the background: its note waits until it is there (or did
+  // not load: then none).
+  bool waitsForPatch = false;
 };
 
 struct UiState {
@@ -574,6 +579,15 @@ public:
   // The device started without a card: nothing will be saved. A notice until ENTER or ESC closes it,
   // so it is still there to read after the boot animation.
   void ShowNoCardNotice();
+  // The files a project or the autosave names that the card does not have, a row a track (MISSING
+  // FILES, waits for ENTER or ESC): `restored` the autosave, whose tracks wait for them, else a project
+  // that did not load. False when nothing is missing.
+  bool ShowMissingFiles(const MissingProjectFiles& missing, bool restored);
+  // The MISSING FILES notice is open (anywhere in the stack).
+  bool MissingFilesShown() const;
+  // Something a track was asked to do earlier failed (a SoundFont patch read in the background): a
+  // toast that names the track.
+  void ReportTrackProblem(std::size_t track, const std::string& text);
   void ComputeLeds(LedFrame& frame) const;
   // Levels only (no effects), for callers that do not animate.
   void ComputeLeds(std::array<std::uint8_t, kKeyCount>& levels) const;
@@ -794,6 +808,8 @@ private:
   // Each tick: the audition note ends on time (or when the browser is gone); a rested cursor puts its
   // preset on the track and plays the bottom-left pad's note with it.
   void PresetAuditionTick();
+  // The audition's note, on the preset that plays now.
+  void PlayAuditionNote();
   void EndPresetAuditionNote();
   // The browser closed: `restore` puts the track's own sound back (ESC, a scene change), otherwise it
   // is dropped (a preset was chosen, or another project replaced the track).
@@ -887,6 +903,10 @@ private:
   void OpenEnginePicker();
   void OpenSampleBrowser();
   void RefreshSampleBrowser();
+  // A SoundFont track: the .sf2 files on the card, and the one chosen (its patches become the track's
+  // presets).
+  void OpenFontBrowser();
+  void ApplySoundFont(const std::string& fileName);
   void OpenSampleRecord();
   void ModalAdjust(int delta, bool coarse);
   void ModalEnter();

@@ -1460,6 +1460,84 @@ void TestEngineFile() {
   for (const char* file : {"engines two.ccproj", "engines two.ccx", "engines.ccproj", "engines.ccx"}) std::filesystem::remove(projectDirectory / file);
 }
 
+// A SoundFont track (kind 9): the .ccproj holds a HERA pad named after the patch and no file (its
+// .sf2 is no sample a sampler could play), the engine file the track with its font's file name.
+void TestSoundFontEngineFile() {
+  using namespace synth;
+  auto sequencer = std::make_unique<SynthSequencer>();
+  ProjectData project;
+  project.sequence = sequencer->CaptureState();
+  for (std::size_t i = 0; i < kSynthTrackCount; ++i) {
+    project.kinds[i] = SynthEngineKind::Dx7;
+    project.engines[i] = {"dx7.rom1a.01", "dx7.rom1a.01", "Brass", {}};
+  }
+  project.kinds[1] = SynthEngineKind::SoundFont;
+  project.engines[1] = {"sf.0.5", "sf.0.5", "Short", {{"tone.cutoff", 60}, {"tune.coarse", 12}, {"fx.reverb", 40}}};
+  project.samples[1] = "Test Font.sf2";
+  assert(IsKnownEngineKind(SynthEngineKind::SoundFont) && !IsLegacyEngineKind(SynthEngineKind::SoundFont) && static_cast<int>(SynthEngineKind::SoundFont) == 9);
+  assert(EngineNamesFile(SynthEngineKind::SoundFont) && !EnginePlaysSample(SynthEngineKind::SoundFont));
+  assert(SaveProjectFile("fonts", project, true) == ProjectResult::Ok);
+  const auto path = projectDirectory / "fonts.ccproj";
+  const auto engines = projectDirectory / "fonts.ccx";
+  const std::string text = ReadText(path);
+  assert(text.find("\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"Short\" \"\"\nPARAM 0\nTRACK 2 ") != std::string::npos);
+  assert(text.find(".sf2") == std::string::npos && text.find("\"sf.") == std::string::npos);
+  const std::string engineText = ReadText(engines);
+  assert(engineText.find("CARDENZA_ENGINES 1\nTRACK 1 9 \"sf.0.5\" \"sf.0.5\" \"Short\" \"Test Font.sf2\" ") == 0);
+  assert(engineText.find("\nPARAM 3\n\"fx.reverb\" 40\n\"tone.cutoff\" 60\n\"tune.coarse\" 12\nEND\n") != std::string::npos);
+  ProjectData loaded;
+  assert(LoadProjectFile("fonts", loaded) == ProjectResult::Ok);
+  assert(loaded.kinds[1] == SynthEngineKind::SoundFont && loaded.engines[1].basePresetId == "sf.0.5" && loaded.samples[1] == "Test Font.sf2");
+  assert(loaded.engines[1].values.at("tone.cutoff") == 60 && !loaded.foreign[1] && loaded.kinds[0] == SynthEngineKind::Dx7);
+  // Without its engine file the fallback plays: a HERA pad, no file.
+  {
+    std::filesystem::remove(engines);
+    ProjectData alone;
+    assert(LoadProjectFile("fonts", alone) == ProjectResult::Ok && alone.kinds[1] == SynthEngineKind::Juno &&
+           alone.engines[1].basePresetId == "juno.a11" && alone.engines[1].presetName == "Short" && alone.samples[1].empty());
+    WriteText(engines, engineText);
+  }
+  // Older firmware that opened and saved it writes the HERA pad with all its parameters: the entry
+  // still matches. One that put another sound there keeps it.
+  {
+    std::string resaved = text;
+    const std::string bare = "\"Short\" \"\"\nPARAM 0\n";
+    resaved.replace(resaved.find(bare), bare.size(), "\"Short\" \"\"\nPARAM 2\n\"vcf.cutoff\" 64\n\"vca.level\" 100\n");
+    WriteText(path, resaved);
+    ProjectData opened;
+    assert(LoadProjectFile("fonts", opened) == ProjectResult::Ok && opened.kinds[1] == SynthEngineKind::SoundFont && opened.samples[1] == "Test Font.sf2");
+    std::string changed = text;
+    changed.replace(changed.find("\"juno.a11\" \"juno.a11\" \"Short"), 21, "\"juno.a68\" \"juno.a68\"");
+    WriteText(path, changed);
+    ProjectData other;
+    assert(LoadProjectFile("fonts", other) == ProjectResult::Ok && other.kinds[1] == SynthEngineKind::Juno && other.engines[1].basePresetId == "juno.a68");
+    WriteText(path, text);
+  }
+  // A firmware without the SoundFont engine (the chop's) keeps the entry as a later engine's and writes
+  // it back while the HERA pad is unchanged: the same entry, file name included.
+  {
+    std::string unknown = engineText;
+    unknown.replace(unknown.find("TRACK 1 9 "), 10, "TRACK 1 42 ");
+    WriteText(engines, unknown);
+    ProjectData later;
+    assert(LoadProjectFile("fonts", later) == ProjectResult::Ok && later.kinds[1] == SynthEngineKind::Juno && later.foreign[1] &&
+           later.foreign[1]->kind == 42 && later.foreign[1]->sample == "Test Font.sf2");
+    assert(SaveProjectFile("fonts", later, true) == ProjectResult::Ok && ReadText(engines) == unknown);
+    WriteText(engines, engineText);
+  }
+  // A SoundFont file on a .ccproj TRACK line of an engine that names no file is refused.
+  {
+    const SynthEngineKind kind = project.kinds[1];
+    const SynthEngineState state = project.engines[1];
+    project.kinds[1] = SynthEngineKind::Juno;
+    project.engines[1] = {"juno.a11", "juno.a11", "Pad", {}};
+    assert(SaveProjectFile("fonts", project, true) == ProjectResult::Invalid);
+    project.kinds[1] = kind;
+    project.engines[1] = state;
+  }
+  for (const char* file : {"fonts.ccproj", "fonts.ccx"}) std::filesystem::remove(projectDirectory / file);
+}
+
 void TestProjectVersion2() {
   using namespace synth;
   auto sequencer = std::make_unique<SynthSequencer>();
@@ -1818,6 +1896,7 @@ int main() {
   TestSongCueAndToggle();
   TestProjectVersion2();
   TestEngineFile();
+  TestSoundFontEngineFile();
   TestLargestProject();
   TestProjectSong();
   Output output; // Outlives the sequencer's final stop callback.

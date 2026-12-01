@@ -71,6 +71,8 @@ public:
   const synth::SamplerManager& Sampler() const override { return sampler_; }
   void PreviewSample(std::size_t track) override;
   std::vector<std::string> ListSamples() const override;
+  std::vector<std::string> ListSoundFonts() const override;
+  bool SetSoundFont(std::size_t track, const std::string& fileName, std::string& message) override;
   void SetTrackLevel(std::size_t track, std::uint8_t level) override;
   std::uint8_t TrackLevel(std::size_t track) const override;
   void SetTrackPan(std::size_t track, int pan) override;
@@ -92,7 +94,8 @@ public:
   std::vector<std::string> ListProjects() const override;
   groove::SaveResult SaveProject(const std::string& name, bool overwrite, const groove::ProjectUiSettings& settings, std::string& message) override;
   groove::SaveResult RenameProject(const std::string& from, const std::string& to, std::string& message) override;
-  bool LoadProject(const std::string& name, groove::ProjectUiSettings& settings, std::string& message) override;
+  bool LoadProject(const std::string& name, groove::ProjectUiSettings& settings, std::string& message,
+                   groove::MissingProjectFiles* missing = nullptr) override;
   bool NewProject(groove::ProjectUiSettings& settings, std::string& message) override;
   void SetLogging(bool on) override;
   bool Logging() const override;
@@ -129,7 +132,10 @@ private:
   void ApplyMix();
   void ApplyMasterFx(const std::array<std::uint8_t, synth::fx::kMasterParamCount>& values);
   void SyncSamplerTrim();
-  bool ReplaceSession(const std::string& name, synth::ProjectData& project, bool createNew, std::string& message, bool workingState = false);
+  // `missing`: the files the project names that are not on the card (a named project stops at them; the
+  // working state goes on without them and lists them).
+  bool ReplaceSession(const std::string& name, synth::ProjectData& project, bool createNew, std::string& message, bool workingState = false,
+                      groove::MissingProjectFiles* missing = nullptr);
   // Memory for engines. A plain allocation that fails ends the program, and a whole engine is many
   // of them (a DX7 is about 10 KB), so an engine is only built with room for it: the heap now, the
   // size of its kind (the most one gave back here when it was destroyed, an estimate before that),
@@ -159,6 +165,9 @@ private:
   // key may have changed something, so after a key the autosave is written once the keys rest, playing
   // or not, on the device's background task. Failures are tried again without starting the wait over.
   void KeepSessionCurrent(std::uint32_t now);
+  // Something changed without a key (a SoundFont patch that did not load went back): the autosave is
+  // due as after a key.
+  void MarkSessionChanged(std::uint32_t now);
   // The autosave written now, in the system loop. False without a card or when it failed.
   bool SaveSessionState();
   // Two projects do not always fit in RAM side by side. The current patterns go to the autosave on the
@@ -168,13 +177,15 @@ private:
   // when the autosave cannot be written (no card).
   bool MakeRoom(std::string& message);
   bool RestoreSessionPatterns();
-  bool RestoreSessionState();
+  bool RestoreSessionState(groove::MissingProjectFiles* missing = nullptr);
   // The first start (synth::demo::IsFirstRun): the demo project instead of an empty one, copied to
   // Projects/ with a card. False when it could not be opened (the empty project stays).
   bool OpenFirstRunDemo();
   bool Quiet(std::uint32_t now) const;
   void CheckCard(std::uint32_t now);
   void ApplyPendingSamples();
+  // A patch read in the background that did not load: its track went back, the screen says why.
+  void CheckSoundFontLoads(std::uint32_t now);
   static void SendSequencerMidi(void* context, std::size_t trackIndex, const midi::MidiPacket& packet);
 
   bool initialized_ = false;
@@ -197,6 +208,12 @@ private:
   bool cardWasMounted_ = false;
   int keysHeld_ = 0;
   std::array<std::string, synth::kSynthTrackCount> pendingSamples_;
+  // The MISSING FILES notice at the start shows a set of missing files once (the user, 2026-12):
+  // missingSeen_ is the set last seen (synth::MissingFilesKey, kept in the autosave's text), and while
+  // the notice is open missingShown_ is the set it shows, seen once it closes (CheckMissingNotice).
+  std::uint32_t missingSeen_ = 0;
+  std::uint32_t missingShown_ = 0;
+  void CheckMissingNotice(std::uint32_t now);
   std::uint32_t lastKeyAt_ = 0;
   void EndOrphanNotes(std::uint32_t now);
   std::uint32_t lastOrphanCheckAt_ = 0;

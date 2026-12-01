@@ -22,6 +22,7 @@ function(cardenza_collect_synth_app_cpp_sources root_dir out_var)
         ${root_dir}/Applications/Synth/Runtime/Sequencer/SynthSequencer.cpp
         ${root_dir}/Applications/Synth/Runtime/SynthRack.cpp
         ${root_dir}/Applications/Synth/Runtime/SynthStorage.cpp
+        ${root_dir}/Applications/Synth/Runtime/SoundFont/SoundFonts.cpp
     )
     cardenza_groove_ui_enabled(groove_ui)
     if(groove_ui)
@@ -73,6 +74,11 @@ function(cardenza_collect_synth_fx_cpp_sources root_dir out_var)
     set(sources
         ${root_dir}/Library/Synth/Audio/Fx/SynthFxDsp.cpp
         ${root_dir}/Library/Synth/Audio/SampleStream.cpp
+        ${root_dir}/Library/Synth/Audio/SoundFont/Sf2File.cpp
+        ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Program.cpp
+        ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Tables.cpp
+        ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Track.cpp
+        ${root_dir}/Library/Synth/Audio/SoundFont/Sf2Voice.cpp
     )
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()
@@ -96,6 +102,7 @@ function(cardenza_collect_synth_core_cpp_sources root_dir out_var)
         ${root_dir}/Library/Synth/Core/Engines/Juno/JunoSynthEngine.cpp
         ${root_dir}/Library/Synth/Core/PagedSynthEngine.cpp
         ${root_dir}/Library/Synth/Core/Engines/Sampler/SamplerSynthEngine.cpp
+        ${root_dir}/Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.cpp
         ${root_dir}/Library/Synth/Core/SynthEngineFactory.cpp
     )
     set(${out_var} ${sources} PARENT_SCOPE)

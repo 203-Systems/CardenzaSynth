@@ -9,6 +9,7 @@
 #include "Applications/Synth/UI/Groove/Render/Effects.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
 #include "Applications/Synth/UI/Groove/Render/Widgets.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 
 namespace groove::render {
 
@@ -111,27 +112,57 @@ constexpr int kButtonGap = 10;
 constexpr int kButtonWidth = (kPanelWidth - kButtonGap) / 2;
 
 // A notice: the title, the first line of the detail as the warning it is, the rest dim, and one way out.
-void DrawNotice(Gfx& g, const Modal& modal)
+// A notice with rows (MISSING FILES) lists them instead, a track and its file a row: a name too long
+// for the row scrolls, holding still a moment at either end, `age` after the notice opened.
+void DrawNotice(Gfx& g, const Modal& modal, std::uint32_t age)
 {
-  g.TextFit(kPanelX, kContentY + 14, kPanelWidth, modal.title, kInk, Font::Small);
-  std::string_view detail = modal.detail;
-  for (int line = 0; !detail.empty() && line < 2; ++line)
+  int buttonY = kContentY + 56;
+  if (!modal.items.empty())
   {
-    const std::size_t end = detail.find('\n');
-    g.TextFit(kPanelX, kContentY + 30 + line * 10, kPanelWidth, detail.substr(0, end), line == 0 ? kRec : kDim);
-    detail = end == std::string_view::npos ? std::string_view() : detail.substr(end + 1);
+    g.TextFit(kPanelX, kContentY + 5, kPanelWidth, modal.title, kRec, Font::Small);
+    const int nameX = kPanelX + 4 * Gfx::Advance(Font::Micro);
+    const std::size_t fit = static_cast<std::size_t>((kPanelX + kPanelWidth - nameX) / Gfx::Advance(Font::Micro));
+    int y = kContentY + 23;
+    for (const ListItem& row : modal.items)
+    {
+      g.Text(kPanelX, y, row.id, kDim);
+      std::string_view name = row.label;
+      if (name.size() > fit)
+      {
+        const std::size_t last = name.size() - fit;
+        const std::size_t tick = (age / 125) % (last + 17);
+        name.remove_prefix((std::min)(last, tick > 8 ? tick - 8 : 0));
+      }
+      g.Text(nameX, y, name.substr(0, fit), kInk);
+      y += 12;
+    }
+    buttonY = y + 5;
   }
-  const Rect ok{kPanelX, kContentY + 56, kButtonWidth, 26};
+  else
+  {
+    g.TextFit(kPanelX, kContentY + 14, kPanelWidth, modal.title, kInk, Font::Small);
+    std::string_view detail = modal.detail;
+    for (int line = 0; !detail.empty() && line < 2; ++line)
+    {
+      const std::size_t end = detail.find('\n');
+      g.TextFit(kPanelX, kContentY + 30 + line * 10, kPanelWidth, detail.substr(0, end), line == 0 ? kRec : kDim);
+      detail = end == std::string_view::npos ? std::string_view() : detail.substr(end + 1);
+    }
+  }
+  const Rect ok{kPanelX, buttonY, kButtonWidth, 26};
   g.Fill(ok, kInk);
   g.DrawGlyph(ok.x + 8, ok.y + 10, Glyph::Enter, kBlack);
   g.Text(ok.x + 20, ok.y + 9, "ENTER  OK", kBlack, Font::Micro);
+  // Beside the button, what the rows mean for the project (MISSING FILES: not loaded, or waiting).
+  if (!modal.items.empty() && !modal.detail.empty())
+    g.TextFit(ok.x + ok.width + kButtonGap, ok.y + 9, kPanelWidth - kButtonWidth - kButtonGap, modal.detail, kDim);
 }
 
 void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)
 {
   if (modal.confirmPurpose == ConfirmPurpose::Notice)
   {
-    DrawNotice(g, modal);
+    DrawNotice(g, modal, animator.Now() - animator.ModalOpenedAt());
     return;
   }
   const Color accent = modal.danger ? kRec : kInk;
@@ -153,7 +184,8 @@ void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)
 
 void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
 {
-  static constexpr std::array<const char*, 5> kDetails{{"6-OPERATOR FM", "ANALOG POLY", "SAMPLE PLAYER", "808 DRUM KIT", "SLICED SAMPLE"}};
+  static constexpr std::array<const char*, 6> kDetails{{"6-OPERATOR FM", "ANALOG POLY", "SAMPLE PLAYER", "808 DRUM KIT", "SLICED SAMPLE",
+                                                        "SOUNDFONT (.SF2) PLAYER"}};
   // Four to a row, each tile on its GRID key; what the one under the cursor is, and the warning, below.
   const std::size_t shown = std::min(modal.items.size(), kGridCount - 2 * kGridColumns);
   const std::size_t rows = (shown + kGridColumns - 1) / kGridColumns;
@@ -467,6 +499,7 @@ void ModalContent(Gfx& g, const Controller& controller, Animator& animator, cons
     case ModalKind::PresetBrowser:
     case ModalKind::SampleBrowser: DrawList(g, controller, animator, modal, true); break;
     case ModalKind::SampleOptions: DrawList(g, controller, animator, modal, false); break;
+    case ModalKind::FontBrowser: DrawList(g, controller, animator, modal, false); break;
     case ModalKind::EnginePicker: DrawEnginePicker(g, animator, modal); break;
     case ModalKind::SampleRecord: DrawSampleRecord(g, controller); break;
     case ModalKind::Menu: MenuContent(g, controller, animator, 1.0f); break;
@@ -494,7 +527,13 @@ const char* ModalHint(const Controller& controller, const Modal& modal)
       if (modal.confirmPurpose == ConfirmPurpose::Notice) return "ENTER OR ESC CLOSES";
       return modal.danger ? "ENTER CONFIRM   ESC KEEP" : "ENTER YES   ESC NO";
     case ModalKind::PresetBrowser:
+    {
+      // A SoundFont patch on trial is read from the card first.
+      const auto* font = synth::SoundFontSynthEngine::From(controller.HostView().Engine(controller.State().track));
+      if (font != nullptr && font->Loading()) return "LOADING PATCH   ESC BACK";
       return modal.search.empty() ? "ENTER LOAD PRESET  ESC BACK" : "ENTER LOAD  DEL ERASE  ESC CLEAR";
+    }
+    case ModalKind::FontBrowser: return "ENTER LOAD FONT   ESC BACK";
     case ModalKind::SampleBrowser: return "ENTER LOAD  FN+F SEARCH  FN+ENTER EDIT";
     case ModalKind::SampleOptions: return "ENTER CHOOSE   ESC BACK";
     case ModalKind::EnginePicker: return "GRID OR SUB ADD   ENTER SWITCH";

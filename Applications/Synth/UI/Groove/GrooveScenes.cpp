@@ -1,5 +1,7 @@
 #include "Applications/Synth/UI/Groove/GrooveController.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
+#include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
 #include "OS/Storage/DeviceSettings.h"
 
 #include <algorithm>
@@ -531,8 +533,11 @@ void Controller::LoadProjectNamed(const std::string& name)
   ProjectUiSettings settings;
   std::string message;
   ReleaseAllPads();
-  if (!host_.LoadProject(name, settings, message))
+  MissingProjectFiles missing;
+  if (!host_.LoadProject(name, settings, message, &missing))
   {
+    // Files the project names that the card does not have: which, by track (nothing changed).
+    if (ShowMissingFiles(missing, false)) return;
     ShowToast(message.empty() ? "LOAD FAILED" : message, ToastKind::Error);
     return;
   }
@@ -940,6 +945,7 @@ void Controller::RunSlotAction(SlotAction action)
       break;
     }
     case SlotAction::SamplePreview: host_.PreviewSample(state_.track); break;
+    case SlotAction::SoundFont: OpenFontBrowser(); break;
     case SlotAction::None:
     default: break;
   }
@@ -2188,6 +2194,9 @@ MenuItems Controller::Menu() const
         put(9, MenuAction::ChopEven, "EVEN", "INTO " + std::to_string(ChopSliceCount()));
         put(10, MenuAction::SampleRecord, "RECORD", "SAMPLE");
       }
+      // A SoundFont track's file (VOICE's FONT): the .sf2 whose patches are its presets.
+      if (const auto* font = synth::SoundFontSynthEngine::From(ActiveEngine()))
+        put(8, MenuAction::SoundFont, "FONT", font->HasFont() ? synth::SoundFontLabel(font->FontFileName()) : std::string("NONE"));
       break;
     }
     case Scene::Sequence:
@@ -2339,6 +2348,7 @@ void Controller::RunMenuAction(const MenuItem& item)
     case MenuAction::SampleFiles: RunSlotAction(SlotAction::SampleFile); break;
     case MenuAction::SampleRecord: RunSlotAction(SlotAction::SampleRecord); break;
     case MenuAction::SamplePreview: RunSlotAction(SlotAction::SamplePreview); break;
+    case MenuAction::SoundFont: RunSlotAction(SlotAction::SoundFont); break;
     case MenuAction::ChopEven:
       OpenConfirm(ConfirmPurpose::ChopEven, "EVEN SLICES?", "THE SLICE POINTS ARE REPLACED", true);
       break;

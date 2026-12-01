@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 
@@ -13,7 +14,13 @@ struct SessionInfo {
   // Counts the autosaves written (in the log lines); 0 is never written, so a text without it is not
   // one.
   std::uint32_t generation = 0;
+  // The files the autosave names that were not on the card when the user last saw the MISSING FILES
+  // notice for them (MissingFilesKey; 0: none): the same set is not shown again at the next start.
+  std::uint32_t missingSeen = 0;
 };
+
+// A key for a set of missing files (track and file name each): 0 for none.
+std::uint32_t MissingFilesKey(const std::array<std::string, kSynthTrackCount>& missing);
 
 // The one autosave: the working state on the SD card, in the app's Session folder (nothing is kept in
 // internal flash). autosave.ccproj is the project in the project file format, replaced atomically

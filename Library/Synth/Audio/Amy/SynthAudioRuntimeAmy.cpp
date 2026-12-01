@@ -5,6 +5,8 @@
 #include "Library/Synth/Core/Engines/Juno/JunoFactoryPresets.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/Drums/DrumsSynthEngine.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontParameters.h"
+#include "Library/Synth/Audio/SoundFont/Sf2Track.h"
 #include "Library/Synth/Audio/Amy/FactoryParameters.h"
 #include "Library/Synth/Audio/Fx/SynthFxDsp.h"
 
@@ -210,6 +212,20 @@ struct ChopParams {
   std::uint8_t lastSlice = 0;  // started last: its start stays on hand when the sample is on the card
 };
 
+// A SoundFont track (Library/Synth/Audio/SoundFont): its voices, the patch they play, the patch that
+// waits for them to fall silent, and what the track adds to every note (the engine's TONE page).
+struct SoundFontState {
+  sf2::Track track;
+  std::shared_ptr<const sf2::Program> program;
+  std::shared_ptr<const sf2::Program> next;
+  bool swapPending = false;
+  soundfont::ToneValues tone;
+  // What evens the patch's level out with the other engines' presets (SoundFontLevelGain), linear:
+  // the playing patch's, and the waiting one's.
+  float levelGain = 1.0f;
+  float nextLevelGain = 1.0f;
+};
+
 struct EngineState {
   SynthEngineKind kind = SynthEngineKind::None;
   bool configured = false;
@@ -227,6 +243,9 @@ struct EngineState {
   ChopParams chop{};
   std::array<SamplerVoice, kSamplerVoiceCount> samplerVoices{};
   std::uint64_t nextSamplerVoiceSerial = 1;
+  // A SoundFont track's voices and patch (about 2 KB, internal RAM: read for every frame), there only
+  // while the track is one. Without memory for it the track stays silent.
+  std::unique_ptr<SoundFontState> soundFont;
 };
 
 enum class PendingEventType {
@@ -234,6 +253,7 @@ enum class PendingEventType {
   SetPreset,
   SetParameter,
   SetSamplerFrames,
+  SetSoundFontProgram,
   NoteOn,
   NoteOff,
   AllNotesOff,
@@ -252,6 +272,7 @@ struct PendingEvent {
   int value = 0;
   std::string text;
   SharedSampleBuffer frames;
+  std::shared_ptr<const sf2::Program> program;
   std::uint32_t sampleRate = kSampleRate;
   float gain = 1.0f;
 };
@@ -306,6 +327,13 @@ std::size_t g_amyBlockCursor = kAmyFramesPerBlock;
 // last of it (some 30 KB of waiting notes in the stress test's "worst", 2026-11-04), after which AMY
 // could not set up an engine and the board restarted.
 std::deque<PendingEvent, memory::SlowAllocator<PendingEvent>> g_pendingEvents;
+
+// While a project is built the output holds still: the audio task fades out its last block and then
+// writes silence without the render lock, so the building thread applies its events (some 20 ms
+// each, heavy) at once and nothing runs dry; the first block after fades in.
+std::atomic<int> g_holdRequests{0};
+std::atomic<bool> g_outputHeld{false};
+
 std::mutex g_pendingEventMutex;
 std::mutex g_renderMutex;
 std::array<TrackMixState, kSynthTrackCount> g_trackMix{};
@@ -523,6 +551,14 @@ void UpdateSamplerFilter(SamplerParams& params)
 bool UsesAmy(SynthEngineKind kind)
 {
   return kind == SynthEngineKind::Dx7 || kind == SynthEngineKind::Juno || kind == SynthEngineKind::Drums;
+}
+
+// Tracks whose voices the runtime renders itself, after AMY's block, each into one mono signal that
+// takes the track's gain ramp, pan, inserts and sends: the sampler and the chop (SamplerVoice) and the
+// SoundFont (sf2::Track, in integers).
+bool RendersOwnVoices(SynthEngineKind kind)
+{
+  return EnginePlaysSample(kind) || kind == SynthEngineKind::SoundFont;
 }
 
 int VoiceCountFor(SynthEngineKind kind)
@@ -1588,8 +1624,118 @@ void PublishChopPlayheadNoLock(std::size_t engineIndex, const EngineState& engin
   g_chopPlayhead[engineIndex].store(frame, std::memory_order_relaxed);
 }
 
-// A sampler track's voices for `frames` frames (at most a block), added into `out` at the track's
-// level, which moves toward `target` frame by frame.
+// SoundFont tracks in the voice budget. Their voices render on the audio core after AMY's block, and
+// what one costs depends on its patch (filtered or not, how far it is pitched): what a voice of each
+// track costs a block is learnt from its renders, for the budget (KeepSoundFontWithinBudgetNoLock).
+// 0 until a track has rendered a whole block: not known, and not budgeted. A guess would either give
+// up a note of the first chord for nothing or mean nothing; one unbudgeted block is what the output
+// queue is for.
+std::array<float, kSynthTrackCount> g_soundFontVoiceMicros{};
+// A track's voices are a steady load: the estimate follows fast (a patch change too), a quarter of the
+// way a block.
+constexpr float kSoundFontCostGain = 0.25f;
+// What the SoundFont tracks took of the render call in progress (RenderStereoFrames): not overhead.
+float g_soundFontPhaseMicros = 0.0f;
+// The tracks that are SoundFont tracks, for the render model read from other threads.
+std::array<std::atomic<bool>, kSynthTrackCount> g_soundFontTrack{};
+
+std::int64_t VoiceClockMicros();
+
+// One render of a SoundFont track's `sounding` voices that took `spentMicros`, into its estimate.
+void LearnSoundFontVoiceCostNoLock(std::size_t track, std::int64_t spentMicros, std::size_t sounding, std::size_t frames)
+{
+  const float spent = static_cast<float>(spentMicros);
+  g_soundFontPhaseMicros += spent;
+  if (frames != kAmyFramesPerBlock || sounding == 0) return;
+  // One division a track and block, not per sample.
+  float& cost = g_soundFontVoiceMicros[track];
+  const float measured = spent / static_cast<float>(sounding);
+  cost = cost == 0.0f ? measured : cost + kSoundFontCostGain * (measured - cost);
+}
+
+// Patches the render thread lets go of (a newer one took over, the track became another engine, an
+// event came too late): they go back to the heap on the UI thread (CollectSoundFontPrograms), not
+// here, since a patch is a block for each of its samples. One producer at a time (whoever holds the
+// render lock), one consumer (the UI thread); the indices are 32-bit, the slots written by one side
+// only between them. When it is full, the patch is let go here after all.
+constexpr std::uint32_t kLetGoPrograms = 16;
+std::array<std::shared_ptr<const sf2::Program>, kLetGoPrograms> g_letGoPrograms;
+std::atomic<std::uint32_t> g_letGoHead{0};
+std::atomic<std::uint32_t> g_letGoTail{0};
+
+void LetGoOfProgramNoLock(std::shared_ptr<const sf2::Program>& program)
+{
+  if (!program) return;
+  const std::uint32_t head = g_letGoHead.load(std::memory_order_relaxed);
+  if (head - g_letGoTail.load(std::memory_order_acquire) >= kLetGoPrograms)
+  {
+    program.reset();
+    return;
+  }
+  g_letGoPrograms[head % kLetGoPrograms] = std::move(program);
+  g_letGoHead.store(head + 1, std::memory_order_release);
+}
+
+// The patch that waits takes over once the track's voices have faded out (sf2::Track::Silence, a
+// control step), or at once when `now` (nothing is heard: the output holds while a project is built,
+// and nothing renders that could fade them).
+void SwapSoundFontProgramNoLock(SoundFontState& state, bool now = false)
+{
+  if (!state.swapPending || (!now && state.track.Busy())) return;
+  state.track.SetProgram(state.next.get());
+  state.levelGain = state.nextLevelGain;
+  LetGoOfProgramNoLock(state.program);
+  state.program = std::move(state.next);
+  state.next.reset();
+  state.swapPending = false;
+}
+
+// A SoundFont patch's level evened out with the factory presets of the other engines, as
+// PresetLevels.inc evens theirs: a held middle C at velocity 110 at -18 dBFS loudness at the output,
+// its peak no higher than -6 dBFS, at the track's default TONE LEVEL (which trims by hand on top). The
+// patch says how loud it plays (sf2::Program::LevelRms / LevelPeak, from its samples when it was read);
+// the gain is what takes that there through the runtime's path (a voice at full scale is
+// kSamplerVoiceGain of the mix, the output stage kOutputGain). Cut as much as it takes, raised at most
+// 12 dB: a quiet patch, or a silent one, is not made a loud one. Linear, no pow: worked out when the
+// patch is handed over (SetSoundFontProgram), never per block.
+constexpr float kSoundFontTargetLoudness = 0.125893f;  // -18 dBFS
+constexpr float kSoundFontHighestPeak = 0.501187f;     // -6 dBFS
+constexpr float kSoundFontMostBoost = 3.981072f;       // +12 dB
+constexpr float kSoundFontLeastGain = 0.01f;           // -40 dB
+float SoundFontLevelGain(const sf2::Program* program)
+{
+  if (program == nullptr) return 1.0f;
+  constexpr float kDefaultTone = static_cast<float>(soundfont::kDefaultLevel * soundfont::kDefaultLevel) / (127.0f * 127.0f);
+  constexpr float kPath = kSamplerVoiceGain * kOutputGain * kDefaultTone;
+  const float loudness = program->LevelRms() * kPath;
+  const float peak = program->LevelPeak() * kPath;
+  float gain = kSoundFontMostBoost;
+  if (loudness > 0.0f) gain = (std::min)(gain, kSoundFontTargetLoudness / loudness);
+  if (peak > 0.0f) gain = (std::min)(gain, kSoundFontHighestPeak / peak);
+  return (std::max)(gain, kSoundFontLeastGain);
+}
+
+// A SoundFont track's voices add themselves here in integers; the sum goes to float once.
+std::array<std::int32_t, kAmyFramesPerBlock> g_soundFontMix{};
+
+// A SoundFont track's voices for `frames` frames into `voices` (zeroed): a voice at full level spans
+// the int16 range, the level the sampler plays that sample at.
+void RenderSoundFontVoicesNoLock(EngineState& engine, float* voices, std::size_t frames)
+{
+  const std::size_t sounding = engine.soundFont ? engine.soundFont->track.SoundingVoices() : 0;
+  if (sounding == 0) return;
+  const std::int64_t begin = VoiceClockMicros();
+  std::int32_t* sum = g_soundFontMix.data();
+  std::fill_n(sum, frames, 0);
+  engine.soundFont->track.Render(sum, frames);
+  // The patch's level evened out with the rest: one gain, the same multiply.
+  const float toMix = kSamplerVoiceGain / 32768.0f * engine.soundFont->levelGain;
+  for (std::size_t frame = 0; frame < frames; ++frame) voices[frame] = static_cast<float>(sum[frame]) * toMix;
+  LearnSoundFontVoiceCostNoLock(static_cast<std::size_t>(&engine - g_engines.data()), VoiceClockMicros() - begin, sounding, frames);
+}
+
+// A sampler, chop or SoundFont track's voices for `frames` frames (at most a block), added into `out`
+// at the track's level, which moves toward `target` frame by frame.
 std::array<float, kAmyFramesPerBlock> g_samplerVoiceMix{};
 
 // The track's voices at its level, the gain moving towards `target` frame by frame (in
@@ -1598,13 +1744,20 @@ const float* RenderSamplerVoicesNoLock(EngineState& engine, TrackMixState& track
 {
   float* voices = g_samplerVoiceMix.data();
   std::fill_n(voices, frames, 0.0f);
-  // The sampler's voices; a chop's are the same voices playing slices.
-  const bool chop = engine.kind == SynthEngineKind::Chop;
-  for (SamplerVoice& voice : engine.samplerVoices)
+  if (engine.kind == SynthEngineKind::SoundFont)
   {
-    if (!voice.active) continue;
-    if (chop) RenderChopVoiceBlock(engine.sampler, voice, voices, frames);
-    else RenderSamplerVoiceBlock(engine.sampler, voice, voices, frames);
+    RenderSoundFontVoicesNoLock(engine, voices, frames);
+  }
+  else
+  {
+    // The sampler's voices; a chop's are the same voices playing slices.
+    const bool chop = engine.kind == SynthEngineKind::Chop;
+    for (SamplerVoice& voice : engine.samplerVoices)
+    {
+      if (!voice.active) continue;
+      if (chop) RenderChopVoiceBlock(engine.sampler, voice, voices, frames);
+      else RenderSamplerVoiceBlock(engine.sampler, voice, voices, frames);
+    }
   }
   for (std::size_t frame = 0; frame < frames; ++frame)
   {
@@ -1670,6 +1823,12 @@ void ResetEngineNoLock(EngineState& engine, std::size_t engineIndex, SynthEngine
     release.num_voices = 0;
     amy_add_event(&release);
   }
+  // A SoundFont track's patches go back to the UI thread (CollectSoundFontPrograms).
+  if (engine.soundFont)
+  {
+    LetGoOfProgramNoLock(engine.soundFont->program);
+    LetGoOfProgramNoLock(engine.soundFont->next);
+  }
 
   engine = EngineState{};
   engine.kind = kind;
@@ -1677,6 +1836,15 @@ void ResetEngineNoLock(EngineState& engine, std::size_t engineIndex, SynthEngine
   engine.synthId = static_cast<int>(engineIndex) + 1;
   engine.patchNumber = DefaultPatchFor(kind);
   UpdateSamplerFilter(engine.sampler);
+  // A new kind's voices cost what they cost: learnt again.
+  g_soundFontVoiceMicros[engineIndex] = 0.0f;
+  if (kind == SynthEngineKind::SoundFont)
+  {
+    engine.soundFont.reset(new (std::nothrow) SoundFontState());
+    if (engine.soundFont) engine.soundFont->track.SetTone(soundfont::MakeTone(engine.soundFont->tone));
+    else std::printf("Groove: no memory for the SoundFont voices of track %u\n", static_cast<unsigned>(engineIndex + 1));
+  }
+  g_soundFontTrack[engineIndex].store(engine.soundFont != nullptr, std::memory_order_relaxed);
   if (kind == SynthEngineKind::Chop)
   {
     // The engine's own first preset (every value follows from it, ShouldSyncParameterOnPresetLoad).
@@ -1812,7 +1980,7 @@ void UpdateFxNoLock()
     // Every track with effects renders into its bus; without the memory an AMY track still gets its
     // sends (from AMY's mix), only its inserts are lost.
     const EngineState& engine = g_engines[track];
-    const bool needsBus = engine.configured && (UsesAmy(engine.kind) || EnginePlaysSample(engine.kind)) &&
+    const bool needsBus = engine.configured && (UsesAmy(engine.kind) || RendersOwnVoices(engine.kind)) &&
                           TrackFxRequested(track);
     if (needsBus && !g_fx.bus[track] && FxRoom(kAmyFramesPerBlock * sizeof(float)))
     {
@@ -1843,7 +2011,7 @@ void UpdateTrackRoutingNoLock()
     const bool hasBus = g_fx.bus[track] != nullptr;
     bool inserts = false;
     bool sends = false;
-    if (engine.configured && EnginePlaysSample(engine.kind))
+    if (engine.configured && RendersOwnVoices(engine.kind))
     {
       inserts = hasBus && (insertsWanted || sendsWanted);
     }
@@ -2089,9 +2257,32 @@ void ApplyPendingEvent(const PendingEvent& event)
           else if (event.text == kChopGainId) engine.sampler.sampleGain = std::clamp(event.value, 0, 127);
           break;
         }
+        case SynthEngineKind::SoundFont:
+          // For the notes that start from now on.
+          if (engine.soundFont && soundfont::SetToneValue(engine.soundFont->tone, event.text, event.value))
+            engine.soundFont->track.SetTone(soundfont::MakeTone(engine.soundFont->tone));
+          break;
         case SynthEngineKind::None:
         default:
           break;
+      }
+      break;
+    case PendingEventType::SetSoundFontProgram:
+      // A patch on its way to a track that is no SoundFont track any more is dropped. The voices fade
+      // out first (they read the old patch's samples); the new one takes over when they have. The
+      // patch the track plays, or already waits for, again (its engine synced for another reason)
+      // changes nothing: its notes go on.
+      if (engine.kind == SynthEngineKind::SoundFont && engine.soundFont &&
+          event.program != (engine.soundFont->swapPending ? engine.soundFont->next : engine.soundFont->program))
+      {
+        SoundFontState& state = *engine.soundFont;
+        // One that waited for the voices to fade is not wanted any more.
+        LetGoOfProgramNoLock(state.next);
+        state.next = event.program;
+        state.nextLevelGain = event.gain;
+        state.swapPending = true;
+        state.track.Silence();
+        SwapSoundFontProgramNoLock(state, g_outputHeld.load(std::memory_order_acquire));
       }
       break;
     case PendingEventType::SetSamplerFrames:
@@ -2147,6 +2338,30 @@ void ApplyPendingEvent(const PendingEvent& event)
         return;
       }
 
+      if (engine.kind == SynthEngineKind::SoundFont)
+      {
+        if (!engine.soundFont) return;
+        sf2::Track& track = engine.soundFont->track;
+        if (event.velocity == 0)
+        {
+          track.NoteOff(event.note);
+          return;
+        }
+        // While the next patch waits for the voices to fade, the track's events wait in the queue
+        // (DrainPendingEvents): this is not reached. Were it, the note is not heard.
+        if (engine.soundFont->swapPending)
+        {
+          g_lostUnheard.fetch_add(1, std::memory_order_relaxed);
+          return;
+        }
+        const std::uint32_t stolen = track.StolenHeld();
+        track.NoteOn(event.note, event.velocity);
+        // Every voice of the track held a note: this one took the oldest's.
+        g_lostStolen.fetch_add(track.StolenHeld() - stolen, std::memory_order_relaxed);
+        BumpTrackActivityNoLock(event.engineIndex, std::clamp(static_cast<float>(event.velocity) / 127.0f, 0.0f, 1.0f));
+        return;
+      }
+
       if (engine.kind == SynthEngineKind::Chop)
       {
         // A note that is no slice in play (a pattern from another engine) plays nothing.
@@ -2181,6 +2396,11 @@ void ApplyPendingEvent(const PendingEvent& event)
         return;
       }
 
+      if (engine.kind == SynthEngineKind::SoundFont)
+      {
+        if (engine.soundFont) engine.soundFont->track.NoteOff(event.note);
+        return;
+      }
       if (engine.kind == SynthEngineKind::Chop)
       {
         ReleaseChopNoteNoLock(engine, event.note);
@@ -2194,6 +2414,8 @@ void ApplyPendingEvent(const PendingEvent& event)
         ReleaseAllAmyNotesNoLock(engine);
         return;
       }
+      // A SoundFont track's notes are let go: each rings out as its patch says.
+      if (engine.soundFont) engine.soundFont->track.AllNotesOff();
 
       for (SamplerVoice& voice : engine.samplerVoices)
       {
@@ -2267,16 +2489,15 @@ bool HeavyEventFitsNoLock()
 #endif
 }
 
-// While a project is built the output holds still: the audio task fades out its last block and then
-// writes silence without the render lock, so the building thread applies its events (some 20 ms
-// each, heavy) at once and nothing runs dry; the first block after fades in.
-std::atomic<int> g_holdRequests{0};
-std::atomic<bool> g_outputHeld{false};
-
 // An engine set up or a preset loaded: AMY builds every voice of it again, 18-22 ms on the board (the
 // stress test, 2026-11-04), more than three blocks.
 bool HeavyEvent(const PendingEvent& event)
 {
+  // A SoundFont patch arrives on its own (SetSoundFontProgram, read from the card by another thread):
+  // its preset builds no voices here.
+  if (event.type == PendingEventType::SetPreset && event.engineIndex < g_engines.size() &&
+      g_engines[event.engineIndex].kind == SynthEngineKind::SoundFont)
+    return false;
   return event.type == PendingEventType::EnsureEngine || event.type == PendingEventType::SetPreset;
 }
 
@@ -2295,6 +2516,10 @@ bool DrainPendingEvents(std::int64_t budgetMicros = std::numeric_limits<std::int
   std::uint32_t waiting = 0;  // engines whose events wait behind a heavy one
   std::size_t index = 0;      // in the queue: those before it wait
   bool heavyWaits = false;    // a heavy event was left waiting in this pass
+  // Engines whose events wait for a SoundFont patch to take over (its voices fade first, within the
+  // next block): they are played then rather than lost. Not counted as left to do: only rendering
+  // ends the wait.
+  std::uint32_t swapWaiting = 0;
   for (; count > 0; --count)
   {
     PendingEvent event;
@@ -2303,6 +2528,13 @@ bool DrainPendingEvents(std::int64_t budgetMicros = std::numeric_limits<std::int
       if (index >= g_pendingEvents.size()) break;
       const PendingEvent& next = g_pendingEvents[index];
       const std::uint32_t engine = 1u << (next.engineIndex & 31u);
+      if ((swapWaiting & engine) != 0 ||
+          (next.engineIndex < g_engines.size() && g_engines[next.engineIndex].soundFont && g_engines[next.engineIndex].soundFont->swapPending))
+      {
+        swapWaiting |= engine;
+        ++index;
+        continue;
+      }
       if ((waiting & engine) != 0 || (!heavyAllowed && HeavyEvent(next)))
       {
         if (HeavyEvent(next))
@@ -2319,6 +2551,8 @@ bool DrainPendingEvents(std::int64_t budgetMicros = std::numeric_limits<std::int
     }
     if (HeavyEvent(event)) g_heavyWaitingSince = 0;
     ApplyPendingEvent(event);
+    // What the event still holds of a patch (the track has its own reference, or dropped it).
+    LetGoOfProgramNoLock(event.program);
 #if defined(ESP_PLATFORM)
     // One heavy event a call: the output has to win its time back before the next. (Hosts have no
     // output to run dry, and tests count on what they queued sounding in the next block.)
@@ -2345,9 +2579,12 @@ bool HasAmyEnginesNoLock()
   return false;
 }
 
+// A track the runtime renders itself (RendersOwnVoices) with a voice sounding.
 bool HasActiveSamplerVoices(const EngineState& engine)
 {
-  return engine.configured && EnginePlaysSample(engine.kind) &&
+  if (!engine.configured) return false;
+  if (engine.kind == SynthEngineKind::SoundFont) return engine.soundFont && engine.soundFont->track.Busy();
+  return EnginePlaysSample(engine.kind) &&
          std::any_of(engine.samplerVoices.begin(), engine.samplerVoices.end(), [](const SamplerVoice& voice) { return voice.active; });
 }
 
@@ -2408,6 +2645,8 @@ bool HasHeldNotes(const EngineState& engine)
       return std::any_of(engine.samplerVoices.begin(), engine.samplerVoices.end(), [](const SamplerVoice& voice) {
         return voice.active && !voice.releasing;
       });
+    case SynthEngineKind::SoundFont:
+      return engine.soundFont && engine.soundFont->track.HoldsNotes();
     default:
       // Drum pads are one-shots: their meter follows the note-on bump only.
       return false;
@@ -2843,6 +3082,101 @@ void CountGivenUpNoLock(std::uint16_t osc)
   (voice != nullptr && VoiceReleased(voice) ? g_lostTails : g_lostHeld).fetch_add(1, std::memory_order_relaxed);
 }
 
+// The SoundFont tracks in the budget. Their voices render on the audio core alone, after AMY's (the
+// helper renders AMY's voices only), so the two share that core's time for voices. Each side has what
+// the other does not need, and a part the other cannot take: the SoundFont tracks kSoundFontFloorMicros,
+// AMY's the rest. So the SoundFont tracks are allowed what AMY's sounding voices leave, never less than
+// the floor (KeepSoundFontWithinBudgetNoLock), and AMY's voices what the SoundFont voices then take
+// leaves (KeepVoicesWithinBudgetNoLock). Within its side a track gives way only to itself, as AMY's
+// do: the SoundFont track with the most voices loses one of its own (sf2::Track::FadeVoice).
+constexpr float kSoundFontFloorMicros = 0.35f * kBlockMicros;
+
+// The time on the audio core that AMY's voices need for `total` of their modelled cost: the helper
+// takes as much as this core less its late start, never more than its share.
+[[maybe_unused]] float AmyMainMicros(float total)
+{
+  if (AMY_CORES <= 1 || total <= kHelperStartMicros) return total;
+  return (std::max)(0.5f * (total + kHelperStartMicros), total - kHelperShareMicros);
+}
+
+// The track's SoundFont voices that render this block (`thisBlock`: the ones fading over it too) or
+// that will still sound after it; 0 for any other track.
+int SoundFontVoicesNoLock(std::size_t track, bool thisBlock)
+{
+  const EngineState& engine = g_engines[track];
+  if (engine.kind != SynthEngineKind::SoundFont || !engine.soundFont) return 0;
+  const sf2::Track& voices = engine.soundFont->track;
+  return static_cast<int>(voices.SoundingVoices()) - (thisBlock ? 0 : static_cast<int>(voices.FadingVoices()));
+}
+
+// What the SoundFont tracks' voices cost a block by what was measured: those that last, or
+// (`thisBlock`) all that render this block.
+[[maybe_unused]] float SoundFontCostMicrosNoLock(bool thisBlock)
+{
+  float cost = 0.0f;
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track)
+    cost += static_cast<float>(SoundFontVoicesNoLock(track, thisBlock)) * g_soundFontVoiceMicros[track];
+  return cost;
+}
+
+// The most voices a SoundFont track has lasting, and (`busiest`) which: the dearer one of two with as
+// many. `costKnown`: only among the tracks whose voices' cost is known (the budget counts no other).
+int BusiestSoundFontTrackNoLock(std::size_t* busiest = nullptr, bool costKnown = false)
+{
+  int most = 0;
+  std::size_t which = kSynthTrackCount;
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track)
+  {
+    const int voices = SoundFontVoicesNoLock(track, false);
+    if (voices == 0 || (costKnown && g_soundFontVoiceMicros[track] == 0.0f)) continue;
+    if (voices > most || (voices == most && g_soundFontVoiceMicros[track] > g_soundFontVoiceMicros[which]))
+    {
+      most = voices;
+      which = track;
+    }
+  }
+  if (busiest != nullptr) *busiest = which;
+  return most;
+}
+
+// One voice of the SoundFont track with the most voices (`costKnown`: see BusiestSoundFontTrackNoLock)
+// fades out over the track's next block and stops, a let-go one before a held one, the quietest first.
+// False when no such voice is left to fade. Counted as given up; the caller counts it as faded or shed.
+bool FadeSoundFontVoiceNoLock(bool costKnown = false)
+{
+  std::size_t busiest = kSynthTrackCount;
+  if (BusiestSoundFontTrackNoLock(&busiest, costKnown) == 0) return false;
+  const sf2::Track::Faded faded = g_engines[busiest].soundFont->track.FadeVoice();
+  if (faded == sf2::Track::Faded::None) return false;
+  (faded == sf2::Track::Faded::Tail ? g_lostTails : g_lostHeld).fetch_add(1, std::memory_order_relaxed);
+  return true;
+}
+
+// The SoundFont voices that would not fit next block fade out, beside AMY's voices needing
+// `amyMainMicros` of the audio core (AmyMainMicros; 0 without AMY tracks). The last one stays, as
+// AMY's last voice does. Once a block: from KeepVoicesWithinBudgetNoLock when AMY renders, from
+// RenderFramesNoLock when no track is AMY's. The board only.
+void KeepSoundFontWithinBudgetNoLock(float amyMainMicros)
+{
+#if defined(ESP_PLATFORM)
+  int lasting = 0;
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track) lasting += SoundFontVoicesNoLock(track, false);
+  if (lasting <= 1) return;
+  const float share = g_heavyWaitingSince != 0 ? kHeavyWaitBudgetShare : kVoiceBudgetShare;
+  // The floor is not scaled: the scale answers blocks that take longer than the model says, and a
+  // SoundFont voice's cost is measured, not modelled.
+  const float left = (share * kBlockMicros - g_overheadMicros - amyMainMicros) * g_budgetScale;
+  const float allowed = (std::max)(kSoundFontFloorMicros, left);
+  for (; lasting > 1 && SoundFontCostMicrosNoLock(false) > allowed; --lasting)
+  {
+    if (!FadeSoundFontVoiceNoLock(true)) break;
+    g_fadedVoices.fetch_add(1, std::memory_order_relaxed);
+  }
+#else
+  (void)amyMainMicros;
+#endif
+}
+
 // Before rendering: if the voices that will still sound next block would not fit in the budget (the
 // helper takes up to its share, the audio core the rest before its effects), fade the least needed
 // ones out over this block, from the track with the most voices (VoiceFadeVictimNoLock).
@@ -2863,8 +3197,11 @@ void KeepVoicesWithinBudgetNoLock()
   // the audio core less its late start, never more than its share. (Counting the helper's whole share
   // on top of the audio core's let four DX7 tracks with effects run 6.4 ms a block, the stress test
   // 2026-11-04.)
+  // The SoundFont tracks' voices come after these on the audio core. They keep to what these voices
+  // do not need there, never less than their floor; what they then still take is not AMY's.
+  KeepSoundFontWithinBudgetNoLock(AmyMainMicros(total));
   const float share = g_heavyWaitingSince != 0 ? kHeavyWaitBudgetShare : kVoiceBudgetShare;
-  const float mainAllowed = (share * kBlockMicros - g_overheadMicros) * g_budgetScale;
+  const float mainAllowed = (share * kBlockMicros - g_overheadMicros - SoundFontCostMicrosNoLock(false)) * g_budgetScale;
   const float helperAllowed = (std::min)(kHelperShareMicros, (std::max)(0.0f, mainAllowed - kHelperStartMicros));
   const float allowed = AMY_CORES > 1 ? mainAllowed + helperAllowed : mainAllowed;
   // As many as it takes: four tracks of eight-note pads change chords in one block, and the new
@@ -2888,7 +3225,7 @@ void KeepVoicesWithinBudgetNoLock()
   // four tracks of pads started twenty voices in one block, which took 17 ms, the stress test
   // 2026-11-04), new voices not heard yet are left out, the busiest track's: never having sounded,
   // they stop without a click, as a voice taken by a newer note of the same track would.
-  const float mainModel = kVoiceBudgetShare * kBlockMicros - g_overheadMicros;
+  const float mainModel = kVoiceBudgetShare * kBlockMicros - g_overheadMicros - SoundFontCostMicrosNoLock(true);
   const float blockAllowed = mainModel + (AMY_CORES > 1 ? (std::min)(kHelperShareMicros, (std::max)(0.0f, mainModel - kHelperStartMicros)) : 0.0f);
   float thisBlock = 0.0f;
   std::array<int, kSynthTrackCount> sounding{};
@@ -3106,7 +3443,7 @@ void RenderFxSamplerTracksNoLock(StereoMix mix, float* delaySend, float* reverbS
   for (std::size_t track = 0; track < g_engines.size(); ++track)
   {
     EngineState& engine = g_engines[track];
-    if (!engine.configured || !EnginePlaysSample(engine.kind))
+    if (!engine.configured || !RendersOwnVoices(engine.kind))
     {
       continue;
     }
@@ -3331,7 +3668,7 @@ void RenderDryFramesNoLock(std::int16_t* destination, std::size_t frameCount, bo
     if (hasActiveSamplerVoices)
     {
       for (std::size_t index = 0; index < g_engines.size(); ++index)
-        if (g_engines[index].configured && EnginePlaysSample(g_engines[index].kind))
+        if (g_engines[index].configured && RendersOwnVoices(g_engines[index].kind))
           RenderSamplerTrackNoLock(g_engines[index], g_trackMix[index], samplerTargets[index], mix, frames);
     }
     WriteOutputNoLock(mix, destination + 2 * frameIndex, frames);
@@ -3346,12 +3683,18 @@ std::size_t RenderFramesNoLock(std::int16_t* destination, std::size_t frameCount
     return 0;
   }
 
+  // A SoundFont track's next patch, once the notes of the old one have faded (in the block before):
+  // before the events, so the track's events that waited for it are played in this block.
+  for (EngineState& engine : g_engines)
+    if (engine.soundFont) SwapSoundFontProgramNoLock(*engine.soundFont);
   (void)DrainPendingEvents(kEventBlockMicros, HeavyEventFitsNoLock());
   UpdateFxNoLock();
 
   SettleIdleSamplerGainsNoLock();
 
   const bool hasAmyEngines = HasAmyEnginesNoLock();
+  // With AMY tracks the SoundFont voices are budgeted beside AMY's, once AMY's are known for the block.
+  if (!hasAmyEngines) KeepSoundFontWithinBudgetNoLock(0.0f);
   const bool hasActiveSamplerVoices = HasActiveSamplerVoicesNoLock();
   PublishSampleStreamsNoLock();
   // The effects path starts as soon as anything needs it and ends on an AMY block boundary once
@@ -3455,6 +3798,33 @@ void SetSamplerFrames(std::size_t engineIndex, SharedSampleBuffer frames, std::u
   event.frames = std::move(frames);
   event.sampleRate = sampleRate;
   QueuePendingEvent(std::move(event));
+}
+
+void SetSoundFontProgram(std::size_t engineIndex, std::shared_ptr<const sf2::Program> program)
+{
+  if (engineIndex >= g_engines.size())
+  {
+    return;
+  }
+
+  PendingEvent event;
+  event.type = PendingEventType::SetSoundFontProgram;
+  event.engineIndex = engineIndex;
+  // Worked out here, on the caller's thread: the render thread only takes the number.
+  event.gain = SoundFontLevelGain(program.get());
+  event.program = std::move(program);
+  QueuePendingEvent(std::move(event));
+}
+
+void CollectSoundFontPrograms()
+{
+  std::uint32_t tail = g_letGoTail.load(std::memory_order_relaxed);
+  const std::uint32_t head = g_letGoHead.load(std::memory_order_acquire);
+  for (; tail != head; ++tail)
+  {
+    g_letGoPrograms[tail % kLetGoPrograms].reset();
+    g_letGoTail.store(tail + 1, std::memory_order_release);
+  }
 }
 
 void NoteOn(std::size_t engineIndex, std::uint8_t note, std::uint8_t velocity)
@@ -3708,9 +4078,29 @@ std::int64_t RenderClockMicros()
 // budget would choose, faded out over the next block.
 bool ShedVoiceNoLock()
 {
-  // The output has lost 12 ms to the speaker (RenderLoad): a held note may go too, tails first.
+  // The output has lost 12 ms to the speaker (RenderLoad): a held note may go too, tails first. From
+  // the track with the most voices, an AMY track or a SoundFont track (the SoundFont one when they have
+  // as many).
+  std::array<int, kSynthTrackCount> amySounding{};
+  for (std::size_t index = 0; index < g_voiceRunCount; ++index)
+  {
+    const VoiceRun& run = g_voiceRuns[index];
+    if (run.track < kSynthTrackCount && run.from < g_amyOscTrack.size() && VoiceSounding(run.from)) ++amySounding[run.track];
+  }
+  const int amyMost = *std::max_element(amySounding.begin(), amySounding.end());
+  const int soundFontMost = BusiestSoundFontTrackNoLock();
+  if (soundFontMost > 0 && soundFontMost >= amyMost && FadeSoundFontVoiceNoLock())
+  {
+    g_shedVoices.fetch_add(1, std::memory_order_relaxed);
+    return true;
+  }
   const int victim = VoiceFadeVictimNoLock();
-  if (victim < 0) return false;
+  if (victim < 0)
+  {
+    if (!FadeSoundFontVoiceNoLock()) return false;
+    g_shedVoices.fetch_add(1, std::memory_order_relaxed);
+    return true;
+  }
   CountGivenUpNoLock(static_cast<std::uint16_t>(victim));
   MarkVoiceFading(static_cast<std::uint16_t>(victim));
   g_shedVoices.fetch_add(1, std::memory_order_relaxed);
@@ -3733,6 +4123,10 @@ void PublishHeldNotesNoLock()
       {
         for (std::size_t note = 0; note < engine.activeNotes.size(); ++note)
           if (engine.activeNotes[note]) held[note / 32] |= 1u << (note % 32);
+      }
+      else if (engine.kind == SynthEngineKind::SoundFont)
+      {
+        if (engine.soundFont) engine.soundFont->track.AddHeldNotes(held);
       }
       else
       {
@@ -3816,10 +4210,12 @@ std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount
 
   const std::int64_t elapsed = RenderClockMicros() - start;
   const std::int64_t budget = static_cast<std::int64_t>(frameCount) * 1000000 / kSampleRate;
-  // Everything but the voices, for the voice budget: one block per call is the case that tells.
+  // Everything but the voices (AMY's and the SoundFont tracks'), for the voice budget: one block per
+  // call is the case that tells.
   if (g_voicePhaseMicros > 0 && frameCount == kAmyFramesPerBlock)
-    g_overheadMicros += 0.05f * (static_cast<float>(elapsed - g_voicePhaseMicros) - g_overheadMicros);
+    g_overheadMicros += 0.05f * (static_cast<float>(elapsed - g_voicePhaseMicros) - g_soundFontPhaseMicros - g_overheadMicros);
   g_voicePhaseMicros = 0;
+  g_soundFontPhaseMicros = 0.0f;
   if (frameCount == kAmyFramesPerBlock)
   {
     constexpr float kTarget = kVoiceBudgetShare * kBlockMicros;
@@ -3923,6 +4319,8 @@ RenderModel CurrentRenderModel()
   model.dx7Micros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Dx7)];
   model.junoMicros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Juno)];
   model.drumsMicros = g_runCostMicros[static_cast<std::size_t>(SynthEngineKind::Drums)];
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track)
+    if (g_soundFontTrack[track].load(std::memory_order_relaxed)) model.soundFontMicros = (std::max)(model.soundFontMicros, g_soundFontVoiceMicros[track]);
   model.overheadMicros = g_overheadMicros;
   model.budgetScale = g_budgetScale;
   return model;

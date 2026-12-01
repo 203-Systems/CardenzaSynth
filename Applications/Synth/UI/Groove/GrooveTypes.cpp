@@ -180,7 +180,7 @@ std::size_t PadNotes(const KeyboardSettings& settings, const ChordSettings& shap
 }
 
 // The engines' names on screen (the user, 2026-11-23 and 2026-12-01): FM7 for the DX7, HERA for the Juno,
-// SAMPLE for the sampler, CHOP for the chop, short enough for an engine picker tile. Only the screen says them: the code,
+// SAMPLE for the sampler, CHOP for the chop, SFONT for the SoundFont, short enough for an engine picker tile. Only the screen says them: the code,
 // preset folders (Presets/DX7, Juno, Sampler), preset ids and project files keep the original names.
 std::string_view EngineShortName(synth::SynthEngineKind kind)
 {
@@ -191,6 +191,7 @@ std::string_view EngineShortName(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Sampler: return "SAMPLE";
     case synth::SynthEngineKind::Drums: return "DRUMS";
     case synth::SynthEngineKind::Chop: return "CHOP";
+    case synth::SynthEngineKind::SoundFont: return "SFONT";
     case synth::SynthEngineKind::None:
     default: return "---";
   }
@@ -205,6 +206,7 @@ std::string_view EngineCode(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Sampler: return "SMP";
     case synth::SynthEngineKind::Drums: return "DRM";
     case synth::SynthEngineKind::Chop: return "CHP";
+    case synth::SynthEngineKind::SoundFont: return "SF2";
     case synth::SynthEngineKind::None:
     default: return "---";
   }

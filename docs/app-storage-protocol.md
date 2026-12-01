@@ -27,11 +27,14 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     Sampler/user.ccpreset
     Drums/user.ccpreset
     Chop/user.ccpreset
+    SoundFont/user.ccpreset
   Samples/
     <name>.wav                 samples, referenced by file name; any app may use them
+  SoundFonts/
+    <name>.sf2                 SoundFont files of the SoundFont engine, referenced by file name (put there by the user)
   Session/
     autosave.ccproj            the working state (the autosave), in the project format
-    autosave.txt               its generation, name and unsaved mark
+    autosave.txt               its generation, name, unsaved mark and the missing files seen
     restoring.txt              starts begun with the autosave and not finished (while one runs)
     take-<track>.wav           a sample recording in progress or not saved yet
   Logs/
@@ -68,6 +71,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
 | `Session/autosave.txt`, `Session/restoring.txt` | `key=value` lines | Written whole by the groovebox; other keys are not kept |
 | `Presets/<engine>/user.ccpreset` | Text beginning with `CARDENZA_PRESETS 1 "<engine-id>"` | Preset format 1 |
 | `Samples/*.wav`, `Session/take-*.wav` | Mono PCM16 WAV | File names and project references stay valid |
+| `SoundFonts/*.sf2` | SoundFont 2 (`RIFF` / `sfbk`, version 2.x, 16-bit samples; `Library/Synth/Audio/SoundFont/Sf2File.h`) | Read only; the firmware never writes one. A file of any size: a track reads one patch of it into memory |
 | `Logs/log*.txt` | Text, one line per console line | Read by people |
 
 Storage protocol 2 describes the layout and how settings are kept; it does not version the project,
@@ -93,7 +97,13 @@ the pans.
 SFONT as they come). The `.ccproj` never names such a kind (older readers refuse a project with an
 engine they do not know): its `TRACK` line holds a fallback every reader since 0.2.1 opens — a chop's
 file on the sampler (`sampler.empty`, the whole file a key a pitch), any other engine a HERA pad
-(`juno.a11`) — with the sound's name and no parameters. The engine file holds the track as it is:
+(`juno.a11`, a SoundFont track's too: its `.sf2` is no sample a sampler could play, so the `.ccproj` has no
+file for it) — with the sound's name and no parameters. The engine file holds the track as it is (a
+SoundFont track's `<sample>` is its file in `SoundFonts/`, its preset the patch `sf.<bank>.<program>` with
+the numbers the file gives it, `sf.none` for none, and its `PARAM` lines what the track adds to the patch,
+`tone.cutoff`, `tone.reso`, `env.attack`, `env.release`, `tune.coarse`, `tune.fine`, `amp.level`,
+`amp.velocity`, and its effects; nothing of the file is copied, and a file changed on a computer plays
+as it is then):
 
 ```text
 CARDENZA_ENGINES 1
@@ -237,8 +247,9 @@ wrong.
 | What | Where |
 |---|---|
 | projects `<name>.ccproj` | `Projects/` |
-| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Chop}/` |
+| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file) |
 | samples (WAV) | `Samples/` |
+| SoundFont files (`.sf2`) for SoundFont tracks | `SoundFonts/` (created with the layout, filled by the user; listed and opened with `synth::ListSoundFonts`, `synth::OpenSoundFont`, the folder from `synth::storage::SoundFontDirectory`) |
 | app preferences (SELECT, the recording gain `rec.gain`: 0-24 dB, default 12, applied by the device as the microphone is read) | `Settings/synth.cfg` |
 | working state (autosave) | `Session/autosave.ccproj` and `autosave.txt` |
 | sample take | `Session/take-<track>.wav`: a sample recording in progress or not saved yet; removed when it is saved or discarded |
@@ -251,7 +262,7 @@ global chord and arpeggiator (`keys.chord`, `keys.voicing`, `arp.*`) here: the k
 still read at start (they only matter until a session or project brings its own) and nothing writes
 them any more; the old chord and arp keys are ignored and kept.
 
-Projects keep the project: engines and sounds, samples by file name, patterns and song, tempo and
+Projects keep the project: engines and sounds, samples and SoundFont files by file name, patterns and song, tempo and
 swing, mixer levels / pans / mute / solo, the master effects and the play settings: the keyboard (the UI
 line's octave, root, scale and layout, and a `KEYS` line with scale lock and velocity) and each
 track's chord and arpeggiator (one `PLAYFX` line per track). Loading a format 6 or 7 project applies
@@ -259,18 +270,29 @@ them; older files have none and leave the current ones in place; NEW starts from
 line's LED brightness, `MASTER` and `SYSTEM` (backlight) are device settings: still written, ignored
 when a project loads. Named projects are only written by SAVE.
 
+**Missing files.** A named project whose sample (a sampler's or a chop's) or SoundFont file is not on
+the card does not load: the MISSING FILES notice lists each by track, and nothing changes. At the
+start the autosave restores everything else and shows the same list after the boot animation; ENTER or
+ESC closes it. The start shows a set of missing files once: closing the notice records the set as seen
+(`missing.seen=<key>` in `autosave.txt`, a hash of each track and file name; never in the project), and
+a start with the same files still missing shows no notice, one with another set shows it again. The
+tracks keep the names, so saving (the autosave too) keeps them and each track's sound, until the file
+comes back (a card mounted again) or the track gets another file or engine.
+
 **Autosave.** The groovebox keeps its working state on the card, so the power can go at any moment.
 There is one autosave: `autosave.ccproj` is the whole project in the project format (sounds keep only
-what differs from their preset), `autosave.txt` says its generation, name and whether it was unsaved.
-The project is written first, each file replaced atomically, so a cut between them leaves the new
-project under the name of the one before.
+what differs from their preset), `autosave.txt` says its generation, name and whether it was unsaved
+(and `missing.seen`, the missing files whose notice was seen). The project is written first, each file
+replaced atomically, so a cut between them leaves the new project under the name of the one before.
 
 - When: after a key, once the keys have rested 1.5 s with none held, playing or not; it is written on
   the device's background task, so the music and the screen do not wait for the card. While keys keep
   coming, or a sample plays from the card, it waits 60 s at most from the first change it does not
   have. A key that changed nothing writes nothing (the written state is compared first), and nothing
-  is written while nothing changes. `Suspend()` writes it right away; so do the guide before it
-  starts, room for a load or NEW (below), and the browser page when it is hidden.
+  is written while nothing changes. A SoundFont patch read in the background that did not load puts
+  the track's sound before it back and makes the autosave due again, as a key does. `Suspend()`
+  writes it right away; so do the guide before it starts, room for a load or NEW (below), and the
+  browser page when it is hidden.
 - When it fails: the screen says `AUTOSAVE FAILED: SD CARD ERROR` (or `NO SD CARD` when the card is
   out) once, the card is asked whether it still answers (`ReportCardIoError`), and the write is tried
   again two seconds later, then every 30 seconds after three failures in a row. A failure does not
@@ -278,9 +300,9 @@ project under the name of the one before.
   A card that went out is looked for while the changes wait, when nothing plays.
 - At the start `Setup()` restores it, with its name and unsaved state. `restoring.txt` counts the
   starts begun with it and not finished: at 3 it is skipped once and the count goes, so an autosave
-  cannot keep crashing the start. One that does not read makes a clean start. A sample it names that
-  is not there is kept as a name and loaded when the card is mounted again. A sound this firmware no
-  longer knows starts from the engine's first preset.
+  cannot keep crashing the start. One that does not read makes a clean start. A sample or SoundFont
+  file it names that is not there is kept as a name (MISSING FILES, above) and loaded when the card is
+  mounted again. A sound this firmware no longer knows starts from the engine's first preset.
 - Room: two projects do not always fit in RAM side by side. A load or NEW that does not fit first
   writes the autosave and lets go of the current patterns, and brings them back from it when it still
   fails; without a card (or during a lesson) it says `NO MEMORY` instead.

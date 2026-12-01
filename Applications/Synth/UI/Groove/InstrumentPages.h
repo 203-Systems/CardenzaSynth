@@ -17,6 +17,7 @@ enum class SlotAction : std::uint8_t {
   SampleFile,
   SampleRecord,
   SamplePreview,
+  SoundFont,  // SoundFont: the .sf2 file on the card whose patches the track plays
 };
 
 // A GRID slot on an INSTR page: an engine parameter id, a "keys.*" keyboard setting, or an action.

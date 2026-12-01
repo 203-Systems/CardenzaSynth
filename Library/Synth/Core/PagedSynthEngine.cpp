@@ -809,7 +809,10 @@ void PagedSynthEngine::SyncRuntimeState()
     }
     audio::SetEngineParameter(engineIndex_, parameter.id, parameter.value);
   }
+  OnRuntimeSynced();
 }
+
+void PagedSynthEngine::OnRuntimeSynced() {}
 
 bool PagedSynthEngine::ShouldSyncParameterToRuntime(const SynthParameterInfo& parameter) const
 {

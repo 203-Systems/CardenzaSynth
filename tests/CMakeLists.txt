@@ -76,6 +76,19 @@ add_executable(CardenzaSamplerTests
 target_include_directories(CardenzaSamplerTests PRIVATE ${PROJECT_SOURCE_DIR})
 add_test(NAME CardenzaSamplerTests COMMAND CardenzaSamplerTests)
 
+# The SoundFont engine (docs/sf2-engine-design.md): reader, presets, voice, track. Its checks do not
+# depend on assert, so it runs the same in any build type.
+add_executable(CardenzaSoundFontTests
+  sf2_test.cpp
+  ${PROJECT_SOURCE_DIR}/Library/Synth/Audio/SoundFont/Sf2File.cpp
+  ${PROJECT_SOURCE_DIR}/Library/Synth/Audio/SoundFont/Sf2Program.cpp
+  ${PROJECT_SOURCE_DIR}/Library/Synth/Audio/SoundFont/Sf2Tables.cpp
+  ${PROJECT_SOURCE_DIR}/Library/Synth/Audio/SoundFont/Sf2Track.cpp
+  ${PROJECT_SOURCE_DIR}/Library/Synth/Audio/SoundFont/Sf2Voice.cpp
+)
+target_include_directories(CardenzaSoundFontTests PRIVATE ${PROJECT_SOURCE_DIR})
+add_test(NAME CardenzaSoundFontTests COMMAND CardenzaSoundFontTests)
+
 set(cardenza_ui_tests)
 if(NOT CARDENZA_GROOVE_UI)
 add_executable(CardenzaUiTests
@@ -94,7 +107,8 @@ add_test(NAME CardenzaUiTests COMMAND CardenzaUiTests)
 
 cardenza_collect_synth_app_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_app_sources)
 # The synth's storage folders are stubbed by the test (a flat scratch layout).
-list(FILTER project_workflow_app_sources EXCLUDE REGEX "Renderer\\.cpp$|/UI/Render/|/Runtime/SynthStorage\\.cpp$")
+# The SoundFont files on the card are the groovebox's (the previous UI has no SoundFont tracks).
+list(FILTER project_workflow_app_sources EXCLUDE REGEX "Renderer\\.cpp$|/UI/Render/|/Runtime/SynthStorage\\.cpp$|/Runtime/SoundFont/")
 cardenza_collect_synth_core_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_engine_sources)
 cardenza_collect_midi_framework_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_midi_sources)
 add_executable(CardenzaProjectTests

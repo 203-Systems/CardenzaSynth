@@ -6,6 +6,7 @@
 #include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
+#include "Applications/Synth/StressSoundFont.h"
 #include "Devices/Device.h"
 #include "Library/Memory/Memory.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
@@ -75,6 +76,7 @@ struct Result {
   std::uint16_t lostUnheard;  // notes left out before they sounded: a note missing
   std::uint16_t lostStolen;   // held notes whose voice a newer one took (the track's voices all held)
   std::uint16_t dx7Us, junoUs, drumsUs, overheadUs;  // the budget's model at the end
+  std::uint16_t sf2Us;  // a voice of the dearest SoundFont track (0: none)
   std::uint16_t scalePercent;
   std::uint16_t uiMaxMs;
   std::uint16_t uiDrops;
@@ -94,11 +96,11 @@ struct Persist {
   Result results[kMaxScenarios];
 };
 static_assert(std::is_trivially_default_constructible_v<Persist>, "a constructor would clear it at every start");
-constexpr std::uint32_t kMagic = 0x53545231u;  // "STR1"
+constexpr std::uint32_t kMagic = 0x53545232u;  // "STR2": Result gained the SoundFont voices' cost
 RTC_NOINIT_ATTR Persist g_persist;
 
 enum class Kind : std::uint8_t { Idle, Fixture, Generated, Card, LiveOps, UiStorm, Worst };
-enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop };
+enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, SoundFont };
 
 struct Scenario {
   std::string name;
@@ -134,6 +136,7 @@ std::string ProjectName(Variant variant)
     case Variant::FxMax: return std::string(kPrefix) + "FXMAX";
     case Variant::MaxPatterns: return std::string(kPrefix) + "MAX";
     case Variant::Chop: return std::string(kPrefix) + "CHOP";
+    case Variant::SoundFont: return std::string(kPrefix) + "SF2";
     case Variant::None: break;
   }
   return std::string(kPrefix) + "NONE";
@@ -161,6 +164,23 @@ bool WriteSample(const char* name, std::size_t frames, float frequency)
     }
     return true;
   });
+}
+
+// The stress test's SoundFont (Applications/Synth/StressSoundFont.h), written once.
+bool WriteStressFont()
+{
+  const std::string path = synth::storage::SoundFontDirectory() + "/" + synth::stress::kSoundFontFileName;
+  if (std::FILE* file = std::fopen(path.c_str(), "rb"))
+  {
+    std::fclose(file);
+    return true;
+  }
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  if (file == nullptr) return false;
+  const bool written = synth::stress::WriteStressSoundFont(file);
+  const bool closed = std::fclose(file) == 0;
+  if (!written || !closed) std::remove(path.c_str());
+  return written && closed;
 }
 
 struct TrackSpec {
@@ -290,6 +310,24 @@ synth::ProjectData MakeProject(Variant variant)
       bpm = 140;
       break;
     }
+    case Variant::SoundFont:
+    {
+      // Four SoundFont tracks of the stress font (two regions a note, the pad's filter moving): a chord
+      // of four on every step, released before the next, so every voice of every track is busy with
+      // new notes and the tails they take over. `sf2` in the result is what a voice of the dearest
+      // track cost. Track 1 switches between the font's two patches while it plays (read in the
+      // background, the old one playing until the new one is there). Saved and loaded through the
+      // engine file (<name>.ccx), the .ccproj holding HERA pads.
+      for (std::size_t track = 0; track < tracks.size(); ++track)
+      {
+        tracks[track] = TrackSpec{SynthEngineKind::SoundFont, track == 0 ? "sf.0.1" : "sf.0.0", synth::stress::kSoundFontFileName, 4, 1, 20,
+                                  40 + 6 * static_cast<int>(track)};
+        tracks[track].chorus = 0;
+        tracks[track].delay = 30;
+        tracks[track].reverb = 50;
+      }
+      break;
+    }
     case Variant::MaxPatterns:
     {
       const SynthEngineKind kinds[] = {SynthEngineKind::Dx7, SynthEngineKind::Juno, SynthEngineKind::Dx7, SynthEngineKind::Juno};
@@ -395,6 +433,7 @@ std::vector<Scenario> BuildScenarios()
   add("arps-1/32", Kind::Generated, Variant::Arps, 25);
   add("sampler", Kind::Generated, Variant::Sampler, 25);
   add("chop", Kind::Generated, Variant::Chop, 30);
+  add("sf2", Kind::Generated, Variant::SoundFont, 30);
   add("fx-max", Kind::Generated, Variant::FxMax, 25);
   add("max-patterns", Kind::Generated, Variant::MaxPatterns, 25);
   add("live-ops", Kind::LiveOps, Variant::Dx7Chords, 45);
@@ -567,11 +606,11 @@ void PrintResult(std::size_t index)
   const Result& r = g_persist.results[index];
   static const char* const kStates[] = {"not run", "running", "done", "RESTARTED"};
   std::printf("stress: %2u %-18s %-9s %s render %u/%u us under %u | notes lost: held %u unheard %u stolen %u (tails %u) | ui max %u ms drops %u | "
-              "seq late %u us n %u | ram min %u KB psram %u KB | op %u ms under %u | voice us dx7 %u juno %u drums %u, other %u, scale %u%% | %s\n",
+              "seq late %u us n %u | ram min %u KB psram %u KB | op %u ms under %u | voice us dx7 %u juno %u drums %u sf2 %u, other %u, scale %u%% | %s\n",
               static_cast<unsigned>(index), index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", kStates[r.state & 3],
               r.state == 2 ? (r.ok ? "ok  " : "FAIL") : "    ", r.avgRenderUs, r.maxRenderUs, r.underruns, r.lostHeld, r.lostUnheard, r.lostStolen,
               r.lostTails, r.uiMaxMs, r.uiDrops, r.seqLatestUs, r.seqLate, r.ramMinKb, r.psramMinKb, r.opMaxMs, r.opUnderruns, r.dx7Us, r.junoUs,
-              r.drumsUs, r.overheadUs, r.scalePercent, r.note);
+              r.drumsUs, r.sf2Us, r.overheadUs, r.scalePercent, r.note);
 }
 
 // The community presence service (Device::Community): whether the board was online in the community
@@ -801,10 +840,10 @@ void PrintShortResult(std::size_t index)
 {
   const Result& r = g_persist.results[index];
   static const char* const kStates[] = {"-", "running", "done", "RESTARTED"};
-  std::printf("stress: S %2u %-14s %s %s avg %u max %u under %u held %u unheard %u stolen %u ui %u late %u ram %u dx7 %u juno %u\n",
+  std::printf("stress: S %2u %-14s %s %s avg %u max %u under %u held %u unheard %u stolen %u ui %u late %u ram %u dx7 %u juno %u sf2 %u\n",
               static_cast<unsigned>(index), index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", kStates[r.state & 3],
               r.state == 2 ? (r.ok ? "ok" : "FAIL") : "-", r.avgRenderUs, r.maxRenderUs, r.underruns, r.lostHeld, r.lostUnheard, r.lostStolen,
-              r.uiMaxMs, r.seqLatestUs, r.ramMinKb, r.dx7Us, r.junoUs);
+              r.uiMaxMs, r.seqLatestUs, r.ramMinKb, r.dx7Us, r.junoUs, r.sf2Us);
 }
 
 void FinishWindow(GrooveApp& app, std::size_t index)
@@ -828,6 +867,7 @@ void FinishWindow(GrooveApp& app, std::size_t index)
   result.dx7Us = Cap16(static_cast<std::uint32_t>(model.dx7Micros));
   result.junoUs = Cap16(static_cast<std::uint32_t>(model.junoMicros));
   result.drumsUs = Cap16(static_cast<std::uint32_t>(model.drumsMicros));
+  result.sf2Us = Cap16(static_cast<std::uint32_t>(model.soundFontMicros));
   result.overheadUs = Cap16(static_cast<std::uint32_t>(model.overheadMicros));
   result.scalePercent = Cap16(static_cast<std::uint32_t>(model.budgetScale * 100.0f));
   result.uiMaxMs = Cap16(window.uiMaxMs);
@@ -893,11 +933,14 @@ void KeyStorm(GrooveApp& app, std::uint32_t now)
 void LiveOperation(GrooveApp& app)
 {
   std::string message;
-  const SynthEngineKind cycle[] = {SynthEngineKind::Juno, SynthEngineKind::Sampler, SynthEngineKind::Drums, SynthEngineKind::Dx7, SynthEngineKind::Chop};
+  // A SoundFont track takes the first font on the card (the stress font, SetUp) and reads its patch.
+  const SynthEngineKind cycle[] = {SynthEngineKind::Juno, SynthEngineKind::Sampler, SynthEngineKind::Drums, SynthEngineKind::Dx7, SynthEngineKind::Chop,
+                                   SynthEngineKind::SoundFont};
+  constexpr std::uint32_t kCycle = sizeof(cycle) / sizeof(cycle[0]);
   switch (g_runner.op++ % 10)
   {
     case 0: case 1: case 2: case 3:
-      Operation([&] { (void)app.SwitchEngine(3, cycle[(g_runner.op - 1) % 5], message); });
+      Operation([&] { (void)app.SwitchEngine(3, cycle[(g_runner.op - 1) % kCycle], message); });
       break;
     case 4:
       Operation([&] {
@@ -985,6 +1028,12 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
     case Kind::UiStorm:
     case Kind::Worst:
     {
+      // The font for the SoundFont tracks, and for the live operations' switch to a SoundFont track.
+      if ((scenario.variant == Variant::SoundFont || scenario.kind == Kind::LiveOps) && !WriteStressFont())
+      {
+        CopyNote(result, "font write failed");
+        return false;
+      }
       if (scenario.variant == Variant::Sampler || scenario.variant == Variant::Chop || scenario.kind == Kind::Worst)
       {
         if (!WriteSample(kShortSample, 66150, 220.0f) || !WriteSample(kLongSample, 20 * 44100, 110.0f) ||
@@ -1194,6 +1243,14 @@ void StressTestTick(GrooveApp& app)
     if ((runner.op++ & 1) == 0) Operation([&] { (void)app.SwitchEngine(2, (runner.op & 2) ? SynthEngineKind::Juno : SynthEngineKind::Dx7, message); });
     else Operation([&] { app.FlushSession(); });
     runner.nextOpMs = NowMs() + 3000;
+  }
+  if (scenario.variant == Variant::SoundFont && now >= runner.nextOpMs)
+  {
+    // Track 1 between the font's two patches: the next one read in the background while all play.
+    Operation([&] {
+      if (synth::ISynthEngine* engine = app.Engine(0)) (void)engine->LoadPreset((runner.op++ & 1) == 0 ? "sf.0.0" : "sf.0.1");
+    });
+    runner.nextOpMs = NowMs() + 2000;
   }
   if (scenario.variant == Variant::MaxPatterns && now >= runner.nextOpMs)
   {
