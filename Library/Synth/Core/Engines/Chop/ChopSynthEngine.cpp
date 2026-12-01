@@ -107,6 +107,11 @@ ChopSynthEngine::ChopSynthEngine()
     : PagedSynthEngine({SynthEngineKind::Chop, "chop", "Chop"})
 {
   ReserveParameters(kChopSliceCount * kFieldNames.size() + 3);
+  // First: the screen asks for SLICES for every pad it lights, and a lookup walks the list.
+  RegisterParameter({kChopSlicesId, "Slices", "Chop", SynthParameterKind::Choice, 0, 1, 1, 1, 1});
+  // One slice at a time, the way a chopped break is played by hand: the next one cuts it.
+  RegisterParameter({kChopVoicesId, "Voices", "Chop", SynthParameterKind::Choice, 1, kChopMaxVoices, 1, 1, 1});
+  RegisterParameter({kChopGainId, "Gain", "Chop", SynthParameterKind::Continuous, 0, 127, 1, 96, 96});
   const ChopPoints even = ChopEvenPoints(0, kChopPositionMax, kChopSliceCount);
   for (std::size_t slice = 0; slice < kChopSliceCount; ++slice)
   {
@@ -123,10 +128,6 @@ ChopSynthEngine::ChopSynthEngine()
                        kChopCutoffOpen, kChopCutoffOpen});
     RegisterParameter({ChopParameterId(slice, ChopField::Mute), kFieldLabels[4], "Slices", SynthParameterKind::Choice, 0, kChopMuteGroups, 1, 0, 0});
   }
-  RegisterParameter({kChopSlicesId, "Slices", "Chop", SynthParameterKind::Choice, 0, 1, 1, 1, 1});
-  // One slice at a time, the way a chopped break is played by hand: the next one cuts it.
-  RegisterParameter({kChopVoicesId, "Voices", "Chop", SynthParameterKind::Choice, 1, kChopMaxVoices, 1, 1, 1});
-  RegisterParameter({kChopGainId, "Gain", "Chop", SynthParameterKind::Continuous, 0, 127, 1, 96, 96});
   RegisterTrackFxParameters();
 
   RegisterPreset("chop.16", "16 Slices", EvenPreset(kChopSliceCount));
