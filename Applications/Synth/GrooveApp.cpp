@@ -89,6 +89,8 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Juno: return 6 * 1024;
     case synth::SynthEngineKind::Sampler: return 6 * 1024;
     case synth::SynthEngineKind::Drums: return 4 * 1024;
+    // 90 parameters (sixteen slices of five) of about 100 bytes each.
+    case synth::SynthEngineKind::Chop: return 10 * 1024;
     case synth::SynthEngineKind::None:
     default: return 0;
   }
@@ -97,7 +99,7 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
 std::size_t KindIndex(synth::SynthEngineKind kind)
 {
   const auto index = static_cast<std::size_t>(kind);
-  return index < 5 ? index : 0;
+  return index < synth::kSynthEngineKindCount ? index : 0;
 }
 
 os::storage::Settings& AppSettings()
@@ -386,7 +388,7 @@ void GrooveApp::ApplyPendingSamples()
     if (pendingSamples_[track].empty()) continue;
     const std::string name = std::move(pendingSamples_[track]);
     pendingSamples_[track].clear();
-    if (rack_.Slot(track).kind != synth::SynthEngineKind::Sampler || !sampler_.BuildUiState(track).sampleFileName.empty()) continue;
+    if (!synth::EnginePlaysSample(rack_.Slot(track).kind) || !sampler_.BuildUiState(track).sampleFileName.empty()) continue;
     synth::SamplerManager::PreparedSample sample;
     if (!synth::SamplerManager::PrepareSample(name, sample)) continue;
     (void)sampler_.ApplySample(track, sample);
@@ -1068,6 +1070,11 @@ std::uint8_t GrooveApp::MasterVolume() const
 float GrooveApp::TrackActivity(std::size_t track) const
 {
   return synth::audio::TrackActivity(track);
+}
+
+std::int32_t GrooveApp::ChopPlayhead(std::size_t track) const
+{
+  return synth::audio::ChopPlayhead(track);
 }
 
 float GrooveApp::OutputPeak() const

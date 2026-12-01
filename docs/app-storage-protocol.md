@@ -26,6 +26,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     Juno/user.ccpreset
     Sampler/user.ccpreset
     Drums/user.ccpreset
+    Chop/user.ccpreset
   Samples/
     <name>.wav                 samples, referenced by file name; any app may use them
   Session/
@@ -233,7 +234,7 @@ wrong.
 | What | Where |
 |---|---|
 | projects `<name>.ccproj` | `Projects/` |
-| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums}/` |
+| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Chop}/` |
 | samples (WAV) | `Samples/` |
 | app preferences (SELECT, the recording gain `rec.gain`: 0-24 dB, default 12, applied by the device as the microphone is read) | `Settings/synth.cfg` |
 | working state (autosave) | `Session/autosave.ccproj` and `autosave.txt` |
