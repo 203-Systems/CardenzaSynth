@@ -858,21 +858,22 @@
       "cymbal"
     ],
     [
+      "hera",
       "juno",
+      "juno-106",
       "模拟合成",
       "减法合成",
       "analog",
-      "subtractive",
-      "roland"
+      "subtractive"
     ],
     [
+      "fm7",
       "dx7",
       "fm",
       "调频合成",
       "频率调制",
       "电钢琴",
       "frequency modulation",
-      "yamaha",
       "epiano",
       "electric piano"
     ],
@@ -1175,7 +1176,9 @@
       "按键灯亮度",
       "key led",
       "led brightness",
-      "light brightness"
+      "light brightness",
+      "按键亮度",
+      "键灯亮度"
     ],
     [
       "屏幕",
@@ -1359,7 +1362,8 @@
       "typing",
       "name",
       "rename",
-      "text entry"
+      "text entry",
+      "重命名"
     ],
     [
       "光标",
@@ -1434,6 +1438,159 @@
       "cable",
       "web serial",
       "serial"
+    ],
+    [
+      "sfont",
+      "soundfont",
+      "sound font",
+      "sf2",
+      ".sf2",
+      "general midi",
+      "音色库文件",
+      "sf2 音色"
+    ],
+    [
+      "chop",
+      "slice",
+      "slices",
+      "slicer",
+      "切片",
+      "切片采样",
+      "碎拍",
+      "breakbeat"
+    ],
+    [
+      "macro",
+      "plaits",
+      "macro oscillator",
+      "宏振荡器"
+    ],
+    [
+      "wavetable",
+      "wavetables",
+      "波表",
+      "波表合成",
+      "ppg"
+    ],
+    [
+      "vocal",
+      "singer",
+      "sing",
+      "singing",
+      "唱歌",
+      "歌手",
+      "人声",
+      "声库",
+      "vocaloid",
+      "voice pack"
+    ],
+    [
+      "lyric",
+      "lyrics",
+      "歌词"
+    ],
+    [
+      "unison",
+      "supersaw",
+      "齐奏",
+      "叠音"
+    ],
+    [
+      "hits",
+      "ratchet",
+      "retrigger",
+      "连击",
+      "鼓点连击",
+      "滚奏"
+    ],
+    [
+      "pan",
+      "panning",
+      "声像",
+      "左右声道",
+      "balance"
+    ],
+    [
+      "stereo",
+      "立体声",
+      "wide",
+      "width"
+    ],
+    [
+      "mono",
+      "单声道",
+      "one earbud",
+      "一只耳机",
+      "mono cable",
+      "单声道线"
+    ],
+    [
+      "screenshot",
+      "截屏",
+      "截图",
+      "screen capture"
+    ],
+    [
+      "system menu",
+      "系统菜单",
+      "home menu"
+    ],
+    [
+      "theme",
+      "主题",
+      "配色",
+      "dark mode",
+      "light mode",
+      "retro",
+      "深色",
+      "浅色"
+    ],
+    [
+      "demo",
+      "演示",
+      "demo song",
+      "演示歌曲",
+      "lofi rain"
+    ],
+    [
+      "missing files",
+      "缺少文件",
+      "file not found",
+      "找不到文件",
+      "文件不见了"
+    ],
+    [
+      "older firmware",
+      "旧版本",
+      "old version",
+      "旧固件",
+      "downgrade",
+      "降级"
+    ],
+    [
+      "song mode",
+      "loop mode",
+      "play mode",
+      "播放模式"
+    ],
+    [
+      "换引擎",
+      "切换引擎",
+      "选择引擎",
+      "换合成器",
+      "switch engine",
+      "change engine",
+      "choose engine",
+      "engine picker"
+    ],
+    [
+      "改和弦里的一个音",
+      "只改一个键的音",
+      "改一个音",
+      "单个音",
+      "按住琴键改音",
+      "edit one note of a chord",
+      "one pad's notes"
     ]
   ]
 }

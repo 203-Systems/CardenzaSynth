@@ -1,21 +1,21 @@
 ---
-sidebar_position: 11
+sidebar_position: 12
 ---
 
 # Effects
 
-Each track has its own insert effect chain plus two auxiliary sends feeding shared master delay and reverb buses. The summed output then passes through a master EQ, bus compressor, and tape saturation stage.
+Each track has its own insert effect chain, a pan, and two sends feeding the shared master delay and reverb. The stereo sum of the tracks and the two returns then passes through the master EQ, bus compressor, tape saturation, and a limiter.
 
 ```text
-engine → DRIVE → CRUSH → FILTER → CHORUS → track fader ─┬─→ out
-                                                       ├─ DELAY send ─→ master delay ─┐
-                                                       └─ REVERB send → master reverb ┴→ EQ → COMP → TAPE → out
+engine → DRIVE → CRUSH → FILTER → CHORUS → fader ─┬─→ PAN ─────────────────────────┐
+         (mono)                   (stereo)        ├─→ DELAY send → master delay ───┤
+                                                  └─→ REVERB send → master reverb ─┴→ EQ → COMP → TAPE → limiter → L / R
 ```
 
 Effects are controlled in three places:
 
 <Strip>
-  <Step shot="instr-juno-fx" at="cells:1,1-2,4"><Scene name="INSTR" /> <Page name="FX" />: active track's insert effects and delay/reverb sends.</Step>
+  <Step shot="instr-hera-fx" at="cells:1,1-2,4"><Scene name="INSTR" /> <Page name="FX" />: active track's insert effects and delay/reverb sends.</Step>
   <Step shot="tape-sends" at="cells:1,1-4,4"><Scene name="TAPE" /> <Page name="SENDS" />: FILTER, CHORUS, and both sends across all four tracks on one page.</Step>
   <Step shot="tape-fx" at="cells:1,1-3,4"><Scene name="TAPE" /> <Page name="FX" />: master delay, reverb, EQ, compressor, and tape saturation.</Step>
 </Strip>
@@ -26,24 +26,24 @@ Effects are controlled in three places:
 
 Each track's insert effects live on its <Scene name="INSTR" /> <Page name="FX" /> page (see [FX page: track effects](./instr.mdx#instr-fx)). You can also tweak **FILTER** and **CHORUS** for all four tracks at once on <Scene name="TAPE" /> <Page name="SENDS" />.
 
-<Shot name="instr-juno-fx">
+<Shot name="instr-hera-fx">
   <Mark at="cell:1,1">DRIVE: soft saturation (higher = dirtier)</Mark>
   <Mark at="cell:1,2">CRUSH: sample-rate and bit reduction</Mark>
   <Mark at="cell:1,3">FILTER: DJ filter (64 = bypass, below = low-pass, above = high-pass)</Mark>
   <Mark at="cell:1,4">RESO: filter resonance</Mark>
-  <Mark at="cell:2,1">CHORUS: Juno-style I / II / I+II</Mark>
+  <Mark at="cell:2,1">CHORUS: Juno-style I / II / I+II, stereo</Mark>
   <Mark at="cells:2,2-2,3">DELAY / REVERB sends</Mark>
   <Mark at="cells:3,1-4,4">Signal chain (active stages highlight)</Mark>
   <Caption>Track FX page showing effect parameters on top and active signal flow below.</Caption>
 </Shot>
 
-Track insert parameters (`fx.*`) belong to the preset and save with both presets and projects. Changing a track's engine or preset resets them to the new preset's values (Juno presets include their own chorus setting).
+Track insert parameters (`fx.*`) belong to the preset and save with both presets and projects. Changing a track's engine or preset resets them to the new preset's values (HERA presets include their own chorus setting). A track stays mono through DRIVE, CRUSH, and FILTER; CHORUS spreads it over both sides (see [Stereo](#fx-stereo)). The pan is not an effect: it belongs to the track and lives on [MIX](./tape.mdx#tape-pan).
 
 <Keywords k="drive, distortion, saturation, bitcrush, lofi, filter, resonance, chorus, 失真" />
 
 ## Sends: delay and reverb {#fx-sends}
 
-Each track has independent **DELAY** and **REVERB** send levels feeding the shared master effect buses. Overall wet volume is scaled by each bus's **RETURN** parameter on <Scene name="TAPE" /> <Page name="FX" />.
+Each track has independent **DELAY** and **REVERB** send levels feeding the shared master effect buses. The sends are mono: they take the track after its fader and before its pan. Overall wet volume is scaled by each bus's **RETURN** parameter on <Scene name="TAPE" /> <Page name="FX" />.
 
 <Shot name="tape-sends">
   <Mark at="cells:1,1-1,4">FILTER (FLT)</Mark>
@@ -71,18 +71,39 @@ Master bus effects live on <Scene name="TAPE" /> <Page name="FX" /> and save wit
 </Shot>
 
 - **DELAY**: **TIME** selects a BPM-synced note division from 1/32 to 1/2 (default 1/8D). The feedback loop includes a **TONE** low-pass filter and an 80 Hz high-pass filter, and changing delay time pitches smoothly like a tape echo. Echoes up to 743 ms allocate a 16 KB buffer; longer times request 32 KB (up to 1.49 s), automatically halving the division if memory is unavailable.
-- **REVERB**: dark-voiced 4-line feedback delay network (~4.5 kHz bandwidth).
+- **REVERB**: dark-voiced 4-line feedback delay network (~4.5 kHz bandwidth). Left and right hear two different mixes of its four lines at the same level, so it sounds wide.
+- **DELAY** returns the same echoes on both sides.
 - Both send buses downsample to 11.025 kHz before processing, giving the delay and reverb a warm, lo-fi character.
+- **COMP** and the output limiter act on both sides with one gain, so a loud sound on one side never pulls the mix to the other.
 
-<Keywords k="master, bus, tape delay, reverb, eq, compressor, saturation, 总线" />
+<Keywords k="master, bus, tape delay, reverb, eq, compressor, saturation, limiter, 总线" />
+
+## Stereo {#fx-stereo}
+
+The output is stereo: the headphone / line jack and USB recording both carry left and right.
+
+<Strip>
+  <Step keys="G2, G2" shot="tape-mix-pan" at="81,37,37,8">Each track is placed by its pan on <Scene name="TAPE" /> <Page name="MIX" /> (see [Pan](./tape.mdx#tape-pan)).</Step>
+  <Step keys="G3" shot="setup-output" at="cell:1,3">One earbud or a mono cable? Set **OUTPUT** to MONO on <Scene name="SETUP" /> <Page name="SYSTEM" />.</Step>
+</Strip>
+
+- **Tracks**: every engine is a mono instrument; the track's pan places it between left and right. A centred track has the same level on each side as the mono output used to have; a hard-panned one is slightly louder on its side.
+- **CHORUS** is a true stereo chorus: its two taps go one to each side, so it widens the track.
+- **Sends** are mono (after the fader, before the pan). **REVERB** comes back wide, **DELAY** the same on both sides.
+- **Master**: EQ, COMP, TAPE, and the limiter work on both sides together, with one gain for both: the stereo image never shifts.
+- **OUTPUT MONO** ([SYSTEM](./setup.mdx#setup-system)) plays the average of the two sides on both, on the jack and in USB recording alike, so every track is heard on a mono cable or a single earbud. Centred tracks keep their level.
+- Projects store each track's pan. Firmware 0.2.1 and 0.2.2 open them with every track centred.
+
+<Keywords k="stereo, mono, pan, left, right, headphones, earbud, one earbud, mono cable, wide, width, output, 立体声, 单声道, 耳机, 声像" />
 
 ## Memory and CPU {#fx-cpu}
 
-Effect buffers are allocated on demand and freed when unused: 16 KB for delay (32 KB for times over 743 ms) and ~8.8 KB for reverb in the device's 2 MB PSRAM, plus 1 KB per track for chorus.
+Effect buffers are allocated on demand and freed when unused: 16 KB for delay (32 KB for times over 743 ms) and ~8.8 KB for reverb, plus 1 KB per track for chorus, all in the device's fast internal memory.
 
-- If PSRAM is too low to allocate delay or reverb, that bus stays silent and displays `NO MEM` on the FX page and signal chain. When all effects are bypassed, output is bit-identical to running without effects.
-- Polyphony per track is 4 voices for DX7, 6 for JUNO and DRUMS, and 4 for SAMPLER. Exceeding polyphony steals the oldest voice, prioritizing released notes first.
-- Audio rendering has a 5.8 ms budget per 256-sample block across both ESP32-S3 cores. Under heavy CPU load, Cardenza smoothly fades out the least audible voices on whichever track has the most voices sounding (released tails first, then the quietest held note). A track never steals voices from another track, and sequencer timing stays locked.
+- If memory is too low to allocate delay or reverb, that bus stays silent and displays `NO MEM` on the FX page and signal chain. When all effects are bypassed, output is bit-identical to running without effects.
+- Voices per track: FM7 4, HERA 6, DRUMS 6, WAVE 6, SAMPLE 4, CHOP 4 (up to 3 slices at once, VOICES), MACRO 4, VOCAL 4, SFONT 8. Past that, a new note takes the oldest voice of its own track, released notes first.
+- Audio rendering has a 5.8 ms budget per 256-sample block across both ESP32-S3 cores. Under heavy load, Cardenza smoothly fades out the least audible voices on whichever track has the most voices sounding (released tails first, then the quietest held note). A track never steals voices from another track, and sequencer timing stays locked: polyphony gives way, never the timing.
+- MACRO, SFONT, and VOCAL tracks are rendered by Cardenza itself, on one core after the other engines, and share one budget: when it runs short, the one of them with the most voices fades its quietest released tail, then its quietest held note. MACRO's models are the heaviest sounds on the device; four MACRO tracks of dense chords will lose notes.
 
 :::warning
 
@@ -90,4 +111,4 @@ Dense chords stacked with multiple effects can still cause audible crackles. Red
 
 :::
 
-<Keywords k="memory, cpu, performance, crackle, glitch, dropout, no mem, 内存" />
+<Keywords k="memory, cpu, performance, polyphony, voices, crackle, glitch, dropout, no mem, notes cut off, 内存, 复音" />

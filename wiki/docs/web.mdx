@@ -1,10 +1,10 @@
 ---
-sidebar_position: 14
+sidebar_position: 15
 ---
 
 # Web simulator
 
-<Icon name="web" /> You can run Cardenza Synth directly in a desktop or mobile browser at [cardenza-synth.203.io](https://cardenza-synth.203.io/) (or [cardenza-synth.vercel.app](https://cardenza-synth.vercel.app/)). It compiles the actual firmware codebase (UI, AMY synth engines, sequencer, and storage layer) to WebAssembly, so the display, key LEDs, and audio match the hardware.
+<Icon name="web" /> You can run Cardenza Synth directly in a desktop or mobile browser at [cardenza-synth.203.io](https://cardenza-synth.203.io/) (or [cardenza-synth.vercel.app](https://cardenza-synth.vercel.app/)). It compiles the actual firmware codebase (UI, all nine engines, sequencer, and storage layer) to WebAssembly, so the display, key LEDs, and audio match the hardware. Like a new device, its first visit opens the demo song LOFI RAIN (see [The demo song](./start.mdx#start-demo)).
 
 <Keywords k="simulator, emulator, web, browser, online, try it, try it live, no device, 模拟器" />
 
@@ -38,7 +38,7 @@ sidebar_position: 14
 |---|---|
 | <Key k="ESC" /> <Key k="TAB" /> <Key k="FN" /> <Key k="CTRL" /> | Esc / Tab / Caps Lock or Left Shift / Ctrl |
 | <Key k="ADD" /> <Key k="SUB" /> <Key k="OK" /> <Key k="PLAY" /> | Backspace / `\` / Enter / Space |
-| HOME side button | Home |
+| HOME side button | Home (the simulator has no HOME menu: change the volume with <Key k="FN" /> + <Key k="7" /> / <Key k="U" />) |
 | Unlabeled pads | Right Shift (row 3) · Left / Right Alt (row 4) |
 
 - The backquote key (left of `1`) also acts as <Key k="ESC" />. On macOS, Caps Lock latches <Key k="FN" /> until pressed again; hold Left Shift for momentary <Key k="FN" />.
@@ -48,15 +48,16 @@ sidebar_position: 14
 
 ## Sound {#web-audio}
 
-<Icon name="sound" /> Browsers require a user gesture before unlocking audio, so click anywhere on the page (or click **Start audio**) to enable sound. Audio is synthesized live in the browser by the same AMY engine; output latency depends on your browser and OS.
+<Icon name="sound" /> Browsers require a user gesture before unlocking audio, so click anywhere on the page (or click **Start audio**) to enable sound. Audio is synthesized live in the browser, in stereo, by the same engines as on the device; output latency depends on your browser and OS.
 
 <Keywords k="no sound, audio, start audio, sound not working, latency, 没声音" />
 
 ## Storage and samples {#web-storage}
 
-- Settings, projects, and user presets persist in browser storage (IndexedDB) using the same `CardenzaSynth/...` folder layout as the SD card. Clearing site data wipes them.
+- Settings, projects, and user presets persist in browser storage (IndexedDB) using the same `Apps/CardenzaSynth/...` folder layout as the SD card. Clearing site data wipes them.
 - Session autosave ([Session autosave](./projects.mdx#project-session)) works in the browser too, saving as you edit and when switching tabs so your state survives reloads and closed tabs. Use <Key k="FN+S" /> to save named projects.
-- Click **Load project...** to import `.ccproj` files from your computer or SD card into the simulator. Existing projects are never overwritten (duplicate names get numbered automatically); the first imported project opens immediately and the rest appear in SETUP FILES.
-- Click **Load WAV...** to import audio files into the shared `Samples/` folder for use in SAMPLER. Files that are not mono 16-bit WAV (such as stereo, 24-bit, or MP3) are automatically converted to mono 16-bit 44.1 kHz and trimmed to 5 seconds.
+- Click **Load project...** to import `.ccproj` files from your computer or SD card into the simulator. Existing projects are never overwritten (duplicate names get numbered automatically); the first imported project opens immediately and the rest appear in SETUP FILES. Only the `.ccproj` is copied, not the `.ccx` beside it, so MACRO, VOCAL, WAVE, CHOP, and SFONT tracks open as they would in older firmware (a HERA pad, or SAMPLE for CHOP; see [Project files and older firmware](./projects.mdx#project-formats)).
+- Click **Load WAV...** to import audio files into the `Samples/` folder for use in SAMPLE and CHOP. Files that are not mono 16-bit WAV (such as stereo, 24-bit, or MP3) are automatically converted to mono 16-bit 44.1 kHz and trimmed to 5 seconds.
+- There is no way to add `.sf2` files or voice packs: SFONT has no SoundFont to play, and VOCAL sings with its built-in voice.
 
-<Keywords k="browser storage, autosave, kept after reload, indexeddb, load wav, upload sample, load project, import project, ccproj, where is it saved, reload, 浏览器存储" />
+<Keywords k="browser storage, autosave, kept after reload, indexeddb, load wav, upload sample, load project, import project, ccproj, where is it saved, reload, soundfont in browser, 浏览器存储" />

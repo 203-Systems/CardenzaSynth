@@ -1,0 +1,268 @@
+---
+sidebar_position: 7
+---
+
+# Engines
+
+Every track plays one of nine engines. Choose it on <Scene name="INSTR" /> VOICE with **ENGINE**; a new project starts with DRUMS on <Track n="1" />, HERA on <Track n="2" />, FM7 on <Track n="3" />, and SAMPLE on <Track n="4" />. Any track can run any engine, and two tracks can run the same one.
+
+| Engine | What it plays | Pads | Sounds |
+|---|---|---|---|
+| [DRUMS](#engine-drums) | 808-style drum kit | A drum per column, four velocities | 808 Kit |
+| [HERA](#engine-hera) | Analog polysynth, drawn on the Juno-106 | Keyboard | Factory and your presets |
+| [FM7](#engine-fm7) | Six-operator FM, drawn on the DX7 | Keyboard | Factory and your presets |
+| [SAMPLE](#engine-sampler) | A WAV file across the keyboard | Keyboard | Your samples |
+| [MACRO](#engine-macro) | Macro oscillator, 24 models | Keyboard | 28 factory presets |
+| [VOCAL](#engine-vocal) | A singer that sings words | Keyboard (or its word table) | Built-in singer and voice packs |
+| [WAVE](#engine-wave) | Two-oscillator wavetable synth | Keyboard | 16 factory presets |
+| [CHOP](#engine-chop) | One sample cut into 8 or 16 slices | A slice per pad | Your samples |
+| [SFONT](#engine-sfont) | A patch of a SoundFont (.sf2) file | Keyboard | The patches of your `.sf2` files |
+
+The names are the screen's: user presets on the card keep the engines' original folder names (`Presets/DX7` for FM7, `Presets/Juno` for HERA, `Presets/Sampler` for SAMPLE, `Presets/Plaits` for MACRO), and old projects open as before. A project with MACRO, VOCAL, WAVE, CHOP, or SFONT tracks still opens in firmware 0.2.1 and 0.2.2, with a stand-in sound on those tracks (see [Project files and older firmware](./projects.mdx#project-formats)).
+
+<Keywords k="engines, engine list, synth engines, instruments, nine engines, which engine, 音源引擎, 引擎列表" />
+
+## Choosing an engine {#engine-picker}
+
+<Shot name="engine-picker">
+  <Mark at="cells:1,1-1,4">FM7, HERA, SAMPLE, DRUMS</Mark>
+  <Mark at="cells:2,1-2,4">MACRO, VOCAL, WAVE, CHOP</Mark>
+  <Mark at="cell:3,1">SFONT</Mark>
+  <Mark at="cell:1,2">The track's engine (check mark)</Mark>
+  <Mark at="10,96,218,22">What the engine under the cursor is</Mark>
+  <Caption>The engine picker on T2: nine tiles in three rows.</Caption>
+</Shot>
+
+- Open it with the **ENGINE** cell on VOICE (or **ENGINE** in the FN menu on any INSTR page). Tap a tile to switch at once, or move with <Key k="ADD" /> / <Key k="SUB" /> and press <Key k="OK" />. <Key k="ESC" /> keeps the current engine.
+- The track gets the new engine's default sound and goes to VOICE. Its patterns, chord, and arpeggiator stay. If the current sound has edits, Cardenza asks first (`SWITCH TO <engine>?`).
+- A VOCAL track's step words are removed from its patterns when it becomes another engine (another engine would play them as very low notes).
+
+<Keywords k="engine picker, choose engine, switch engine, change engine, change synth, 切换引擎, 换引擎" />
+
+## DRUMS {#engine-drums}
+
+An 808-style kit with eight voices (kick, snare, closed hat, open hat, clap, tom, cowbell, and maracas), one drum per pad column (see [Drums](./play.mdx#play-drums)). The **KIT** page sets each drum's level and the kit's master level.
+
+<Shot name="instr-drums-kit">
+  <Mark at="cells:1,1-2,4">Individual drum levels</Mark>
+  <Mark at="cell:3,1">MASTER level</Mark>
+  <Mark at="cells:3,2-4,4">Pad indicators (flash on hit)</Mark>
+  <Caption>DRUMS KIT page with all eight drum levels and live pad meters.</Caption>
+</Shot>
+
+<Ref engine="DRUMS" />
+
+<Keywords k="drums, drum machine, kit, 808, kick level, snare level, 鼓机" />
+
+## HERA analog synth {#engine-hera}
+
+Classic subtractive synthesis, drawn on the Juno-106: DCO oscillator → VCF filter → VCA envelope, plus an LFO and its chorus.
+
+<Strip>
+  <Step keys="hold CTRL + G4" shot="instr-hera-dco" at="cells:3,1-4,4">**DCO**: RANGE, SAW, PULSE, PWM, PW SRC, SUB, NOISE, and LFO modulation with a live oscilloscope.</Step>
+  <Step keys="CTRL" shot="instr-hera-vcf" at="cells:3,1-4,4">**VCF**: CUTOFF, RESO, ENV, POL, LFO, and KBD tracking with a filter curve display.</Step>
+  <Step keys="CTRL" shot="instr-hera-env" at="cells:3,1-4,4">**ENV**: ADSR envelope, VCA mode (ENV or GATE), and LEVEL with an envelope curve.</Step>
+  <Step keys="CTRL" shot="instr-hera-lfo" at="cells:3,1-4,4">**LFO**: RATE and DELAY (fade-in time) with a waveform preview.</Step>
+</Strip>
+
+The Chorus I / II that HERA presets carry maps to **CHORUS** on the track's FX page.
+
+<Ref engine="HERA" />
+
+<Keywords k="hera, juno, juno-106, analog, subtractive, oscillator, dco, vcf, filter, hera filter, envelope, adsr, lfo, pwm, 模拟合成" />
+
+## FM7 FM synth {#engine-fm7}
+
+Six-operator FM synthesis, drawn on the DX7 and playing its patches:
+
+<Strip>
+  <Step keys="hold CTRL + G4" shot="instr-fm7-algo" at="cells:3,1-4,4">**ALGO**: 32 FM algorithms, feedback, and transpose with an algorithm routing diagram.</Step>
+  <Step keys="CTRL" shot="instr-fm7-levels" at="cells:3,1-4,4">**LEVELS**: output levels for all six operators. Solid bars are audible carriers; dithered bars are modulators.</Step>
+  <Step keys="CTRL" shot="instr-fm7-op1" at="cell:2,3">**OP1–OP6**: OUT, CRS, FINE, DTN, MODE, AMOD, 4-stage R1–R4 / L1–L4 envelope, and a CAR/MOD badge.</Step>
+  <Step keys="hold CTRL + G12" shot="instr-fm7-lfo" at="cells:3,1-4,4">**LFO**: SPEED, WAVE, PMD, AMD, and P SENS with a waveform preview.</Step>
+</Strip>
+
+<Ref engine="FM7" />
+
+<Keywords k="fm7, dx7, fm, frequency modulation, operator, algorithm, electric piano, epiano, 调频合成" />
+
+## SAMPLE sampler {#engine-sampler}
+
+Plays a WAV file from the SD card or one recorded with the built-in microphone, pitched across the keyboard. The **SAMPLE** page loads, records, and trims the file and sets its root note, tuning, loop, and gain, with a waveform view. **TONE** has the filter, attack and release, and level. See [Sampling](./sampler.mdx) for the whole workflow.
+
+<Shot name="instr-sampler-sample">
+  <Mark at="cell:1,1">FILE: browse samples</Mark>
+  <Mark at="cell:1,2">REC: record from mic</Mark>
+  <Mark at="cell:1,3">START trim point</Mark>
+  <Mark at="cell:1,4">END trim point</Mark>
+  <Mark at="cells:2,1-2,4">ROOT, TUNE, LOOP, GAIN</Mark>
+  <Caption>The SAMPLE engine's SAMPLE page before a file is loaded.</Caption>
+</Shot>
+
+<Ref engine="SAMPLE" />
+
+<Keywords k="sample, sampler, wav, waveform, trim, loop, 采样器" />
+
+## MACRO macro oscillator {#engine-macro}
+
+A macro oscillator with 24 sound models: classic and FM waves, wavetables, chords, speech, noise, and physical models of strings, resonators, and drums. **MACRO** is Emilie Gillet's Plaits code (MIT license), used as she wrote it.
+
+<Shot name="instr-macro-osc">
+  <Mark at="cell:1,1">MODEL (24 models)</Mark>
+  <Mark at="cells:1,2-1,4">HARM, TIMBRE, MORPH</Mark>
+  <Mark at="cells:2,1-2,3">AUX mix, TUNE, LEVEL</Mark>
+  <Mark at="10,68,166,10">What the model is</Mark>
+  <Mark at="10,80,218,32">What the three controls do in this model</Mark>
+  <Mark at="176,68,52,10">Voices this track has</Mark>
+  <Caption>MACRO OSC page on the ANALOG model: HARM detunes, TIMBRE shapes the square, MORPH the saw.</Caption>
+</Shot>
+
+- **OSC**: **MODEL** picks the model (hold its cell and the 24 models lie on the first 24 pads). **HARM**, **TIMBRE**, and **MORPH** do something different in every model; the page spells out what. **AUX** mixes the model's second output in (0 only OUT, 127 only AUX), **TUNE** ±24 semitones.
+- **LPG**: the low-pass gate that shapes each note. **ENV GATE** keeps it open while the key is held and closes it over **DECAY** (with **ATTACK** up to 2 s); **PING** strikes it once a note, DECAY long. **COLOUR** goes from filter to plain volume. The models with an envelope of their own (6OP A–C, CHIP, STRING, MODAL, KICK, SNARE, HIHAT) skip the gate; the page says how they end.
+- **MOD**: how far each note's internal envelope (struck once, DECAY long) moves the pitch, TIMBRE, and MORPH, up or down.
+- Four voices a track. MACRO takes more of the processor than the other engines: when too much plays, the busiest track lets its quietest released tails go first, then its quietest held note; the timing never slips.
+
+<Strip>
+  <Step keys="hold CTRL + G5" shot="instr-macro-lpg" at="cells:2,1-4,4">**LPG**: ENV (GATE / PING), ATTACK, DECAY, COLOUR, drawn as one note over the key's length.</Step>
+  <Step keys="CTRL" shot="instr-macro-mod" at="cells:2,1-4,4">**MOD**: PITCH, TIMBRE, MORPH; each row draws how its amount moves through a note.</Step>
+</Strip>
+
+<Ref engine="MACRO" />
+
+<Keywords k="macro, plaits, macro oscillator, models, harm, harmonics, timbre, morph, low pass gate, lpg, physical model, speech, 宏振荡器, 模型" />
+
+## VOCAL singer {#engine-vocal}
+
+A track that sings: every note sings a **word**, one of the singer's pronunciations (A, I, MI, KU, SA…). The built-in singer is **SYNTHETIC VOWELS** (A I U E O M K S MI KU MA KA SA); voice packs (`.vocal` files, such as ones converted from Famicaloid) go in `Apps/CardenzaSynth/Voices/` on the SD card and appear under **SINGER** on VOICE (or in the FN menu). Another singer sings at once, without a question: words are places in its list.
+
+<Strip>
+  <Step keys="hold CTRL + G4" shot="instr-vocal-sing" at="cells:1,1-2,3">**SING**: WORD (the track's word), MODE, GLIDE, TUNE, VIBRATO, RATE, and DELAY, with the pitch line.</Step>
+  <Step keys="hold G1" shot="vocal-words" at="content">Hold the **WORD** cell: the pads become the singer's word table. Press a pad to make its word the track's own, and hear it.</Step>
+</Strip>
+
+- **MODE**: **MONO** turns a note played over a held one into a slur (no new word, pitch glides over **GLIDE**); **POLY** sings chords, up to four voices.
+- **VIBRATO** is its depth (OFF at 0), **RATE** its speed, **DELAY** how long after the note it comes in. **AMP** has LEVEL, ATTACK, and RELEASE.
+- The track's own word is what the pads sing by hand (without a lyric), recorded notes, the arpeggiator, and steps without a word. It belongs to the track and the project, not to presets.
+
+<Ref engine="VOCAL" />
+
+<Keywords k="vocal, singer, sing, voice, words, vowels, voice pack, famicaloid, vocaloid, 唱歌, 歌手, 人声, 声库" />
+
+### Words on steps {#vocal-words}
+
+Each step can sing its own word. On the note page a VOCAL track has one edit lane more, **WORD**, right after NOTE (<Key k="OK" /> once after selecting steps).
+
+<Strip>
+  <Step keys="G1, OK" shot="seq-vocal-word" at="content">Select a step and press <Key k="OK" />: on WORD the pads are the word table. Press a word, then tap the next step and press its word: step, word, step, word.</Step>
+  <Step keys="ESC" shot="seq-vocal-roll" at="28,15,200,10">The words appear above their steps in ROLL (in STEP, under the step number).</Step>
+</Strip>
+
+- <Key k="ADD" /> / <Key k="SUB" /> also step through the words (none, then the singer's words; <Key k="FN" /> a page of 32). A step without a word sings the track's own (the footer says `TRACK'S <word>`).
+- A word on a step without notes changes the word of a note still held from before. Every hit of a step (HITS) sings the step's word.
+- Copy and paste carry words to another VOCAL track only.
+
+<Keywords k="word lane, step word, lyrics on steps, sing words, write lyrics, 字, 每一步的字, 写歌词" />
+
+### LYRIC: words for playing by hand {#vocal-lyric}
+
+<Shot name="instr-vocal-lyric">
+  <Mark at="10,14,218,12">The lyric: one word per GRID key, the next one framed green</Mark>
+  <Mark at="10,26,60,9">+ : where a new word goes</Mark>
+  <Mark at="10,66,218,28">The word table on the pads</Mark>
+  <Caption>INSTR LYRIC with four words: MI KU MA SA.</Caption>
+</Shot>
+
+The **LYRIC** page holds up to 16 words that the keys you play by hand sing in turn, one word a key (a chord sings one word), back to the first after the last. It is for performing: the sequencer, recorded notes, the arpeggiator, and USB MIDI do not use it.
+
+- Press a pad to add its word at the end (`LYRIC FULL` at 16). Hold a word's GRID key and press a pad to change that word. Tap a word's key to sing from there next.
+- FN menu: **RESTART** (back to the first word, on every INSTR page of a VOCAL track), **DELETE** (the last word), **CLEAR** (asks first).
+- With a lyric, SING's WORD shows `LYRIC` and VOICE says `LYRIC n`. The lyric is saved with the project; the place in it is not.
+
+<Keywords k="lyric, lyrics, words in turn, perform words, sing by hand, 歌词, 演奏歌词" />
+
+## WAVE wavetable synth {#engine-wave}
+
+Two oscillators over five wavetables (111, BRAIDS, PPG, SIN-SAW, VIRAL: **POS** sweeps 64 waves) or the classic shapes (SAW, PULSE, TRI, SINE), a filter, two envelopes, and an LFO. Six voices a track; it starts on PPG Sweep.
+
+<Shot name="instr-wave-osc1">
+  <Mark at="cell:1,1">WAVE: wavetable or shape</Mark>
+  <Mark at="cell:1,2">POS: place in the table</Mark>
+  <Mark at="cells:1,3-1,4">POS ENV, POS LFO</Mark>
+  <Mark at="cells:2,1-2,3">OCTAVE, UNISON, SPREAD</Mark>
+  <Mark at="10,70,218,40">Two cycles of the wave at POS</Mark>
+  <Mark at="10,112,218,6">POS scale: where envelope 2 and the LFO move it</Mark>
+  <Caption>WAVE OSC1 on the PPG table, cycle 6 of 64.</Caption>
+</Shot>
+
+- **OSC1**: WAVE, POS (on PULSE: its width), POS ENV and POS LFO (envelope 2 and the LFO move POS of both oscillators), OCTAVE, **UNISON** 1–7 stacked copies, SPREAD their detune.
+- **OSC2**: WAVE (or OFF), POS, TUNE ±24 semitones, FINE ±50 cents, and **MIX** between the two oscillators.
+- **VCF**: TYPE (LP24, LP12, BP, HP), CUTOFF, RESO, KBD, ENV 2, and LFO amounts. **ENV** is the amplitude envelope and LEVEL. **ENV2** is the second envelope with its amounts to POS and the filter. **LFO**: RATE (0.1–20 Hz), DELAY, WAVE (TRI, SINE, SAW, SQR), and its amounts to pitch, POS, and the filter.
+
+<Strip>
+  <Step keys="hold CTRL + G6" shot="instr-wave-vcf" at="cells:3,1-4,4">**VCF**: the curve follows TYPE.</Step>
+  <Step keys="hold CTRL + G8" shot="instr-wave-env2" at="cells:2,1-2,2">**ENV2**: > POS and > VCF are the same amounts as POS ENV and ENV 2.</Step>
+  <Step keys="CTRL" shot="instr-wave-lfo" at="cells:1,4-2,2">**LFO**: > PITCH (vibrato), > POS, > VCF.</Step>
+</Strip>
+
+<Ref engine="WAVE" />
+
+<Keywords k="wave, wavetable, wavetables, ppg, braids, unison, supersaw, detune, 波表, 波表合成" />
+
+## CHOP sliced sample {#engine-chop}
+
+One sample cut into 16 slices (or 8), one slice per pad, played at its own speed: for breakbeats and loops. Load a file on the **SAMPLE** page (**FILE**, the same sample browser as SAMPLE's) or record one with **REC**.
+
+<Shot name="instr-chop-voice">
+  <Mark at="8,40,200,26">Sound name</Mark>
+  <Mark at="8,66,140,8">File and its length</Mark>
+  <Mark at="10,76,218,8">Slice numbers (the last one played is highlighted)</Mark>
+  <Mark at="10,84,218,36">The whole file, cut into slices</Mark>
+  <Caption>CHOP VOICE with DRUM LOOP.WAV in 16 slices.</Caption>
+</Shot>
+
+- **Pads**: with 16 slices the middle four pad columns are a 4×4 of slices (slice 1 at top left, played at the keyboard's VELO); with 8 slices it plays like drums, a column a slice and four velocities (see [Slices](./play.mdx#play-slices)). There is no CHORD or ARP page.
+- A slice plays to its end even when you let go; pressing it again starts it over. **VOICES** (1–3) is how many slices sound at once: one more cuts the oldest off with a short fade, so cuts never click.
+- **SAMPLE** page: FILE, REC, SLICES (8 / 16), VOICES, GAIN, with the file and its slices.
+- **EVEN** (FN menu, asks first) cuts the part between slice 1's start and the last slice's end into equal slices again: move those two points to a bar of a long file, then EVEN.
+- **Recording**: the recorder is SAMPLE's, but the take is kept whole (`WHOLE TAKE`, `SLICED AFTER SAVE`); after **SAVE** it is the track's sample, cut at the current slice points.
+
+<Strip>
+  <Step keys="hold CTRL + G3" shot="instr-chop-slice" at="cells:1,1-2,1">**SLICE**: START, END, FADE (fade-out at the end), CUTOFF (low-pass), and MUTE group of the slice you played last, zoomed in.</Step>
+  <Step keys="hold FN" shot="fn-menu-chop" at="cell:3,2">FN menu: SAMPLES, **EVEN**, RECORD.</Step>
+  <Step keys="ESC" shot="seq-chop" at="10,14,96,108">In <Scene name="SEQ" /> a CHOP track opens on **SLICES**: a row per slice. Hold a slice pad and tap steps.</Step>
+</Strip>
+
+- Slices in the same **MUTE** group (G1–G8) cut each other, like a closed hat cutting an open one. Moving a START or END point into the next one pushes it along: slices never overlap or swap.
+- In SEQ, holding a slice's pad and pressing <Key k="ADD" /> / <Key k="SUB" /> moves that hit to the next or previous slice (see [Selecting and editing](./seq.mdx#seq-edit)).
+
+<Ref engine="CHOP" />
+
+<Keywords k="chop, slice, slices, slicer, breakbeat, break, loop, cut sample, even, mute group, 切片, 切片采样, 碎拍" />
+
+## SFONT SoundFont player {#engine-sfont}
+
+Plays a patch (an instrument) of a SoundFont file. Put `.sf2` files in `Apps/CardenzaSynth/SoundFonts/` on the SD card; a track that becomes SFONT takes the first file there.
+
+<Shot name="instr-sfont-voice">
+  <Mark at="cell:1,1">ENGINE</Mark>
+  <Mark at="cell:1,2">PATCH: the file's patches</Mark>
+  <Mark at="cell:1,3">FONT: choose the .sf2 file</Mark>
+  <Mark at="8,40,220,26">Patch name</Mark>
+  <Mark at="8,66,120,8">File name (LOADING while a patch loads)</Mark>
+  <Caption>SFONT VOICE playing Piano Sketch from SKETCH.sf2.</Caption>
+</Shot>
+
+<Strip>
+  <Step keys="G2" shot="sfont-patches" at="0,24,240,12">**PATCH** (or <Key k="OK" />): the file's patches by bank and program (`000:004`), last NO SOUND. Scroll and listen, as in the preset list.</Step>
+  <Step keys="G3" shot="sfont-fonts" at="0,24,240,12">**FONT** (also in the FN menu): the `.sf2` files on the card. A new file keeps the same bank and program if it has them.</Step>
+  <Step keys="hold CTRL + G4" shot="instr-sfont-tone" at="cells:1,1-2,4">**TONE** adds to the patch: CUTOFF (OPEN leaves its filter), RESO, ATTACK and RELEASE (±), TUNE, FINE, LEVEL, VELO.</Step>
+</Strip>
+
+- **Loading**: a patch loads in the background while the old one keeps playing (`LOADING` on VOICE). If the file is gone, the track keeps its sound and says why (`T2 FONT MISSING`); a patch too big for the memory says what it needs (`PATCH TOO BIG 600K`). A track holds up to 512 KB of patch; files are read whole, not streamed. Tracks playing the same patch share it.
+- **Level**: each patch is evened out to the factory presets' loudness when it loads (a loud one turned down, a quiet one up by at most 12 dB); TONE's LEVEL trims on top. **VELO** 127 plays the patch's velocity as it is, 0 makes every note equally loud.
+- Eight voices a track, two layers a key at most. A stereo sample plays one side: the track is mono, placed by its pan. Drum kits (bank 128) play as a keyboard.
+- Your SFONT presets (SAVE / SAVE AS) keep the bank, program, and TONE, not the file. Projects name the file: without it on the card, see [Missing files](./projects.mdx#project-missing).
+
+<Ref engine="SFONT" />
+
+<Keywords k="sfont, soundfont, sound font, sf2, .sf2, general midi, gm, patch, bank, program, 音色库文件" />

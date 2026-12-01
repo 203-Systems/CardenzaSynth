@@ -92,19 +92,21 @@ During text entry, the top-right key (marked `del`) acts as Backspace.
 
 ## The PADS {#keys-pads}
 
-The 4×8 block of keys in the middle always plays the **active track**, regardless of which scene or page you are on. There are four exceptions:
+The 4×8 block of keys in the middle always plays the **active track**, regardless of which scene or page you are on. The exceptions:
 - While holding <Key k="ESC" />, <Key k="TAB" />, or <Key k="CTRL" /> (viewing a map), the pads are muted.
 - While holding <Key k="FN" />, the pads trigger letter shortcuts and quick controls (see [Secondary functions and shortcuts](./fn.mdx#fn-shortcuts)).
 - While holding a parameter cell on the GRID, the pads act as direct value selectors for that parameter.
-- Inside preset and sample lists, the pads are muted so stray taps do not trigger anything (press <Key k="FN+F" /> to search).
+- In the preset list, the pads type the search straight away (the sounds are tried by scrolling instead; see [Browsing and saving sounds](./instr.mdx#instr-presets)). In the sample list they stay silent: press <Key k="FN+F" /> to search there.
+- On a VOCAL track, the pads become the singer's word table while you pick a word (see [VOCAL](./engines.mdx#engine-vocal)).
 
 <Strip>
   <Step keys="hold r3c1~Kick" shot="seq-drum-held">Drum track (<Track n="1" />): each **column** is one drum (kick, snare, closed hat, open hat, clap, tom, cowbell, maracas), and each **row** sets velocity from loudest on top to softest on the bottom.</Step>
   <Step keys="hold r3c1~C3" shot="seq-hold-pad">Melodic tracks (PIANO layout): two full octaves with white keys on rows 2 and 4, black keys on rows 1 and 3, C3 at bottom left, and the upper two rows one octave higher. See [Keyboard layouts](./play.mdx#play-keyboard).</Step>
+  <Step shot="instr-chop-voice">CHOP track: each pad plays a slice of the sample. With 16 slices they are the 4×4 in the middle of the pads; with 8, one slice per column like a drum track. See [CHOP](./engines.mdx#engine-chop).</Step>
   <Step shot="text-entry">Text entry: the full keyboard types the characters printed on the keycaps.</Step>
 </Strip>
 
-<Keywords k="pads, play keys, keyboard, play notes, drums, 演奏键, 打击垫" />
+<Keywords k="pads, play keys, keyboard, play notes, drums, slices, 演奏键, 打击垫" />
 
 ## The GRID {#keys-grid}
 
@@ -112,7 +114,7 @@ The 4×4 GRID on the right maps 1:1 to the 4×4 cell layout in the middle of the
 
 <Strip>
   <Step keys="G2" shot="seq-step" at="116,14,113,108">Sequencer: the 16 keys represent 16 steps (in STEP view, the right half of the screen shows the matching 4×4 layout). Patterns up to 256 steps are displayed one 16-step page at a time.</Step>
-  <Step keys="G1" shot="instr-juno-vcf" at="cell:1,1">Instrument pages: each cell is a parameter; tap its key to focus it.</Step>
+  <Step keys="G1" shot="instr-hera-vcf" at="cell:1,1">Instrument pages: each cell is a parameter; tap its key to focus it.</Step>
   <Step keys="G6" shot="tape-mix" at="cells:1,2-4,2">MIX: each column controls one track's select, mute, solo, and sequencer switches.</Step>
 </Strip>
 
@@ -122,7 +124,23 @@ When you hold any left-column modifier key, the GRID temporarily becomes that ke
 
 ## HOME side button {#keys-home}
 
-Pressing the **HOME** button on the left side of the device opens the system menu (Cardenza Synth 0.2.1 and newer), where you can choose **Back to Launcher**, **Restart**, **Power off**, or **Download mode**. It is not used for playback control inside the synth.
+A short press of the **HOME** button on the left side of the device opens the system menu when you let go (Cardenza Synth 0.2.1 and newer). It is the same menu in every firmware and in the Launcher, and the sound keeps playing while it is open:
+
+| Item | What it does |
+|---|---|
+| **Continue** | Back to the synth (also <Key k="ESC" /> or del) |
+| **Settings** | The board's settings, shared by every firmware: **Volume**, **Volume limit**, **Screen brightness**, **Key lights** (0–15), **Language**, and a few more, with **Reset to defaults**. Changes apply at once. |
+| **Back to Launcher** | Restart into the 203 Launcher |
+| **Restart** | Start Cardenza Synth again |
+| **Turn off** | Sleep; press HOME to turn the device on again |
+| **About this device** | Firmware, Launcher, and HAL versions, memory, SD card |
+| **Download mode** | The chip's download mode, for flashing over USB |
+
+In the menu, <Key k=";" /> / <Key k="," /> move up and <Key k="." /> / <Key k="/" /> move down (on a value: less / more), <Key k="OK" /> chooses, and <Key k="ESC" /> or del goes back. The synth's own volume keys (<Key k="FN" /> + <Key k="7" /> / <Key k="U" />) and MASTER on MIX change the same volume as the menu.
+
+**Screenshot**: press <Key k="HOME" /> together with <Key k="PLAY" /> (space, in either order). The screen flashes and the picture is saved as a PNG in the `screenshot/` folder on the SD card. Pressing PLAY first still starts or stops playback at once.
+
+HOME is not used for playback control inside the synth.
 
 To stop everything immediately (<Icon name="stop" /> **All Stop**), press <Key k="FN+ESC" />. This stops the sequencer, kills any stuck notes, halts all arpeggiators, and displays `ALL STOP`.
 
@@ -132,7 +150,7 @@ Firmware installation, updates, and switching apps are handled by the 203 Launch
 
 :::
 
-<Keywords k="stop all, panic, all notes off, stuck notes, silence, home, home key, fn esc, launcher, back to launcher, download mode, 全部停止, 启动器" />
+<Keywords k="stop all, panic, all notes off, stuck notes, silence, home, home key, system menu, settings, volume, volume limit, screen brightness, brightness, key light brightness, key lights, language, screenshot, screen capture, fn esc, launcher, back to launcher, download mode, turn off, 全部停止, 启动器, 系统菜单, 屏幕亮度, 按键亮度, 截屏" />
 
 ## Key behavior rules {#keys-rules}
 

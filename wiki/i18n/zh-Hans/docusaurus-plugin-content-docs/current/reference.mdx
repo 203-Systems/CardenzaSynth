@@ -1,5 +1,5 @@
 ---
-sidebar_position: 16
+sidebar_position: 17
 ---
 
 # 速查
@@ -37,10 +37,13 @@ sidebar_position: 16
 | <Key k="hold FN" /> | 按住期间显示 FN 菜单并激活全键盘第二功能 |
 | <Key k="ADD" /> / <Key k="SUB" /> | 增减数值或在列表中上下移动（长按连发加速）；SEQ 音符页未选步时翻 16 步页 |
 | SEQ 音符页的 <Key k="GRID" /> | 单击锁定选步（再点取消）；按住临时选步；按住 PADS 点按 GRID 添加或移除音符 |
-| <Key k="OK" /> | 确认、进入或切换；SEQ 音符页单击切换 ROLL / STEP、长按打开 RECORD 面板，选步时循环 `NOTE → LEN → VEL → TIME` |
+| <Key k="OK" /> | 确认、进入或切换；SEQ 音符页单击切换 ROLL / STEP、长按打开 RECORD 面板，选步时循环 `NOTE → LEN → VEL → TIME → HITS`（VOCAL 轨在 NOTE 后面多一个 `WORD`） |
 | <Key k="PLAY" /> | 播放 / 停止 |
-| HOME 侧键 | 打开系统菜单（返回启动器、重新启动、关机、下载模式；Cardenza Synth 0.2.1 起） |
+| <Key k="HOME" />（按下松开） | 系统菜单：继续、设置（输出音量、音量上限、屏幕亮度、按键灯亮度、语言）、返回启动器、重新启动、关机、本机信息、下载模式 |
+| <Key k="HOME" /> + <Key k="PLAY" /> | 截屏，存成 PNG 放在 SD 卡的 `screenshot/` 里 |
 | 按住 GRID 参数格 | 将该参数的全部取值映射至 32 颗演奏区按键以便直选 |
+| 按住亮着的演奏键 + <Key k="ADD" /> / <Key k="SUB" />（SEQ，已选步） | 只改这个键的音的当前编辑项（NOTE 一次移一个键；鼓轨换到相邻的鼓，CHOP 换到相邻的片） |
+| MIX：再按一次焦点轨的顶格 | <Key k="ADD" /> / <Key k="SUB" /> 在音量和声像之间切换 |
 
 **FN 组合快捷键**
 
@@ -48,16 +51,16 @@ sidebar_position: 16
 |---|---|
 | <Key k="FN+GRID" /> | 执行对应 FN 菜单项 |
 | <Key k="FN" /> + <Key k="6" /> / <Key k="Y" /> | BPM + / −（全局生效，支持长按连发） |
-| <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> | 主音量 + / − |
+| <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> | 音量 + / −（板子的音量，和 HOME 菜单里的同一个） |
 | <Key k="FN" /> + <Key k="8" /> / <Key k="I" /> | 八度 + / − |
 | <Key k="FN+ESC" /> | 全部停止：停止音序器、全部 ARP 与所有发声 |
 | <Key k="FN+TAB" /> | 上一轨 |
 | <Key k="FN+CTRL" /> | 上一页 |
-| <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | 大步调节（BPM ±10、SETUP 设置 ±5）；SEQ 音符页未选步时切换上/下一个 Pattern；列表按页翻动 |
-| <Key k="FN+OK" /> | 页面第二 OK：RESET 恢复默认、SCOPE 切换和弦编辑范围（SEQ）、ADD TO SONG（SESSION）、SONG / LOOP 切换（SONG）、合并 take（RECORD 面板）、重命名/删除（采样列表） |
-| <Key k="FN+PLAY" /> | 开关实时录音待命（REC） |
-| <Key k="FN+C" /> / <Key k="FN+V" /> | 复制 / 粘贴（选中的步、Pattern 或 SONG 段落） |
-| <Key k="FN+X" /> | 清除步进/Pattern（清空整段需确认），或删除 SONG 段落 |
+| <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | 大步调节（BPM ±10、SETUP 设置 ±5、声像 ±16）；SEQ 音符页未选步时切换上/下一个 Pattern；TAPE SONG 上左右走列；列表按页翻动 |
+| <Key k="FN+OK" /> | 页面第二 OK：RESET 恢复默认（INSTR、SENDS、FX、SETUP 设置页）、音量或声像复位（MIX）、ADD TO SONG（SESSION）、SONG / LOOP 切换（SONG）、合并 take（RECORD 面板）、重命名/删除（采样列表） |
+| <Key k="FN+PLAY" /> | 开关实时录音待命（REC），任何画面都可以 |
+| <Key k="FN+C" /> / <Key k="FN+V" /> | 复制 / 粘贴（选中的步、Pattern 或 SONG 段落）；Pattern 和步可以贴到别的轨道 |
+| <Key k="FN+X" /> | 清除选中的步或 Pattern 里的音符（需确认）；Pattern 没有音符时删掉它（需确认）；删除 SONG 段落 |
 | <Key k="FN+Q" /> | 将选中步或整个 Pattern 量化对齐至整步 |
 | <Key k="FN+D" /> | 复制当前 Pattern 或 SONG 段落 |
 | <Key k="FN+T" /> | 敲击定速（Tap tempo） |
@@ -68,7 +71,8 @@ sidebar_position: 16
 | 按键 | 功能 |
 |---|---|
 | <Key k="FN" /> + <Key k=";" /> <Key k="." /> <Key k="," /> <Key k="/" /> | 上 / 下 / 左 / 右（文字输入中：行首 / 行尾、光标左移 / 右移） |
-| <Key k="FN+F" /> | 在音色或采样列表中按名称搜索 |
+| 音色列表里的演奏区和 GRID | 直接打字搜索（<Key k="PLAY" /> 是空格）；有搜索词时 <Key k="ADD~del" /> 退格，<Key k="ESC" /> 先清空搜索、再关闭列表。<Key k="FN" /> + <Key k=";" /> / <Key k="." /> 随时上下移动光标，<Key k="ADD" /> / <Key k="SUB" /> 只在搜索为空时移动；光标停下就试听那个音色 |
+| <Key k="FN+F" /> | 在采样列表中按名称搜索 |
 | <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | 向上 / 向下翻页 |
 | <Key k="ADD~del" /> / <Key k="FN" /> + <Key k="ADD~del" /> | 文字输入中退格删除 / 向后删除 |
 | <Key k="OK" /> / <Key k="ESC" /> | 确定 / 取消 |
@@ -92,7 +96,18 @@ sidebar_position: 16
 | 名词 | 说明 |
 |---|---|
 | 轨道 Track | 四个独立声部通道（T1–T4），各配备独立引擎、Pattern、和弦与琶音器 |
-| 音源 Engine | 分配给轨道的发声合成器：DRUMS、JUNO、DX7 或 SAMPLER |
+| 音源 Engine | 分配给轨道的发声合成器，共九种：DRUMS、HERA、FM7、SAMPLE、MACRO、VOCAL、WAVE、CHOP、SFONT（见[音源引擎](./engines.mdx)） |
+| HERA | 以 Juno-106 为蓝本的模拟复音合成引擎（音色文件夹仍叫 `Juno`） |
+| FM7 | 以 DX7 为蓝本的六算子 FM 引擎（音色文件夹仍叫 `DX7`） |
+| SAMPLE | 采样器引擎：一个 WAV 文件铺在整个键盘上弹 |
+| MACRO | 有 24 个模型的宏振荡器（Emilie Gillet 的 Plaits） |
+| WAVE | 两个振荡器的波表合成器 |
+| VOCAL | 会唱字的引擎：**字**是歌手的一个发音，step 可以带字，**歌词**是最多 16 个字、手弹时一个键唱一个 |
+| CHOP / 切片 | 把一个采样切成 8 或 16 **片**、一个键弹一片的引擎 |
+| SFONT | 弹 SD 卡上 SoundFont（`.sf2`）文件里一个音色的引擎 |
+| HITS 连击 | 编辑项：一个音在它那一步里响 1 到 4 下 |
+| 声像 Pan | 一条轨道在左右之间的位置，在 TAPE MIX 上调 |
+| MISSING FILES | 提示框：列出工程用到、但 SD 卡上没有的采样、SoundFont 或声库 |
 | 音色 Preset / Sound | 音源的一组已保存参数配置 |
 | 步 Step | 音序器最小时间格（1/16 音符） |
 | 微步 Microstep | 单步内的 6 等分细分，用于记录非严格对齐网格的演奏时间 |
@@ -108,4 +123,4 @@ sidebar_position: 16
 | 发送 Send | 从单轨送往共用总线延迟或混响的信号电平 |
 | 总线 Master bus | 四轨混音后统一经过的母带效果链（EQ、压缩、磁带饱和） |
 
-<Keywords k="名词, 术语, 解释, glossary, terms, definitions, meaning" />
+<Keywords k="名词, 术语, 解释, 引擎名, glossary, terms, definitions, meaning, engine names" />

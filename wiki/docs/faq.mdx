@@ -1,5 +1,5 @@
 ---
-sidebar_position: 15
+sidebar_position: 16
 ---
 
 # FAQ
@@ -13,15 +13,19 @@ Check these items in order:
 <Strip>
   <Step keys="hold FN + 7" shot="fn-volume" at="14,94,212,28">Master volume: hold <Key k="FN" /> and press <Key k="7" /> to turn volume up (a `VOLUME` banner appears at the bottom).</Step>
   <Step shot="tape-mix" at="cells:2,1-3,4">Check <Scene name="TAPE" /> <Page name="MIX" />: make sure the track is not muted (`MUTE` lit), no other track is soloed (`SOLO` lit), and the track fader is up.</Step>
-  <Step shot="instr-juno-fx" at="cells:1,1-1,3">Check <Scene name="INSTR" /> <Page name="FX" />: verify that FILTER is not swept all the way to one extreme and CRUSH/DRIVE are not choking the signal.</Step>
+  <Step shot="instr-hera-fx" at="cells:1,1-1,3">Check <Scene name="INSTR" /> <Page name="FX" />: verify that FILTER is not swept all the way to one extreme and CRUSH/DRIVE are not choking the signal.</Step>
 </Strip>
 
-- On a SAMPLER track, make sure a WAV sample is loaded (see [Loading a sample](./sampler.mdx#sampler-load)).
+- The volume never goes above the **volume limit** in the board's HOME menu (<Key k="HOME" />, **Settings**).
+- Only one earbud, or a mono cable? Set <Scene name="SETUP" /> <Page name="SYSTEM" /> **OUTPUT** to **MONO** so tracks panned to one side are heard too (see [SYSTEM](./setup.mdx#setup-system)).
+- On a SAMPLE or CHOP track, make sure a WAV sample is loaded (`NO SAMPLE` means none is; see [Loading a sample](./sampler.mdx#sampler-load)).
+- On an SFONT track, VOICE says why it is silent: `FONT MISSING` (the `.sf2` is not on the card), `PATCH TOO BIG 600K` (the patch needs more memory than a track has), or `PUT .SF2 IN SOUNDFONTS/` (no SoundFont on the card yet; see [SFONT](./engines.mdx#engine-sfont)).
+- After loading a project or at start-up, `MISSING FILES` lists tracks whose sample, SoundFont, or voice pack is not on the card (see [Missing files](./projects.mdx#project-missing)).
 - During microphone sampling, the speaker is muted due to a shared hardware clock and resumes once you exit the recorder.
 - In the web simulator, click anywhere on the page first to unlock browser audio (see [Sound](./web.mdx#web-audio)).
 - Still silent? Press <Key k="FN+ESC" /> (All Stop) and try again.
 
-<Keywords k="no sound, silent, too quiet, cannot hear, muted, speaker, 没声音" />
+<Keywords k="no sound, silent, too quiet, cannot hear, muted, speaker, one earbud, mono, font missing, no sample, 没声音" />
 
 ## A note keeps sounding {#faq-stuck}
 
@@ -31,7 +35,7 @@ Press <Key k="FN+ESC" /> (All Stop) to halt the sequencer, turn off all latched 
 
 ## Why are the lights behaving like this? {#faq-lights}
 
-Key LEDs use four states: <Led state="off">off</Led>, <Led state="half">half lit</Led>, <Led state="full">fully lit</Led>, and <Led state="blink">blinking</Led> (see [Off, half lit, fully lit, blinking](./lights.mdx#lights-states)). While holding <Key k="FN" />, only keys with an active FN shortcut light up; all others stay dark and disabled. If every lit key looks equally bright, focus **KEY LED** on <Scene name="SETUP" /> <Page name="SYSTEM" /> to inspect the 8-column brightness ramp on the pads (see [Brightness and the light test](./lights.mdx#lights-ramp)): each column should step visibly brighter from left to right.
+Key LEDs use four states: <Led state="off">off</Led>, <Led state="half">half lit</Led>, <Led state="full">fully lit</Led>, and <Led state="blink">blinking</Led> (see [Off, half lit, fully lit, blinking](./lights.mdx#lights-states)). While holding <Key k="FN" />, only keys with an active FN shortcut light up; all others stay dark and disabled. The key lights' overall brightness is the board's setting: press <Key k="HOME" /> and choose **Settings** (see [HOME side button](./keys.mdx#keys-home) and [Brightness](./lights.mdx#lights-ramp)).
 
 <Keywords k="lights wrong, all lit, too bright, too dim, dark keys, 灯不对" />
 
@@ -39,18 +43,19 @@ Key LEDs use four states: <Led state="off">off</Led>, <Led state="half">half lit
 
 <Key k="FN" /> now opens a context menu for the current screen (see [The FN menu](./fn.mdx#fn-menu)), while quick controls (<Key k="FN" /> + <Key k="6" /> / <Key k="7" /> / <Key k="8" />) and letter shortcuts work as usual. Settings previously in the FN panel moved to dedicated pages:
 
-- **Keyboard and device settings** (layout, scale, root, octave, velocity, lock, SELECT ONE/MULTI, volume, key LEDs, screen brightness): <Scene name="SETUP" /> <Page name="KEYS" /> and <Page name="SYSTEM" />. Hold <Key k="ESC" /> and press column 1 on the GRID, or pick **SETUP** at the bottom right of any FN menu (see [0 SETUP](./setup.mdx)).
+- **Keyboard and device settings** (layout, scale, root, octave, velocity, lock, SELECT ONE/MULTI, log, theme, output): <Scene name="SETUP" /> <Page name="KEYS" /> and <Page name="SYSTEM" />. Hold <Key k="ESC" /> and press column 1 on the GRID, or pick **SETUP** at the bottom right of any FN menu (see [0 SETUP](./setup.mdx)).
+- **Volume, key-light brightness, and screen brightness**: the board's own settings, shared by every firmware. Press the side <Key k="HOME" /> button and choose **Settings** (see [HOME side button](./keys.mdx#keys-home)). <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> still change the volume.
 - **BPM, swing, and PLAY (LOOP/SONG)**: <Scene name="SETUP" /> <Page name="PROJECT" />.
 - **Chord and arpeggiator**: per-track **CHORD** and **ARP** pages in <Scene name="INSTR" /> on melodic tracks (see [Chords](./play.mdx#play-chords)).
 - **Pattern step length**: <Scene name="SEQ" /> <Page name="TRACK" /> (see [TRACK page](./seq.mdx#seq-track)).
 
-<Keywords k="fn panel, where are the settings, settings moved, setup, preferences, fn 1, fn 5, chord, arp, swing, 设置在哪" />
+<Keywords k="fn panel, where are the settings, settings moved, setup, preferences, fn 1, fn 5, chord, arp, swing, brightness, screen brightness, key led, volume setting, home menu, 设置在哪" />
 
 ## Where is my work saved? Can I just unplug power? {#faq-save}
 
 Yes, as long as an SD card is installed. Your active session (patterns, presets, mixer, song arrangement, keyboard, chords, arpeggiators, and tempo) autosaves 1.5 seconds after you stop pressing keys (or at least once per minute during continuous use) and reloads when you power back on. Retrospective capture takes and play/stop state are not included in autosave.
 
-To save a permanent project file, press <Key k="FN+S" /> (auto-names untitled projects as `SONG 01`, `SONG 02`, etc.) or use **SAVE AS** from the FN menu on <Scene name="SETUP" /> <Page name="PROJECT" /> (see [Save, save as, new, open](./projects.mdx#project-save)). Projects are saved in `CardenzaSynth/Projects` on the SD card, and device settings autosave automatically.
+To save a permanent project file, press <Key k="FN+S" /> (auto-names untitled projects as `SONG 01`, `SONG 02`, etc.) or use **SAVE AS** from the FN menu on <Scene name="SETUP" /> <Page name="PROJECT" /> (see [Save, save as, new, open](./projects.mdx#project-save)). Projects are saved in `Apps/CardenzaSynth/Projects` on the SD card, and device settings autosave automatically.
 
 :::warning
 
@@ -76,10 +81,10 @@ Before making major changes, save a snapshot under a new name (**SAVE AS** in SE
 
 Yes. Over a single USB cable, Cardenza acts as both a class-compliant USB MIDI device and a USB audio input (no drivers required):
 
-- Appears on your computer as **203 Systems Cardenza**.
+- Appears on your computer as **Cardenza** (by 203 Systems).
 - **MIDI in**: external keyboards or DAWs can play tracks 1–4 on MIDI channels 1–4 (any other channel plays the active track). CC messages route to the target track's synth engine. CC 120/123 (All Sound Off / All Notes Off) and unplugging USB both release any computer-triggered notes.
 - **MIDI out**: live pad performance and sequencer playback transmit over USB MIDI on each track's corresponding channel (track 1 on channel 1, etc.).
-- **USB audio**: your computer can record Cardenza's audio output directly (pre-master-volume, identical on L/R). Audio currently runs device-to-computer only; computer playback is not routed back to Cardenza's speaker.
+- **USB audio**: your computer can record Cardenza's stereo output directly (both sides, before the master volume; with **OUTPUT** MONO both carry the same mix). Audio runs device-to-computer only: Cardenza does not show up as a speaker.
 
 Hardware MIDI jacks and MIDI clock sync are not currently supported. The same USB connection also powers interactive lessons in the [guide](/) (see [Connect your Cardenza (USB)](./web.mdx#web-usb)).
 
@@ -99,9 +104,9 @@ Every pattern stores its own independent step length (see [TRACK page](./seq.mdx
 
 ## How do I search for a preset by name? {#faq-search}
 
-Open the preset browser (<Key k="OK" /> on <Scene name="INSTR" /> <Page name="VOICE" />, or **PRESETS** in the FN menu), press <Key k="FN+F" />, type part of the name, and press <Key k="OK" />. Pads are muted inside lists so accidental taps won't trigger a filter. The sample browser works the same way (see [Browsing and saving sounds](./instr.mdx#instr-presets)).
+Open the preset browser (<Key k="OK" /> on <Scene name="INSTR" /> <Page name="VOICE" />, or **PRESETS** in the FN menu) and type part of the name on the pads and GRID: the list filters as you type. <Key k="ADD" /> (del) erases a letter and <Key k="ESC" /> clears the search; while there is a search, <Key k="FN" /> + <Key k=";" /> / <Key k="." /> move the cursor. With an empty search, scrolling plays each sound as the cursor stops (see [Browsing and saving sounds](./instr.mdx#instr-presets)). The sample browser does not type on the pads: press <Key k="FN+F" /> there, type, and press <Key k="OK" />.
 
-<Keywords k="search, find preset, find sample, filter, by name, 搜索" />
+<Keywords k="search, find preset, find sample, filter, by name, type to search, 搜索" />
 
 ## How do I switch to another app? {#faq-apps}
 
@@ -113,6 +118,12 @@ You can browse and install additional firmware from the [203 Community](https://
 
 ## Crackles while playing {#faq-crackle}
 
-Audio DSP headroom is tight; dense chords combined with multiple effects can exceed the per-block CPU budget. Play fewer simultaneous notes, turn off one or two effects (especially multiple choruses or heavy reverb sends), or lower the arpeggiator rate. See [Memory and CPU](./effects.mdx#fx-cpu).
+Audio DSP headroom is tight; dense chords combined with multiple effects can exceed the per-block CPU budget. When that happens, Cardenza gives up voices rather than time: the track with the most voices fades its quietest released notes first, and the timing never slips. MACRO, SFONT, and VOCAL tracks share one budget, and a heavy MACRO model takes the most. If you still hear crackles, play fewer simultaneous notes, turn off one or two effects (especially multiple choruses or heavy reverb sends), or lower the arpeggiator rate. See [Memory and CPU](./effects.mdx#fx-cpu).
 
-<Keywords k="crackle, glitch, pops, distortion, audio dropout, 爆音" />
+<Keywords k="crackle, glitch, pops, distortion, audio dropout, notes cut, voices, polyphony, 爆音" />
+
+## Can older firmware open my projects? {#faq-old-firmware}
+
+Cardenza Synth 0.2.1 and 0.2.2 open projects saved here. Tracks on MACRO, VOCAL, WAVE, CHOP, or SFONT play there as a HERA pad (a CHOP track as SAMPLE on the same file) and come back as they were when you open the project here again. 0.2.0 and 0.1.0 cannot open them. See [Project files and older firmware](./projects.mdx#project-formats).
+
+<Keywords k="older firmware, old version, downgrade, open in 0.2.2, compatibility, ccx, 旧版本, 兼容" />

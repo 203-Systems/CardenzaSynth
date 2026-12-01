@@ -1,5 +1,5 @@
 ---
-sidebar_position: 9
+sidebar_position: 10
 ---
 
 # 3 TAPE
@@ -8,7 +8,7 @@ sidebar_position: 9
 
 <Page name="SESSION" /> <Page name="SONG" /> <Page name="MIX" /> <Page name="SENDS" /> <Page name="FX" />
 
-Project saving, loading, and global tempo live in <Scene name="SETUP" /> (see [PROJECT](./setup.mdx#setup-project) and [FILES](./setup.mdx#setup-files)). Everything on TAPE except master output volume is saved inside your project. Row 4 of the FN menu stays consistent across every TAPE page: SAVE (<Key k="FN+S" />), TAP (<Key k="FN+T" />), REC (<Key k="FN+PLAY" />), and SETUP.
+Project saving, loading, and global tempo live in <Scene name="SETUP" /> (see [PROJECT](./setup.mdx#setup-project) and [FILES](./setup.mdx#setup-files)). Everything on TAPE except the master output volume is saved inside your project. Row 4 of the FN menu is the same on every page: SAVE (<Key k="FN+S" />), TAP (<Key k="FN+T" />), PLAY (what <Key k="PLAY" /> plays: SONG or LOOP), and SETUP. <Key k="FN+PLAY" /> arms live recording from any screen.
 
 <Keywords k="tape, song, arrangement, mixer, whole song, four tracks, 走带" />
 
@@ -57,10 +57,11 @@ SONG lays out your arrangement from left to right: each **column** is a song sec
 
 - Tap a cell to select it; tap the same cell again to toggle focus between the track's **pattern** and the section's **bar length** (bar count highlights yellow when focused). `--` leaves a track silent for that section.
 - Tap the `+` column after the final section to append a copy of the last section (or, on an empty song, the patterns currently active on each track).
-- Use <Key k="ADD" /> / <Key k="SUB" /> to change the focused pattern (including `--`) or bar length (1–16). <Key k="FN+ADD" /> / <Key k="FN+SUB" /> always adjust bar length regardless of focus.
-- Press <Key k="OK" /> to play from the selected section (activates SONG mode; jumps to that section if already playing). Press <Key k="FN+OK" /> to toggle between SONG and LOOP modes.
-- Press <Key k="FN+C" />, <Key k="FN+V" />, <Key k="FN+X" />, or <Key k="FN+D" /> to copy, paste (inserting after the cursor), delete, or duplicate a section. All four actions are also in the FN menu (labeled `ROW n`) alongside **PLAY** (SONG/LOOP toggle).
-- The **PLAY** switch on [PROJECT](./setup.mdx#setup-project) controls the same SONG/LOOP mode. Because it is a performance switch, it is not saved in the project file, and launching a clip in SESSION automatically returns to LOOP mode.
+- Use <Key k="ADD" /> / <Key k="SUB" /> to change the focused pattern (including `--`) or bar length (1–16).
+- <Key k="FN+ADD" /> / <Key k="FN+SUB" /> move the cursor one section right or left (hold to repeat). The GRID shows four sections at a time and scrolls with the cursor; `<` and `>` at the sides mean there are more sections that way. The empty column after the last section appends a new one.
+- Press <Key k="OK" /> to play from the selected section (activates SONG mode; jumps to that section if already playing). Press <Key k="FN+OK" /> to toggle between SONG and LOOP.
+- Press <Key k="FN+C" />, <Key k="FN+V" />, <Key k="FN+X" />, or <Key k="FN+D" /> to copy, paste (inserting after the cursor), delete, or duplicate a section. All four are also in the FN menu (labeled `ROW n`); the menu's row-4 **PLAY** tile is marked `OK` here.
+- SONG / LOOP is one switch with three handles: <Key k="FN+OK" /> on SONG, the **PLAY** tile in every FN menu, and **PLAY** on [PROJECT](./setup.mdx#setup-project). While <Key k="PLAY" /> plays the song, the status line shows a yellow `SONG`. An empty song cannot be switched on (`SONG IS EMPTY`): add a section first. It is a performance switch, not saved in the project, and launching a clip in SESSION returns to LOOP.
 
 In **SONG** mode, each section plays for `xN` bars (1 bar = 16 steps) before advancing to the next and looping back to the start after the last section. In **LOOP** mode, each track loops its active pattern independently. The currently playing section displays a green playhead, and a queued section is framed in yellow.
 
@@ -70,7 +71,7 @@ Jam in SESSION until you find a combination you like, then press <Key k="FN+OK" 
 
 :::
 
-<Keywords k="song, arrangement, song mode, chain, order, bars, structure, loop, part, 编排" />
+<Keywords k="song, arrangement, song mode, chain, order, bars, structure, loop, part, song or loop, walk columns, 编排" />
 
 ## MIX: the mixer {#tape-mix}
 
@@ -87,10 +88,10 @@ Jam in SESSION until you find a combination you like, then press <Key k="FN+OK" 
   <Caption>MIX page: four track faders, MUTE/SOLO/SEQ switches, and master output volume along the bottom.</Caption>
 </Shot>
 
-- Each GRID column maps to one track: row 1 selects the track, row 2 toggles **MUTE**, row 3 toggles **SOLO**, and row 4 toggles **SEQ** (sequencer playback on/off).
-- Use <Key k="ADD" /> / <Key k="SUB" /> to adjust the selected track's volume (0–100, default 100; hold <Key k="FN" /> for ±10). Press <Key k="OK" /> to switch fader focus between the selected track and **MASTER**. Hold a track's row-1 key to pick its level directly across the 32 pads.
-- **MASTER** adjusts the hardware output volume (identical to **VOLUME** on [SYSTEM](./setup.mdx#setup-system)), which is stored globally as a device setting. Individual track levels, mute, solo, and SEQ states are saved with the project.
-- The FN menu includes **UNMUTE ALL** and **UNSOLO ALL** whenever any track is muted or soloed.
+- Each GRID column maps to one track: row 1 selects the track, row 2 toggles **MUTE**, row 3 toggles **SOLO**, and row 4 toggles **SEQ** (sequencer playback on/off). Each column's header shows the track and its engine's short code (`DRM`, `HRA`, `FM7`, `SMP`, `MAC`, `VOC`, `WAV`, `CHP`, `SF2`).
+- Use <Key k="ADD" /> / <Key k="SUB" /> to adjust the selected track's volume (0–100, default 100; hold <Key k="FN" /> for ±10), or its pan (see [Pan](#tape-pan)). Press <Key k="OK" /> to switch fader focus between the selected track and **MASTER**. Hold a track's row-1 key to pick its level directly across the 32 pads.
+- **MASTER** is the board's output volume: the same as <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> and **Volume** in the HOME menu's Settings (see [HOME side button](./keys.mdx#keys-home)). It belongs to the device, not the project. Track levels, pans, mute, solo, and SEQ states are saved with the project.
+- The FN menu has **UNMUTE ALL** and **UNSOLO ALL** whenever any track is muted or soloed, and **RESET** (<Key k="FN+OK" />): the focused track's volume back to 100 %, or its pan back to the centre.
 
 :::tip
 
@@ -99,6 +100,32 @@ Holding <Key k="TAB" /> opens this exact same track/mute/solo/SEQ layout from an
 :::
 
 <Keywords k="mix, mixer, fader, level, volume, mute, solo, master volume, 混音" />
+
+### Pan {#tape-pan}
+
+The output is stereo, and each track has a place between left and right: its **pan**. Under each track's top cell a short line shows it, with a mark where the track sits (centre by default).
+
+<Shot name="tape-mix-pan">
+  <Mark at="cell:1,2">Focused track: its pan (L32)</Mark>
+  <Mark at="81,37,37,8">Pan line, framed: ADD / SUB change the pan</Mark>
+  <Mark at="15,95,211,27">T2 PAN L32, on a centred bar</Mark>
+  <KeyMark keys="G2">Press again: volume ↔ pan</KeyMark>
+  <KeyMark keys="ADD SUB">Move right / left</KeyMark>
+  <Caption>MIX with T2's pan moved to L32: every column shows its pan while ADD / SUB change pans.</Caption>
+</Shot>
+
+<Strip>
+  <Step keys="G2" shot="tape-mix" at="cell:1,2">Select the track (row 1). Its volume is in focus.</Step>
+  <Step keys="G2, FN+SUB, FN+SUB" shot="tape-mix-pan" at="81,37,37,8">Press the same key again: <Key k="ADD" /> / <Key k="SUB" /> now move the pan (a dashed frame marks it). Press it once more to go back to the volume.</Step>
+</Strip>
+
+- Pan runs from `L64` (hard left) through `C` (centre) to `R64` (hard right). <Key k="ADD" /> moves right, <Key k="SUB" /> left, one step a press; with <Key k="FN" /> held, 16 steps (centre, half, hard). The bottom of the screen shows `T2 PAN L32` with a bar centred on the middle.
+- The switch happens when you release the key, so holding the cell still picks volume values on the pads.
+- <Key k="FN+OK" /> (or **RESET** in the FN menu) puts the pan back to the centre.
+- A centred track has the same level on each side as it had in mono; a hard-panned one is a little louder on its side. CHORUS widens a track, REVERB is wide (see [Stereo](./effects.mdx#fx-stereo)).
+- Pans are saved with the project. Firmware 0.2.1 and 0.2.2 open such projects with every track centred.
+
+<Keywords k="pan, panning, stereo, left, right, balance, position, centre, center, 声像, 左右, 立体声" />
 
 ## SENDS: track effects overview {#tape-sends}
 
@@ -121,7 +148,7 @@ Holding <Key k="TAB" /> opens this exact same track/mute/solo/SEQ layout from an
 
 ## FX: master effects {#tape-fx}
 
-Master bus effects apply to the summed stereo mix and save with your project:
+Master bus effects apply to the summed stereo mix and save with your project (see [Stereo](./effects.mdx#fx-stereo) for what each one does to the two sides):
 
 <Shot name="tape-fx">
   <Mark at="cells:1,1-1,4">DELAY: time, feedback, TONE, return</Mark>

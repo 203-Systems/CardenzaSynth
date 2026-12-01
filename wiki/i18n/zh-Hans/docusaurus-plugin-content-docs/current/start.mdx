@@ -10,7 +10,7 @@ sidebar_position: 1
 
 :::
 
-鸣片（Cardenza Synth）是一台便携式四轨合成器工作站，内置四种音源引擎（鼓机、Juno 模拟合成器、DX7 FM 合成器、采样器），支持分轨音序器、歌曲编排、混音、轨道与总线效果器，以及 SD 卡工程存储。
+鸣片（Cardenza Synth）是一台便携式四轨合成器工作站，立体声输出。每条轨道可以选九种[音源引擎](./engines.mdx)之一：DRUMS（808 鼓机）、HERA（以 Juno-106 为蓝本的模拟合成器）、FM7（以 DX7 为蓝本的 FM 合成器）、SAMPLE（采样器）、MACRO（24 个模型的宏振荡器）、VOCAL（唱歌）、WAVE（波表合成器）、CHOP（切片）和 SFONT（SoundFont 音色）。另有分轨音序器、歌曲编排、带声像的混音、轨道与总线效果器，以及 SD 卡工程存储。
 
 机身键盘按功能分为四个色区，说明书中的按键配色与设备屏幕完全一致。
 
@@ -36,18 +36,29 @@ sidebar_position: 1
 - <Icon name="usb" /> 在[入门教程](/)中通过 USB 连接鸣片，设备会随课程自动跳转并点亮引导键（见[连接真机（USB）](./web.mdx#web-usb)）。
 - <Icon name="web" /> 手边没有设备时，可以直接使用[网页模拟器](./web.mdx)。
 
-<Keywords k="介绍, 概览, 是什么, overview, introduction, 开始, 新手" />
+<Keywords k="介绍, 概览, 是什么, 音源引擎, overview, introduction, 开始, 新手, engines" />
+
+## 演示歌曲 {#start-demo}
+
+第一次开机（新机器、卡上没有任何 Cardenza Synth 的文件，或者没有卡）时，鸣片打开演示歌曲 **LOFI RAIN**：四轨，82 BPM，有 808 鼓、HERA 贝斯、FM7 电钢琴和颤音琴。
+
+- 按 <Key k="PLAY" /> 就能听到：每条轨道循环它的主段落。单击 <Key k="ESC" /> 到 <Scene name="SEQ" /> 看音符，到 <Scene name="TAPE" /> 看 Pattern 和混音。
+- 它还编排好了整首歌：在 FN 菜单最下面一行选 **PLAY**，从 LOOP 切到 SONG，再按 <Key k="PLAY" />。
+- 它作为工程存在卡上，开始做自己的歌以后也一直留在 <Scene name="SETUP" /> <Page name="FILES" /> 里。之后开机都回到你上次停下的地方。
+- 想从空白开始，在 <Scene name="SETUP" /> <Page name="PROJECT" /> 选 **NEW**（见[保存、另存、新建、打开](./projects.mdx#project-save)）。
+
+<Keywords k="演示, 演示歌曲, 演示工程, lofi rain, 第一次开机, 新机器, 示例工程, demo, demo song, first start" />
 
 ## 一分钟上手 {#quick-start}
 
-按以下流程操作一遍，即可掌握核心用法：
+按以下流程操作一遍，即可掌握核心用法。这些步骤从空工程开始：如果打开的是演示歌曲，先在 <Scene name="SETUP" /> <Page name="PROJECT" /> 选 **NEW**。
 
 <Strip>
-  <Step shot="instr-boot" at="8,0,41,11 51,0,15,11 10,89,220,38">开机默认停在 <Scene name="INSTR" /> 的 VOICE 页，当前轨道为 <Track n="1" /> 鼓机（808 KIT）。演奏区每一列对应一种鼓，越靠上的行击打力度越大。</Step>
+  <Step shot="instr-boot" at="8,0,41,11 51,0,15,11 10,89,220,38">开机（以及打开任何工程）时停在 <Scene name="INSTR" /> 的 VOICE 页，当前轨道为 <Track n="1" /> 鼓机（808 KIT）。演奏区每一列对应一种鼓，越靠上的行击打力度越大。</Step>
   <Step keys="ESC" shot="seq-empty" at="scene">单击 <Key k="ESC" /> 进入 <Scene name="SEQ" /> 编写音符。鼓轨默认打开鼓机视图，左侧显示全部鼓声部，右侧 GRID 对应当前选中鼓的 16 步。</Step>
   <Step keys="hold r3c1~底鼓 + G1, G5, G9, G13" shot="seq-drums" at="9,17,92,10">按住底鼓键并依次点按 GRID 1、5、9、13，即可写入四拍底鼓。军鼓和踩镲同理。</Step>
   <Step keys="PLAY" shot="seq-drums-playing">按 <Key k="PLAY" /> 开始播放，绿色播放头经过有音符的步时即会触发发声，再按一次停止。</Step>
-  <Step keys="TAB" shot="seq-keyboard" at="track">单击 <Key k="TAB" /> 切换到 <Track n="2" />（Juno）。此时演奏区变为两个完整八度的钢琴键盘：第 2、4 行为白键，第 1、3 行为黑键，无黑键的空位熄灭，左下角为 C3。</Step>
+  <Step keys="TAB" shot="seq-keyboard" at="track">单击 <Key k="TAB" /> 切换到 <Track n="2" />（HERA）。此时演奏区变为两个完整八度的钢琴键盘：第 2、4 行为白键，第 1、3 行为黑键，无黑键的空位熄灭，左下角为 C3。</Step>
   <Step keys="hold r3c1~C3 + G1" shot="seq-hold-tap" at="28,57,15,10">按住演奏区的音符键再点按 GRID 步进键，即可写入该音符。按住的按键会全亮。</Step>
   <Step keys="hold OK" shot="record">后台会自动缓存你刚才弹奏的内容。按住 <Key k="OK" /> 打开 RECORD 面板，即可将满意的乐句导入 Pattern。</Step>
 </Strip>
@@ -86,7 +97,7 @@ sidebar_position: 1
 
 | 区域 | 位置 | 显示内容 |
 |---|---|---|
-| 状态栏 | 顶部 | 场景编号与名称、当前轨道（轨道色）、音源与音色、REC 指示、播放/停止状态、BPM，以及未保存标记 `*` |
+| 状态栏 | 顶部 | 场景编号与名称、当前轨道（轨道色）、音源与音色、REC 指示、PLAY 播整首歌时的 `SONG`、播放/停止状态、BPM，以及未保存标记 `*` |
 | 左侧边条 | 左边缘 | 对应 <Key k="ESC" /> <Key k="TAB" /> <Key k="FN" /> <Key k="CTRL" /> 四个功能键及图标（返回、轨道、菜单、页面）；按住某键时其边条会填满 |
 | 内容区 | 中间 | 4×4 网格区域，与右侧 4×4 GRID 按键一一对应 |
 | 页签栏 | 底部 | 当前场景包含的所有子页面，当前页以紫色高亮显示（如 <Page name="ROLL" />），按 <Key k="CTRL" /> 切换 |

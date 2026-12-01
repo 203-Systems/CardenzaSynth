@@ -1,16 +1,16 @@
 ---
-sidebar_position: 8
+sidebar_position: 9
 ---
 
 # 2 SEQ 音序器
 
-每条轨道最多可存储 16 个 Pattern。每个 Pattern 拥有独立长度（1–256 步，默认 16 步），在 GRID 上按每页 16 步分页显示。单步最多容纳 8 个同时发声的音符，每个音符均具备独立的时值、力度与微时间偏移（每步细分 6 个微步）。
+每条轨道最多可存储 16 个 Pattern。每个 Pattern 拥有独立长度（1–256 步，默认 16 步），在 GRID 上按每页 16 步分页显示。单步最多容纳 8 个同时发声的音符，每个音符都有自己的时值、力度、微时间偏移（每步细分 6 个微步）和连击数（1–4 下）。
 
 **SEQ** 包含三个子页面：
 
 | 页面 | 用途 |
 |---|---|
-| <Page name="ROLL" /> / <Page name="STEP" />（音符页） | 编写、编辑与录制音符，提供钢琴卷帘（ROLL）与步进网格（STEP）两种视图；鼓轨的 STEP 视图为 <Page name="DRUMS" /> 鼓机 |
+| <Page name="ROLL" /> / <Page name="STEP" />（音符页） | 编写、编辑与录制音符，提供钢琴卷帘（ROLL）与步进网格（STEP）两种视图；鼓轨的 STEP 视图为 <Page name="DRUMS" /> 鼓机，切片轨（CHOP）为 <Page name="SLICES" /> |
 | <Page name="PATTERN" /> | 切换、新建与排队切换当前轨道的 Pattern |
 | <Page name="TRACK" /> | 控制当前轨音序开关、Pattern 长度，以及全局 Swing 与 BPM |
 
@@ -33,7 +33,8 @@ sidebar_position: 8
 | 单击 GRID | 选中并保持该步，以便腾出双手弹奏 PADS。再次点按同一步取消选中，点按其他步则转移选区（在 `SELECT MULTI` 模式下每次单击用于增减选步）。 |
 | 按住 GRID | 仅在按住期间临时选中该步，同时按住多个 GRID 键可批量编辑。停止播放时按住步进键可试听该步内容。 |
 | 按住 PADS + 点按 GRID | 将按住的音符写入该步；若该步已包含其中任意音符，则将其移除。 |
-| 选步状态下按 PADS | 在所有已选中步进上添加或移除该键对应的音符（若开启和弦则整组操作）。 |
+| 选步状态下按 PADS | 选中的步里没有这个键的音（开着和弦时是一整组），按下就加进去；亮着的键只是点一下的话，松开时把它的音删掉。 |
+| 按住亮着的键 + <Key k="ADD" /> / <Key k="SUB" /> | 只改这个键的音（当前编辑项，见[只改一个键的音](#seq-pad-notes)）。 |
 | 未选步状态下按 PADS | 实时演奏当前轨道（开启 REC 时同步叠录）。 |
 | <Key k="ADD" /> / <Key k="SUB" /> | 已选步时调整当前编辑项；未选步时在长 Pattern 中切换上/下一 16 步页。 |
 | <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | 已选步时大步调整参数；未选步时切换上/下一个 Pattern。 |
@@ -98,7 +99,7 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
   <Step keys="G2">再次点按 GRID 2 取消选中，或直接点按下一个需要编辑的步。</Step>
 </Strip>
 
-- 从演奏区录入的旋律音默认长度为 1 步、力度采用 SETUP KEYS 的 `VELO`；鼓点则采用按下鼓垫所在行的力度。录入后可通过编辑项继续细调（见[选中与编辑](#seq-edit)）。
+- 从演奏区录入的旋律音默认长度为 1 步、力度采用 SETUP KEYS 的 `VELO`；鼓点则采用按下鼓垫所在行的力度。录入后可通过编辑项继续调整音高、时值、力度、微时间和连击（见[选中与编辑](#seq-edit)）。
 - 播放时，播放头进入的步会闪绿并保持绿框直至下一步。
 - 也可通过 FN 菜单或 RECORD 面板中的 **VIEW** 切换视图。
 
@@ -124,21 +125,59 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
 
 <Strip>
   <Step keys="G5" shot="seq-selected" at="76,15,14,96">单击 GRID 5 选中第 5 步并高亮该列。</Step>
-  <Step keys="OK, OK" shot="seq-lane" at="footer">单击 <Key k="OK" /> 循环切换编辑项：**NOTE → LEN → VEL → TIME**，底栏显示当前编辑项与数值。</Step>
+  <Step keys="OK, OK" shot="seq-lane" at="footer">单击 <Key k="OK" /> 循环切换编辑项：**NOTE → LEN → VEL → TIME → HITS**，底栏显示当前编辑项与数值。</Step>
   <Step keys="ADD" shot="seq-lane" at="footer">使用 <Key k="ADD" /> / <Key k="SUB" /> 调整数值（支持长按连发），完成后按 <Key k="ESC" /> 取消选中。</Step>
 </Strip>
 
 | 按键 | 选步状态下的功能 |
 |---|---|
-| PADS | 在选中步上添加或移除该键音符（若开启和弦则整组操作：该步只要已含任一和弦音即整体移除）。播放期间编辑不触发实时发声。 |
-| <Key k="OK" /> | 循环切换编辑项：**NOTE**（音高）→ **LEN**（时值）→ **VEL**（力度）→ **TIME**（微时间偏移） |
-| <Key k="ADD" /> / <Key k="SUB" /> | 调整当前编辑项数值（支持长按连发，按住 <Key k="FN" /> 为大步调整） |
-| <Key k="FN+OK" /> | 切换和弦编辑范围：全部音符（`ALL`）或单个指定音符（底栏显示音名） |
+| PADS | 一个键弹出的几个音（开着和弦时）算一组：选中的步里没有这组音的键，按下就加进去；亮着的键只是点一下的话，松开时删掉（哪一步有其中任何一个音，就把这一组全删掉）。播放期间编辑不触发实时发声。 |
+| <Key k="OK" /> | 循环切换编辑项：**NOTE**（音高）→ **LEN**（时值）→ **VEL**（力度）→ **TIME**（微时间偏移）→ **HITS**（连击）。VOCAL 轨在 NOTE 后面多一个 **WORD**。 |
+| <Key k="ADD" /> / <Key k="SUB" /> | 调整选中步里所有音的当前编辑项（支持长按连发，按住 <Key k="FN" /> 为大步调整） |
+| 按住亮着的键 + <Key k="ADD" /> / <Key k="SUB" /> | 只改这个键的音（见下方） |
 | <Key k="ESC" /> | 取消选步（再次按 ESC 才切换场景） |
 
-在鼓轨上，演奏区用于选择不同鼓声部，因此 NOTE 编辑项无法移调（按 ADD / SUB 会提示 `PADS PICK DRUMS`）；LEN、VEL 和 TIME 用法与其他轨道相同。
+在鼓轨和切片轨上，演奏区选的是鼓和切片，所以整步的 NOTE 编辑项不移动它们（提示 `PADS PICK DRUMS`、`PADS PICK SLICES`），要换一击请按住它的键；LEN、VEL、TIME 和 HITS 用法与其他轨道相同。
 
-<Keywords k="编辑音符, 改音高, 改长度, 改力度, 时间偏移, 微调, 选中, 按住, 短按, edit notes, note length, velocity, timing, nudge, microtiming, select steps" />
+VOCAL 轨的 **WORD** 编辑项给每一步一个要唱的字：在 WORD 项上选中步时，演奏区变成歌手的发音表，「点 step、按字」就是一句歌词。见[step 上的字](./engines.mdx#vocal-words)。
+
+<Keywords k="编辑音符, 改音高, 改长度, 改力度, 时间偏移, 微调, 选中, 按住, 短按, 唱词编辑项, edit notes, note length, velocity, timing, nudge, microtiming, select steps, word lane" />
+
+### 只改一个键的音 {#seq-pad-notes}
+
+按住一个在选中步里亮着的键，再按 <Key k="ADD" /> / <Key k="SUB" />：只改这个键的音，改的是当前编辑项，每个含有这些音的选中步都改。改和弦里的一个音也用这个办法。
+
+| 编辑项 | 按住亮着的键 + <Key k="ADD" /> / <Key k="SUB" /> |
+|---|---|
+| NOTE | 把这些音移到键盘上相邻的键（半音；SCALE 排列或开着 LOCK 时是音阶里的下一个音；按住 <Key k="FN" /> 一个八度），跳过这一步已有的音；和弦键整组变成相邻那个键的和弦。按住不放可以继续移动同一组音。 |
+| NOTE（鼓轨） | 把这一击换到按键顺序（BD SD CH OH CP TM CB MA）的下一面 / 上一面鼓，力度、时值、微时间不变。 |
+| NOTE（切片轨） | 把这一击换到下一片 / 上一片在用的切片（`SLICE S4`）。 |
+| LEN、VEL、TIME、HITS | 只改这些音的数值（底部弹出如 `VEL G3`）。 |
+
+按住期间按过 <Key k="ADD" /> / <Key k="SUB" /> 或其他键的键，松开时不删音；按住键时 <Key k="ADD" /> / <Key k="SUB" /> 不改整步、也不翻页。演奏区够不着的音，先用 <Key k="FN" /> + <Key k="8" /> / <Key k="I" /> 换八度。
+
+<Keywords k="改和弦里的一个音, 单个音, 按住琴键改音, 移动音符, 换鼓, edit one note of a chord, one note, held pad, move a note, move hit to next drum, transpose a note" />
+
+## HITS 连击 {#seq-hits}
+
+**HITS** 是第五个编辑项：一个音在它自己那一步里连击 1–4 下，做滚奏和断续效果。
+
+<Shot name="seq-hits">
+  <Mark at="76,15,14,96">选中的第 5 步</Mark>
+  <Mark at="footer">HITS 编辑项：2 下</Mark>
+  <KeyMark keys="G5">选中步</KeyMark>
+  <KeyMark keys="OK">下一个编辑项</KeyMark>
+  <KeyMark keys="ADD SUB">1–4 下</KeyMark>
+  <Caption>第 5 步在 HITS 编辑项上，连击 2 下。</Caption>
+</Shot>
+
+- 选中 step，按 <Key k="OK" /> 直到底栏显示 **HITS**，再按 <Key k="ADD" /> / <Key k="SUB" />（1–4，到头不绕回；按住 <Key k="FN" /> 一下到头）。按住亮着的键只改它的音（`HITS E3`）。
+- 几下平均分布：2 下相隔 32 分音符，3 下是 16 分三连音，4 下相隔 64 分音符。第一下就是这个音本身（带它的 TIME 和 Swing）；每一下响这个音的时值，最长到下一下开始，最后一下响到较长的音结束。
+- 选中的是空步时，调的是 **NEW HITS**：这条轨手写新音的初始连击数。
+- 录音（REC、take、步进录入）写入的都是 1 下；复制、粘贴、DUP、量化都带着连击。
+- 屏幕上钢琴卷帘把音切成几段，鼓机里一击叠几道横线。工程从格式 8（固件 0.2.2-beta.1）起保存连击。
+
+<Keywords k="连击, 鼓点连击, 滚奏, 重复, 断续, hits, repeat, ratchet, roll, stutter, retrigger, drum roll" />
 
 ## DRUMS 鼓机 {#seq-drums}
 
@@ -155,8 +194,8 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
 
 - **PADS**：每列对应一种鼓，每行对应打击力度（顶行 127，往下依次 100、70，底行 40）。按下鼓垫即可发声并切换右侧 GRID 显示的鼓声部。
 - **按住鼓垫点步进**：按所按行的力度将该鼓写入对应步（已有则移除）；也可先选步再按鼓垫录入。
-- **编辑单个鼓点**：选中对应步（短按或按住），按 <Key k="OK" /> 切至 VEL 或 TIME，再用 <Key k="ADD" /> / <Key k="SUB" /> 调整。
-- 鼓点力度以四档点阵密度清晰区分（实心、1/2、1/4、1/8）；带微时间偏移的鼓点以细竖条标出在步内的实际位置。
+- **编辑单个鼓点**：选中对应步（短按或按住），按 <Key k="OK" /> 切至 VEL、TIME 或 HITS，再用 <Key k="ADD" /> / <Key k="SUB" /> 调整；同时按住这面鼓的键只改这一击。在 NOTE 项上按住鼓键再按 <Key k="ADD" /> / <Key k="SUB" />，这一击换到下一面 / 上一面鼓。
+- 鼓点力度以四档点阵密度清晰区分（实心、1/2、1/4、1/8）；带微时间偏移的鼓点以细竖条标出在步内的实际位置，连击多于 1 下的一击叠几道横线。
 - 按住鼓垫时，对应鼓行会按该力度密度整行高亮，鼓名反显。
 
 <Strip>
@@ -169,6 +208,24 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
 
 <Keywords k="鼓机, 打鼓, 节奏, 底鼓, 军鼓, 踩镲, drums, drum machine, beat, kick, snare, hi hat, drum sequencer" />
 
+## SLICES：切片轨 {#seq-slices}
+
+CHOP 轨的音符页默认打开 STEP，页签是 <Page name="SLICES" />：每片一行（片 1 在最上），右边 GRID 是最后弹的那一片的 16 步。<Key k="OK" /> 切到 ROLL，同样每片一行。
+
+<Shot name="seq-chop">
+  <Mark at="10,14,96,108">每片一行</Mark>
+  <Mark at="110,14,119,108">最后弹的一片（SLICE 3）在 GRID 上的步</Mark>
+  <Mark at="footer">SLICES 页签</Mark>
+  <KeyMark keys="G3 G7 G11 G15">有这一片的步</KeyMark>
+  <Caption>切片轨：第 1、3、5 片写在各步上。</Caption>
+</Shot>
+
+- 和鼓机一样：按住一片的键再点 step 放进去。底栏用 `S1`、`S5` 写片号。
+- 要把一击换成别的片：在 NOTE 项上按住它的键再按 <Key k="ADD" /> / <Key k="SUB" />（只在用着的片之间，跳过这一步已有的片）。
+- 粘贴到切片轨只保留用着的片的音。切片本身见 [CHOP](./engines.mdx#engine-chop)。
+
+<Keywords k="切片, 切片轨, 切鼓, 切片音序, slices, chop, sliced sample, slice sequencer, beat slicing" />
+
 ## 播放与实时录音 {#seq-transport}
 
 <Strip>
@@ -177,7 +234,7 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
   <Step keys="r3c1~C" shot="seq-recording" at="0,13,240,110">在播放过程中弹奏 PADS，音符会直接叠录进当前 Pattern。</Step>
 </Strip>
 
-- 也可在 RECORD 面板或 FN 菜单中开关 REC。录音待命期间，屏幕右侧的 PLAY 边条变为红色。
+- 也可在 RECORD 面板或 SEQ 的 FN 菜单里 RECORD 旁边的 **REC** 格开关 REC。录音待命期间，屏幕右侧的 PLAY 边条变为红色。
 - 实时录音采用叠录模式，保留已有音符并将新弹奏的音符对齐到最近微步。若开启了 ARP，则录制琶音器生成的音符。
 - 未选步时，PADS 在 ROLL、STEP 与鼓机视图下均用于实时录音；若存在选中步，PADS 会转为步进编辑。
 - 录错的音符可选中对应步按 <Key k="FN+X" /> 清除，或按 <Key k="FN+Q" /> 量化对齐至整步。
@@ -280,9 +337,11 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
 - 点按 **NEW** 新建空白 Pattern（每轨最多 16 个）。
 - 当前激活的 Pattern 格子会标注包含音符的步数。
 - 按 <Key k="ADD" /> / <Key k="SUB" />（是否配合 <Key k="FN" /> 均可）可前后切换 Pattern，按 <Key k="OK" /> 快速返回音符页。
-- 按 <Key k="FN+D" /> 复制当前 Pattern 到下一空槽，<Key k="FN+C" /> / <Key k="FN+V" /> 复制粘贴整个 Pattern，<Key k="FN+X" /> 清空当前 Pattern（需二次确认）。
+- 按 <Key k="FN+D" /> 复制当前 Pattern 到下一空槽，<Key k="FN+C" /> / <Key k="FN+V" /> 复制粘贴整个 Pattern，也可以贴到别的轨道（见[复制、粘贴、清除、量化](#seq-tools)）。
+- **先清空、再删除**：<Key k="FN+X" /> 清除当前 Pattern 的音符（`CLEAR P03?`）；没有音符的 Pattern 再按一次就删掉它（菜单格写 `DELETE P03`，`DELETE P03?`）。两次都要确认（<Key k="OK" /> 确认，<Key k="ESC" /> 取消）。
+- 删掉后不留空位：后面的 Pattern 往前挪一位，SONG 里用到它的格子变成 `--`，当前 Pattern 变成它前面的那个。一条轨道只剩一个 Pattern 时不能删（`ONLY PATTERN`）。
 
-<Keywords k="pattern, 段落, 切换 pattern, 新建 pattern, 复制 pattern, 排队, new pattern, switch pattern, duplicate pattern, queue" />
+<Keywords k="pattern, 段落, 切换 pattern, 新建 pattern, 复制 pattern, 删除 pattern, 删掉 pattern, 清空 pattern, 排队, new pattern, switch pattern, duplicate pattern, delete pattern, queue" />
 
 ## TRACK 页 {#seq-track}
 
@@ -308,7 +367,7 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
 
 ## 复制、粘贴、清除、量化 {#seq-tools}
 
-按住 <Key k="FN" /> 配合字母键，或在 FN 菜单中选择 **COPY**、**PASTE**、**CLEAR**、**QUANT**、**DUP**（每项第二行会标明当前作用对象为 `STEPS` 还是 `PATTERN`）。在音符页有选中步时仅作用于选中步；未选步或位于 PATTERN / TRACK 页时则作用于整个 Pattern。
+按住 <Key k="FN" /> 配合字母键，或在 FN 菜单中选择 **COPY**、**PASTE**、**CLEAR**、**QUANT**、**DUP**（每项第二行会标明当前作用对象为 `STEPS` 还是 `PATTERN`；PASTE 写着要贴的来源）。在音符页有选中步时仅作用于选中步；未选步或位于 PATTERN / TRACK 页时则作用于整个 Pattern。
 
 <Keymap>
   <Group keys="FN">按住</Group>
@@ -323,27 +382,33 @@ STEP 视图将旋律轨以类似鼓机的分栏界面呈现：左侧总览当前
 
 | 快捷键 | 功能 |
 |---|---|
-| <Key k="FN+C" /> / <Key k="FN+V" /> | 复制 / 粘贴（剪贴板为空时 PASTE 不可用） |
-| <Key k="FN+X" /> | 清除（清空整个 Pattern 前会要求确认） |
+| <Key k="FN+C" /> / <Key k="FN+V" /> | 复制 / 粘贴，也可以贴到别的轨道（见下方） |
+| <Key k="FN+X" /> | 清除（清空整个 Pattern 前会要求确认）；空的 Pattern 是删除 |
 | <Key k="FN+Q" /> | 将音符量化对齐至整步 |
 | <Key k="FN+D" /> | 将当前 Pattern 复制到下一个空槽 |
 | <Key k="FN+T" /> | 敲击定速（Tap tempo） |
+
+**贴到别的轨道**：<Key k="FN+C" /> 复制当前 Pattern（有选中的 step 时复制按着的那一步，`COPIED T2 P01 STEP 5`）。换到别的轨道按 <Key k="FN+V" />：Pattern 贴到这条轨道的当前 Pattern 上，连同长度和每个音的力度、时值、微时间、连击，让另一件乐器来弹它；一步则贴进选中的步。
+
+- PASTE 格写着来源（`T2 P01`，一步是 `T2 S5`）。当前 Pattern 里有音符时先确认（`PASTE T2 P01 TO T3 P01?`），空的直接贴；贴完底部提示 `T2 P01 > T3 P01`。
+- 剪贴板记的是来源，不是一份拷贝：贴的是来源这时的内容。同一个 Pattern 贴不到它自己身上（`SAME PATTERN`）。
+- 音高不变。鼓轨只收它这套鼓的音，提示里写着几个没贴（`T2 P01 > T1 P01 - 3 NOT DRUMS`；一个鼓都没有时 `HAS NO DRUMS`）；切片轨只收用着的片（`NOT SLICES`）。字只贴到另一条 VOCAL 轨。
 
 SEQ 三个子页共用同一套 FN 菜单：
 
 | 行 | 菜单项 |
 |---|---|
-| 1 | COPY · PASTE · CLEAR · QUANT |
-| 2 | DUP · VIEW（ROLL / STEP）· RECORD（RECORD 面板）· SCOPE（<Key k="FN+OK" />，选步时可用） |
+| 1 | COPY · PASTE · CLEAR（空 Pattern 上是 DELETE）· QUANT |
+| 2 | DUP · VIEW（ROLL / STEP）· RECORD（RECORD 面板）· REC（<Key k="FN+PLAY" />） |
 | 3 | PAGE − · PAGE +（音符页，长于 16 步时可用）· LEN − · LEN + |
-| 4 | SAVE · TAP · REC · SETUP（全界面通用） |
+| 4 | SAVE · TAP · PLAY（SONG / LOOP）· SETUP（全界面通用） |
 
 完整菜单说明见[每个画面的菜单](./fn.mdx#fn-menus)。
 
 :::warning
 
-系统不支持撤销操作，因此清空整个 Pattern 前均会弹出确认提示。
+系统不支持撤销操作，因此清空、删除 Pattern 和贴到有音符的 Pattern 上之前都会先问。
 
 :::
 
-<Keywords k="复制, 粘贴, 清除, 删除音符, 量化, 对齐, 撤销, copy, paste, clear, delete notes, quantize, undo" />
+<Keywords k="复制, 粘贴, 粘贴到别的轨道, 换乐器弹, 清除, 删除音符, 量化, 对齐, 撤销, copy, paste, paste to another track, clear, delete notes, quantize, undo" />

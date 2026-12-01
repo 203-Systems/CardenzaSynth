@@ -4,7 +4,7 @@ sidebar_position: 4
 
 # 演奏
 
-演奏区（PADS）始终用于演奏当前激活的轨道。键盘排列、音阶、根音、八度、力度与音阶锁定为四条轨道共用，位于 <Scene name="SETUP" /> 的 **KEYS** 页（见[KEYS 键盘](./setup.mdx#setup-keys)）。和弦与琶音（ARP）按轨道独立配置，每条旋律轨在 <Scene name="INSTR" /> 中均配有专属的 **CHORD** 和 **ARP** 页。这些设置均随工程保存；新建工程（NEW）默认恢复为 PIANO 排列、C 大调、关闭和弦与琶音。
+演奏区（PADS）始终用于演奏当前激活的轨道。键盘排列、音阶、根音、八度、力度与音阶锁定为四条轨道共用，位于 <Scene name="SETUP" /> 的 **KEYS** 页（见[KEYS 键盘](./setup.mdx#setup-keys)）。和弦与琶音（ARP）按轨道独立配置，除 DRUMS 和 CHOP 轨外（它们的演奏区是鼓和切片），每条轨道在 <Scene name="INSTR" /> 中均配有专属的 **CHORD** 和 **ARP** 页。这些设置均随工程保存；新建工程（NEW）默认恢复为 PIANO 排列、C 大调、关闭和弦与琶音。
 
 <Keymap>
   <Group keys="PADS">演奏区</Group>
@@ -81,7 +81,7 @@ KEYS 页的 **OCTAVE**（−3 到 +3）用于整体升降键盘音域。在任�
 
 ## 力度 {#play-velocity}
 
-机身按键不支持力度感应。旋律轨所有按键均使用 KEYS 页设定的固定力度 **VELO**（1–127，默认 110）。实时录制的音符会沿用该值，后续可在音序器音符页的 VEL 编辑项中逐一修改（见[选中与编辑](./seq.mdx#seq-edit)）。鼓轨不使用 VELO，而是通过按键所在行来指定打击力度（见[鼓](#play-drums)）。
+机身按键不支持力度感应。旋律轨所有按键均使用 KEYS 页设定的固定力度 **VELO**（1–127，默认 110）。实时录制的音符会沿用该值，后续可在音序器音符页的 VEL 编辑项中逐一修改（见[选中与编辑](./seq.mdx#seq-edit)）。鼓轨和 8 片的切片轨不使用 VELO，而是通过按键所在行来指定打击力度（见[鼓](#play-drums)和[切片](#play-slices)）。
 
 <Keywords k="力度, 轻重, 音量大小, velocity, dynamics, how hard" />
 
@@ -99,7 +99,7 @@ KEYS 页的 **OCTAVE**（−3 到 +3）用于整体升降键盘音域。在任�
 
 ## 和弦 {#play-chords}
 
-<Scene name="INSTR" /> 中的 **CHORD** 页支持单键触发完整和弦。和弦设置归属轨道本身，切换音色或音源引擎时均会保留。鼓轨不含 CHORD 页。
+<Scene name="INSTR" /> 中的 **CHORD** 页支持单键触发完整和弦。和弦设置归属轨道本身，切换音色或音源引擎时均会保留。DRUMS 和 CHOP 轨不含 CHORD 页。
 
 <Strip>
   <Step keys="hold CTRL + G2" shot="instr-chord" at="cell:1,1">在 <Scene name="INSTR" /> 中按住 <Key k="CTRL" /> 并按 G2 打开 CHORD 页（默认关闭）。</Step>
@@ -126,7 +126,7 @@ KEYS 页的 **OCTAVE**（−3 到 +3）用于整体升降键盘音域。在任�
 
 ## 琶音 ARP {#play-arp}
 
-<Scene name="INSTR" /> 中的 **ARP** 页可将按住的音符按设定节拍依次分解演奏。每条旋律轨均拥有独立的琶音器，并可多轨同时运行（例如在 T2 上开启 HOLD 锁定琶音，再切到 T3 演奏其他声部）。
+<Scene name="INSTR" /> 中的 **ARP** 页可将按住的音符按设定节拍依次分解演奏。每条旋律轨均拥有独立的琶音器（DRUMS 和 CHOP 轨没有），并可多轨同时运行（例如在 T2 上开启 HOLD 锁定琶音，再切到 T3 演奏其他声部）。
 
 <Strip>
   <Step keys="hold CTRL + G3" shot="instr-arp" at="cell:1,1">在 <Scene name="INSTR" /> 中按住 <Key k="CTRL" /> 并按 G3 打开 ARP 页。ARP 关闭时下方步进预览呈暗色。</Step>
@@ -162,7 +162,7 @@ KEYS 页的 **OCTAVE**（−3 到 +3）用于整体升降键盘音域。在任�
 
 ## 鼓 {#play-drums}
 
-在鼓轨（默认 <Track n="1" />）上，演奏区每一**列**对应一种鼓，每一**行**对应不同力度：最上方一行力度 127，往下依次为 100、70，最下方一行力度 40。待机时所有鼓垫半亮；按住某键时该列自下而上亮至当前行，触发鼓点时灯光会按力度大小向上扩散。屏幕上通过四档点阵密度区分力度。鼓轨不使用音阶、和弦、VELO 和 ARP，各鼓声部的音量可在 INSTR KIT 页单独调节（见[DRUMS 鼓机](./instr.mdx#engine-drums)）。
+在鼓轨（默认 <Track n="1" />）上，演奏区每一**列**对应一种鼓，每一**行**对应不同力度：最上方一行力度 127，往下依次为 100、70，最下方一行力度 40。待机时所有鼓垫半亮；按住某键时该列自下而上亮至当前行，触发鼓点时灯光会按力度大小向上扩散。屏幕上通过四档点阵密度区分力度。鼓轨不使用音阶、和弦、VELO 和 ARP，各鼓声部的音量可在 INSTR KIT 页单独调节（见[DRUMS 鼓机](./engines.mdx#engine-drums)）。
 
 <Keymap>
   <Group keys="r0c1-r3c1">底鼓</Group>
@@ -177,3 +177,30 @@ KEYS 页的 **OCTAVE**（−3 到 +3）用于整体升降键盘音域。在任�
 </Keymap>
 
 <Keywords k="鼓, 打鼓, 底鼓, 军鼓, 镲, 节奏, 鼓力度, 轻重, drums, kick, snare, hi hat, clap, beat, rhythm, drum velocity" />
+
+## 切片（CHOP） {#play-slices}
+
+在 CHOP 轨上，每个键弹采样里的一片，按原速播放。排法跟着 SAMPLE 页的 **SLICES**：
+
+<Keymap>
+  <Group keys="r0c3-r0c6">第 1–4 片</Group>
+  <Group keys="r1c3-r1c6">第 5–8 片</Group>
+  <Group keys="r2c3-r2c6">第 9–12 片</Group>
+  <Group keys="r3c3-r3c6">第 13–16 片</Group>
+  <Caption>16 片：演奏区中间的 4×4，第 1 片在左上。</Caption>
+</Keymap>
+
+- **16 片**：演奏区中间四列，第 1 片在左上，力度用 KEYS 的 `VELO`；两边的列不亮。
+- **8 片**：像鼓轨，一列一片，四行是四档力度（从上到下 127、100、70、40）。
+- 一片是一次触发（one-shot）：松手也播到它的终点，再按从头开始。**VOICES**（1–3）是同时响几片；同一个 **MUTE** 组的片互相切断（像闭镲切断开镲）。
+- 键灯：能弹的片 <Led state="half">半亮</Led>；按住的、正在响的和选定的那一片（SLICE 页编辑的、SEQ 的 GRID 显示的）<Led state="full">全亮</Led>。
+
+切片本身、它的编辑页和怎样录一段来切，见 [CHOP](./engines.mdx#engine-chop)。
+
+<Keywords k="切片, 切鼓, 切片键, 一次触发, 静音组, chop, slices, slice pads, sliced sample, beat slicing, one shot, choke, mute group" />
+
+## 字（VOCAL） {#play-words}
+
+在 VOCAL 轨上演奏区照常弹音，每个音唱一个字。有三个地方会把演奏区变成歌手的发音表：SING 页按住 **WORD** 格、**LYRIC** 页、SEQ 的 **WORD** 编辑项。见 [VOCAL](./engines.mdx#engine-vocal)。
+
+<Keywords k="唱歌, 字, 发音表, 歌词, 歌手, vocal, sing, words, word table, lyric, singer" />

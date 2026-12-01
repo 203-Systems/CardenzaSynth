@@ -1,5 +1,5 @@
 ---
-sidebar_position: 16
+sidebar_position: 17
 ---
 
 # Quick reference
@@ -37,10 +37,13 @@ sidebar_position: 16
 | <Key k="hold FN" /> | Display FN menu while held and activate secondary shortcuts across the keyboard |
 | <Key k="ADD" /> / <Key k="SUB" /> | Adjust value or scroll lists (hold to auto-repeat with acceleration); flip 16-step pages on SEQ note page when no steps are selected |
 | <Key k="GRID" /> on SEQ note page | Tap to latch step selection (tap again to deselect); hold to select temporarily; hold pads and tap GRID to toggle notes |
-| <Key k="OK" /> | Confirm, open, or toggle; on SEQ note page: tap to switch ROLL/STEP, hold for RECORD panel, or tap with steps selected to cycle `NOTE → LEN → VEL → TIME` |
+| <Key k="OK" /> | Confirm, open, or toggle; on SEQ note page: tap to switch ROLL/STEP, hold for RECORD panel, or tap with steps selected to cycle `NOTE → LEN → VEL → TIME → HITS` (`WORD` after NOTE on a VOCAL track) |
 | <Key k="PLAY" /> | Play / stop |
-| HOME side button | Open system menu (Back to Launcher, Restart, Power off, Download mode; Cardenza Synth 0.2.1+) |
+| <Key k="HOME" /> (press and release) | System menu: Continue, Settings (volume, volume limit, screen brightness, key lights, language), Back to Launcher, Restart, Turn off, About this device, Download mode |
+| <Key k="HOME" /> + <Key k="PLAY" /> | Screenshot, saved as a PNG in `screenshot/` on the SD card |
 | Hold a GRID parameter cell | Map that parameter's values across the 32 pads for direct selection |
+| Hold a lit pad + <Key k="ADD" /> / <Key k="SUB" /> (SEQ, steps selected) | Edit only that pad's notes in the current lane (NOTE moves them a key; on drums, to the next drum; on CHOP, to the next slice) |
+| MIX: the focused track's top cell again | Switch <Key k="ADD" /> / <Key k="SUB" /> between volume and pan |
 
 **FN combinations**
 
@@ -48,16 +51,16 @@ sidebar_position: 16
 |---|---|
 | <Key k="FN+GRID" /> | Run the corresponding FN menu item |
 | <Key k="FN" /> + <Key k="6" /> / <Key k="Y" /> | BPM + / − (global; hold to repeat) |
-| <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> | Master volume + / − |
+| <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> | Volume + / − (the board's volume, as in the HOME menu) |
 | <Key k="FN" /> + <Key k="8" /> / <Key k="I" /> | Octave + / − |
 | <Key k="FN+ESC" /> | All stop: stop sequencer, all arpeggiators, and all sounding notes |
 | <Key k="FN+TAB" /> | Previous track |
 | <Key k="FN+CTRL" /> | Previous page |
-| <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | Coarse adjustment (BPM ±10, SETUP settings ±5); next/previous pattern on SEQ note page with no steps selected; page up/down in browsers |
-| <Key k="FN+OK" /> | Secondary OK: RESET parameter default, chord edit SCOPE (SEQ), ADD TO SONG (SESSION), SONG/LOOP toggle (SONG), merge take (RECORD panel), rename/delete (sample browser) |
-| <Key k="FN+PLAY" /> | Arm / disarm live recording (REC) |
-| <Key k="FN+C" /> / <Key k="FN+V" /> | Copy / paste (selected steps, pattern, or SONG section) |
-| <Key k="FN+X" /> | Clear steps/pattern (prompts on full pattern) or delete SONG section |
+| <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | Coarse adjustment (BPM ±10, SETUP settings ±5, pan ±16); next/previous pattern on SEQ note page with no steps selected; cursor left/right on TAPE SONG; page up/down in browsers |
+| <Key k="FN+OK" /> | Secondary OK: RESET parameter default (INSTR, SENDS, FX, SETUP settings), volume or pan reset (MIX), ADD TO SONG (SESSION), SONG/LOOP toggle (SONG), merge take (RECORD panel), rename/delete (sample browser) |
+| <Key k="FN+PLAY" /> | Arm / disarm live recording (REC), on every screen |
+| <Key k="FN+C" /> / <Key k="FN+V" /> | Copy / paste (selected steps, pattern, or SONG section); a pattern or step pastes onto any track |
+| <Key k="FN+X" /> | Clear steps or the pattern's notes (confirms); on a pattern with no notes, delete it (confirms); delete a SONG section |
 | <Key k="FN+Q" /> | Quantize selected steps or full pattern to whole steps |
 | <Key k="FN+D" /> | Duplicate current pattern or SONG section |
 | <Key k="FN+T" /> | Tap tempo |
@@ -68,7 +71,8 @@ sidebar_position: 16
 | Keys | Function |
 |---|---|
 | <Key k="FN" /> + <Key k=";" /> <Key k="." /> <Key k="," /> <Key k="/" /> | Up / down / left / right (in text entry: jump to start/end, move cursor left/right) |
-| <Key k="FN+F" /> | Filter preset or sample browser by name |
+| Pads and GRID in the preset list | Type the search at once (<Key k="PLAY" /> is a space); <Key k="ADD~del" /> erases while there is a search; <Key k="ESC" /> clears it, then closes the list. <Key k="FN" /> + <Key k=";" /> / <Key k="." /> always move the cursor, <Key k="ADD" /> / <Key k="SUB" /> only while the search is empty; the sound under a resting cursor plays |
+| <Key k="FN+F" /> | Search the sample browser by name |
 | <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | Page up / page down |
 | <Key k="ADD~del" /> / <Key k="FN" /> + <Key k="ADD~del" /> | Backspace / forward-delete in text entry |
 | <Key k="OK" /> / <Key k="ESC" /> | Confirm / cancel |
@@ -92,7 +96,18 @@ sidebar_position: 16
 | Term | Definition |
 |---|---|
 | Track | One of four independent channels (T1–T4), each with its own engine, patterns, chord generator, and arpeggiator |
-| Engine | Sound generator assigned to a track: DRUMS, JUNO, DX7, or SAMPLER |
+| Engine | Sound generator assigned to a track, one of nine: DRUMS, HERA, FM7, SAMPLE, MACRO, VOCAL, WAVE, CHOP, SFONT (see [Engines](./engines.mdx)) |
+| HERA | Analog polysynth engine drawn on the Juno-106 (its preset folder is still `Juno`) |
+| FM7 | Six-operator FM engine drawn on the DX7 (its preset folder is still `DX7`) |
+| SAMPLE | The sampler engine: one WAV file played across the keyboard |
+| MACRO | Macro oscillator with 24 models (Emilie Gillet's Plaits) |
+| WAVE | Two-oscillator wavetable synth |
+| VOCAL | Engine that sings words; a **word** is one pronunciation of its singer, steps can carry words, and the **lyric** is up to 16 words the keys sing in turn |
+| CHOP / slice | Engine that cuts one sample into 8 or 16 **slices**, one per pad |
+| SFONT | Engine that plays one patch of a SoundFont (`.sf2`) file from the SD card |
+| HITS | Edit lane: a note fires 1 to 4 times within its step |
+| Pan | A track's place between left and right, set on TAPE MIX |
+| MISSING FILES | Notice listing the samples, SoundFonts, or voice packs a project needs that are not on the SD card |
 | Preset / sound | Saved set of parameters for an engine |
 | Step | Smallest sequencer grid unit (1/16 note) |
 | Microstep | One of 6 subdivisions per step, used for off-grid timing |
@@ -108,4 +123,4 @@ sidebar_position: 16
 | Send | Level routed from a track into the shared master delay or reverb bus |
 | Master bus | Global processing chain (EQ, compressor, tape saturation) applied to the summed mix |
 
-<Keywords k="glossary, terms, definitions, meaning, vocabulary, 名词" />
+<Keywords k="glossary, terms, definitions, meaning, vocabulary, engine names, 名词" />

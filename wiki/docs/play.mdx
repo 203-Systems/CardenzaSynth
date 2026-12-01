@@ -4,7 +4,7 @@ sidebar_position: 4
 
 # Playing
 
-The 4×8 **PADS** always play the active track. Keyboard layout, scale, root note, octave, velocity, and scale lock are shared across all four tracks and configured on <Scene name="SETUP" /> <Page name="KEYS" /> (see [KEYS](./setup.mdx#setup-keys)). Chords and the arpeggiator (ARP) are per-track, with dedicated **CHORD** and **ARP** pages in <Scene name="INSTR" /> for every melodic track. All of these settings save with your project; creating a NEW project resets them to PIANO layout, C MAJOR, chords off, and arpeggiators off.
+The 4×8 **PADS** always play the active track. Keyboard layout, scale, root note, octave, velocity, and scale lock are shared across all four tracks and configured on <Scene name="SETUP" /> <Page name="KEYS" /> (see [KEYS](./setup.mdx#setup-keys)). Chords and the arpeggiator (ARP) are per-track, with dedicated **CHORD** and **ARP** pages in <Scene name="INSTR" /> for every track except DRUMS and CHOP, whose pads are drums and slices. All of these settings save with your project; creating a NEW project resets them to PIANO layout, C MAJOR, chords off, and arpeggiators off.
 
 <Keymap>
   <Group keys="PADS">PADS</Group>
@@ -81,7 +81,7 @@ Cardenza includes 14 scales:
 
 ## Velocity {#play-velocity}
 
-The pads are not velocity-sensitive. On melodic tracks, all keys play at the velocity set by **VELO** on the KEYS page (1–127, default 110). Recorded notes inherit this velocity, and you can edit individual step velocities later in the sequencer using the VEL lane (see [Selecting and editing](./seq.mdx#seq-edit)). On drum tracks, pad rows select velocity instead (see [Drums](#play-drums)).
+The pads are not velocity-sensitive. On melodic tracks, all keys play at the velocity set by **VELO** on the KEYS page (1–127, default 110). Recorded notes inherit this velocity, and you can edit individual step velocities later in the sequencer using the VEL lane (see [Selecting and editing](./seq.mdx#seq-edit)). On drum tracks, and on CHOP tracks with 8 slices, pad rows select velocity instead (see [Drums](#play-drums) and [Slices](#play-slices)).
 
 <Keywords k="velocity, dynamics, how hard, loudness of a note, 力度" />
 
@@ -99,7 +99,7 @@ In PIANO and CHROMA layouts, **LOCK** controls what happens when you press a not
 
 ## Chords {#play-chords}
 
-The **CHORD** page in <Scene name="INSTR" /> lets you trigger full chords from a single pad. Chord settings belong to the track, so they persist even if you change presets or swap engines. Drum tracks do not have a CHORD page.
+The **CHORD** page in <Scene name="INSTR" /> lets you trigger full chords from a single pad. Chord settings belong to the track, so they persist even if you change presets or swap engines. DRUMS and CHOP tracks do not have a CHORD page.
 
 <Strip>
   <Step keys="hold CTRL + G2" shot="instr-chord" at="cell:1,1">In <Scene name="INSTR" />, hold <Key k="CTRL" /> and press G2 to open CHORD (off by default).</Step>
@@ -126,7 +126,7 @@ The **CHORD** page in <Scene name="INSTR" /> lets you trigger full chords from a
 
 ## Arpeggiator {#play-arp}
 
-The **ARP** page in <Scene name="INSTR" /> steps through held notes sequentially. Each melodic track has an independent arpeggiator, and multiple tracks can arpeggiate simultaneously (for example, you can latch an arpeggio with HOLD on T2 while playing T3 live).
+The **ARP** page in <Scene name="INSTR" /> steps through held notes sequentially. Each melodic track has an independent arpeggiator (DRUMS and CHOP tracks have none), and multiple tracks can arpeggiate simultaneously (for example, you can latch an arpeggio with HOLD on T2 while playing T3 live).
 
 <Strip>
   <Step keys="hold CTRL + G3" shot="instr-arp" at="cell:1,1">In <Scene name="INSTR" />, hold <Key k="CTRL" /> and press G3 to open ARP. The step display stays dimmed while ARP is OFF.</Step>
@@ -162,7 +162,7 @@ The **ARP** page in <Scene name="INSTR" /> steps through held notes sequentially
 
 ## Drums {#play-drums}
 
-On drum tracks (<Track n="1" /> by default), each pad **column** triggers one drum and each **row** sets its velocity: 127 on the top row, then 100, 70, and 40 on the bottom row. Idle pads stay half lit; holding a pad lights its column from the bottom up to that row, and incoming hits animate up the column proportionally to velocity. On screen, pad graphics use four dither densities to reflect hit strength. Drum tracks do not use scales, chords, VELO, or the arpeggiator. Adjust individual drum volumes on the INSTR KIT page (see [DRUMS](./instr.mdx#engine-drums)).
+On drum tracks (<Track n="1" /> by default), each pad **column** triggers one drum and each **row** sets its velocity: 127 on the top row, then 100, 70, and 40 on the bottom row. Idle pads stay half lit; holding a pad lights its column from the bottom up to that row, and incoming hits animate up the column proportionally to velocity. On screen, pad graphics use four dither densities to reflect hit strength. Drum tracks do not use scales, chords, VELO, or the arpeggiator. Adjust individual drum volumes on the INSTR KIT page (see [DRUMS](./engines.mdx#engine-drums)).
 
 <Keymap>
   <Group keys="r0c1-r3c1">Kick</Group>
@@ -177,3 +177,30 @@ On drum tracks (<Track n="1" /> by default), each pad **column** triggers one dr
 </Keymap>
 
 <Keywords k="drums, kick, snare, hi hat, clap, tom, beat, rhythm, percussion, drum velocity, how hard, 鼓" />
+
+## Slices (CHOP) {#play-slices}
+
+On a CHOP track each pad plays one slice of the track's sample, at its original pitch. The layout follows **SLICES** on the SAMPLE page:
+
+<Keymap>
+  <Group keys="r0c3-r0c6">Slices 1–4</Group>
+  <Group keys="r1c3-r1c6">Slices 5–8</Group>
+  <Group keys="r2c3-r2c6">Slices 9–12</Group>
+  <Group keys="r3c3-r3c6">Slices 13–16</Group>
+  <Caption>16 slices: a 4×4 block in the middle of the pads, slice 1 at the top left.</Caption>
+</Keymap>
+
+- **16 slices**: the middle four pad columns, slice 1 at the top left, played at the KEYS velocity (`VELO`). The outer columns are off.
+- **8 slices**: laid out like drums: one column per slice, and the four rows are four velocities (127, 100, 70, 40 from the top).
+- A slice is a one-shot: it plays to its end even after you let go, and pressing it again restarts it. **VOICES** (1–3) sets how many slices sound at once; a slice in the same **MUTE** group as another cuts it off (like a closed hat cutting an open one).
+- Lights: playable slices <Led state="half">half lit</Led>; held, sounding, and the selected slice (the one SLICE edits and the SEQ GRID shows) <Led state="full">fully lit</Led>.
+
+Slices, their edit page and how to record a take to chop are in [CHOP](./engines.mdx#engine-chop).
+
+<Keywords k="chop, slices, slice pads, sliced sample, beat slicing, mpc, one shot, choke, mute group, 切片, 切鼓" />
+
+## Words (VOCAL) {#play-words}
+
+On a VOCAL track the pads play notes, and every note sings a word. Three places turn the pads into the singer's word table instead: holding the **WORD** cell on the SING page, the **LYRIC** page, and the **WORD** lane in SEQ. See [VOCAL](./engines.mdx#engine-vocal).
+
+<Keywords k="vocal, sing, words, word table, lyric, singer, 唱歌, 歌词, 发音表" />

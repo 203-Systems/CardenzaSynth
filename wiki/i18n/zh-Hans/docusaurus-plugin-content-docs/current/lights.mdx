@@ -1,5 +1,5 @@
 ---
-sidebar_position: 12
+sidebar_position: 13
 ---
 
 # 按键灯
@@ -42,7 +42,7 @@ sidebar_position: 12
 
 :::note
 
-物理按键硬件支持 16 级经伽马校正的 PWM 调光（整体亮度由 **KEY LED** 缩放）。界面固定采用三档状态：灭、「半亮」（最低可见微光，1/15 占空比）与「全亮」（100%），不使用中间档位，且动画不会误点亮本应熄灭的键。左右两侧 8 颗边缘键的物理亮度上限为半亮，其全亮状态同步显示在屏幕左右边条上（见[屏幕两侧和按键灯同步](#lights-edges)）。
+物理按键硬件支持 16 级经伽马校正的 PWM 调光（整体亮度由板子的按键灯亮度缩放，见[亮度](#lights-ramp)）。界面固定采用三档状态：灭、「半亮」（最低可见微光，1/15 占空比）与「全亮」（100%），不使用中间档位，且动画不会误点亮本应熄灭的键。左右两侧 8 颗边缘键的物理亮度上限为半亮，其全亮状态同步显示在屏幕左右边条上（见[屏幕两侧和按键灯同步](#lights-edges)）。
 
 :::
 
@@ -53,7 +53,7 @@ sidebar_position: 12
 <Strip>
   <Step shot="seq-notes">**SEQ 音符页**：空步灭，有音符半亮，选中步与播放头全亮。</Step>
   <Step shot="seq-pattern">**PATTERN**：已有 Pattern 半亮，当前激活全亮，排队中闪烁。</Step>
-  <Step shot="instr-juno-vcf" at="cell:1,1">**INSTR 参数页**：参数半亮，焦点参数全亮，空格灭。</Step>
+  <Step shot="instr-hera-vcf" at="cell:1,1">**INSTR 参数页**：参数半亮，焦点参数全亮，空格灭。</Step>
   <Step shot="tape-session">**SESSION**：每轨当前 Pattern 全亮，其余半亮，排队中闪烁。</Step>
   <Step shot="tape-mix">**MIX**：选中轨全亮；静音 / 独奏 / 音序开关启用全亮、关闭半亮。</Step>
   <Step shot="map-esc">**按住 ESC / TAB / CTRL**：当前项全亮，其余选项半亮，演奏区熄灭。</Step>
@@ -74,7 +74,8 @@ sidebar_position: 12
 | TAPE SENDS / FX | 开启的发送半亮、关闭灭、焦点全亮；总线 FX 参数半亮、焦点全亮。 |
 | SETUP PROJECT | 操作项半亮，焦点 BPM / SWING 全亮，SONG 模式下 PLAY 全亮。 |
 | SETUP FILES | 全灭（使用 ADD / SUB 浏览）。 |
-| SETUP KEYS / SYSTEM | 设置项半亮，焦点全亮（聚焦 KEY LED 时演奏区切换为亮度测试梯）。 |
+| SETUP KEYS / SYSTEM | 设置项半亮，焦点全亮。 |
+| 音色列表 | 能打字的键（演奏区和 GRID 上的字母、数字、`-`，PLAY 是空格）半亮，打字时那一下全亮；光标所在的音色试听时，演奏区左下角那个键全亮。 |
 | 按住 ESC | 四列对应四个场景：当前场景全亮，其余半亮（第 1 列为 SETUP）；演奏区全灭。 |
 | 按住 TAB / CTRL | 地图可选项半亮，当前项全亮；演奏区全灭。 |
 | 按住 FN / FN 菜单 | 可用项半亮，开启中的开关全亮，不可用项与空位灭。 |
@@ -82,6 +83,8 @@ sidebar_position: 12
 | 文字输入 | 字符键、退格、OK 与空格半亮。 |
 
 - **演奏区 PADS**：实时反映当前轨键盘布局。可发声按键半亮；按下的键、和弦组成音、ARP 音符及音序器回放音符全亮；不可发声键熄灭（见[键盘排列](./play.mdx#play-keyboard)）。在 SEQ 页面中，演奏区还会全亮显示当前选中步（或播放时当前播放步）的音符。
+- **CHOP 切片轨**：能弹的片半亮；按住的、正在播的和选定编辑的那一片（SLICE 页、SEQ）全亮。没有鼓轨那种力度扩散。
+- **VOCAL 发音表**（挑字的时候）：会被换掉的那个字全亮，歌手的其它发音半亮，超出最后一个字的键灭。
 - **鼓轨**：三档亮度规则的唯一例外。待机时鼓垫半亮，按住时该列从底行亮至所按行，触发打击时灯光随力度大小向上扩散；屏幕鼓垫则以四档点阵密度表现力度。
 - **左侧四键**：ESC、TAB、FN 常驻半亮（多页场景中 CTRL 半亮）；按住时全亮；常驻打开 FN 菜单时 FN 全亮，TAB 与 CTRL 熄灭（与其他弹窗一致）。切轨后片刻，仅新轨所在行的左侧键会短暂亮起（T1 = ESC 行至 T4 = CTRL 行）。
 - **右侧四键**：有可调内容时 ADD / SUB 半亮；OK 具备动作时半亮（在 SEQ STEP 视图全亮）；PLAY 停止时半亮、播放时全亮、录音待命时闪烁。
@@ -129,31 +132,21 @@ sidebar_position: 12
 
 <Keywords k="侧边, 色块, 同步, 扫光, edge, strips, sync, sweep" />
 
-## 亮度设置与灯光测试 {#lights-ramp}
+## 亮度 {#lights-ramp}
 
-<Scene name="SETUP" /> <Page name="SYSTEM" /> 上的 **KEY LED**（0–15）用于调节全键盘背光的总体亮度。
+按键灯有多亮是板子的设置，不是鸣片固件的：系统菜单「设置」里的**按键灯亮度**（0–15，默认 15）。按 <Key k="HOME" />，选「设置」，再选「按键灯亮度」（见[HOME 侧键](./keys.mdx#keys-home)）。所有固件和启动器共用它，调的时候菜单里亮着的键马上跟着变。
 
-<Shot name="setup-keyled">
-  <Mark at="cell:1,2">KEY LED 总亮度</Mark>
-  <Mark at="cell:1,1">主音量</Mark>
-  <Mark at="cell:1,3">屏幕亮度</Mark>
-  <KeyMark keys="r0c1-r3c1">灭</KeyMark>
-  <KeyMark keys="r0c2-r3c2">半亮（最低微光）</KeyMark>
-  <KeyMark keys="r0c3-r3c7">逐列递增亮度</KeyMark>
-  <KeyMark keys="r0c8-r3c8">全亮</KeyMark>
-  <Caption>聚焦 KEY LED 时，演奏区 8 列呈现从灭到全亮的渐变亮度测试梯。</Caption>
-</Shot>
+| 看到的 | 亮度 |
+|---|---|
+| <Led state="half">半亮</Led> | 按键能发出的最暗的光（1/15 的点亮时间） |
+| <Led state="full">全亮</Led> | 完全点亮 |
 
-<Strip>
-  <Step keys="hold ESC + G1" shot="setup-project" at="8,0,41,11">按住 <Key k="ESC" /> 并按 GRID 第 1 列任意键进入 <Scene name="SETUP" />。</Step>
-  <Step keys="hold CTRL + G4" shot="setup-system" at="footer">按住 <Key k="CTRL" /> 并按 G4 打开 SYSTEM 页。</Step>
-  <Step keys="G2" shot="setup-keyled" at="cell:1,2">点选 KEY LED 即可在演奏区查看亮度梯，用 <Key k="ADD" /> / <Key k="SUB" /> 调节总亮度。</Step>
-</Strip>
+鸣片按人眼感受的亮度工作：要的亮度先经过校正（gamma 2.6）再送到按键，所以不管总亮度调到多少，半亮都是一层均匀的微光，全亮明显更亮。屏幕亮度和音量在同一个「设置」页里。
 
-:::warning
+:::note
 
-如果亮度梯中所有亮起的列看起来亮度完全一致，说明硬件 PWM 调光存在异常。
+0.2.2 及更早的固件把 **KEY LED** 和演奏区的亮度梯放在 <Scene name="SETUP" /> <Page name="SYSTEM" />，数值存在 `system.cfg` 里。现在不再读取那个值，各处都用板子的设置。
 
 :::
 
-<Keywords k="灯亮度, 调暗, 调亮, 灯光测试, 测试, led brightness, dim lights, brighter, test, light test" />
+<Keywords k="灯亮度, 按键亮度, 按键灯, 太亮, 太暗, 调亮, 调暗, 亮度测试, led brightness, key light brightness, key lights, dim lights, brighter, key led" />

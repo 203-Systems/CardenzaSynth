@@ -23,11 +23,11 @@ The four scenes are numbered 0 through 3, matching the top-left label on screen.
 | Scene | Purpose | Pages |
 |---|---|---|
 | <Scene name="SETUP" /> Setup | Global project management, files, shared keyboard settings, and device settings | PROJECT, FILES, KEYS, SYSTEM |
-| <Scene name="INSTR" /> Instrument | Active track's sound design: engine, preset, chord, arpeggiator, synth parameters, and effects | VOICE, CHORD, ARP, engine pages, FX (drums: VOICE, KIT, FX) |
-| <Scene name="SEQ" /> Sequencer | Active track's patterns, note entry, editing, and recording | ROLL / STEP (DRUMS on a drum track), PATTERN, TRACK |
+| <Scene name="INSTR" /> Instrument | Active track's sound design: engine, preset, chord, arpeggiator, synth parameters, and effects | VOICE, CHORD, ARP, the engine's pages, FX; DRUMS and CHOP have no CHORD or ARP (see [Engines](./engines.mdx)) |
+| <Scene name="SEQ" /> Sequencer | Active track's patterns, note entry, editing, and recording | ROLL / STEP (DRUMS on a drum track, SLICES on a CHOP track), PATTERN, TRACK |
 | <Scene name="TAPE" /> Tape | All four tracks together: clip launching, song arrangement, mixer, sends, and master effects | SESSION, SONG, MIX, SENDS, FX |
 
-**Tap <Key k="ESC" />** to cycle through the three music scenes (`1 → 2 → 3 → 1`). At boot, Cardenza starts on <Scene name="INSTR" /> VOICE with track <Track n="1" /> selected.
+**Tap <Key k="ESC" />** to cycle through the three music scenes (`1 → 2 → 3 → 1`). Cardenza starts on <Scene name="INSTR" /> VOICE with track <Track n="1" /> selected, back where you left off (the autosave). A new device opens the demo project LOFI RAIN instead (see [The demo song](./start.mdx#start-demo)).
 
 <Strip>
   <Step keys="ESC" shot="seq-notes" at="scene"><Scene name="SEQ" /> for writing and editing notes.</Step>
@@ -84,7 +84,7 @@ The four tracks keep consistent color coding throughout the interface: <Track n=
 </Shot>
 
 - Hold <Key k="TAB" /> and press <Key k="ADD" /> / <Key k="SUB" /> to step forward or backward through tracks.
-- Row 1 shows each track's engine and preset name. Rows 2–4 toggle mute, solo, and sequencer state immediately, just like on MIX.
+- Row 1 shows each track's engine (by its screen name: DRUMS, HERA, FM7, SAMPLE, MACRO, VOCAL, WAVE, CHOP, SFONT) and preset name. Rows 2–4 toggle mute, solo, and sequencer state immediately, just like on MIX.
 - Press <Key k="FN+TAB" /> to jump to the previous track.
 
 <Keywords k="track, switch track, change track, channel, which track, 轨道" />
@@ -150,7 +150,7 @@ Releasing the left key closes the map.
 
 ## Scene and page map {#nav-scene-map}
 
-Here is every scene and page in Cardenza Synth. Click any screenshot to jump to its section.
+Here is every scene and page in Cardenza Synth, with the engine picker and each engine's own pages under INSTR. Click any screenshot to jump to its section.
 
 <SceneMap />
 

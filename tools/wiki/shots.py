@@ -1,12 +1,17 @@
 """What the wiki shows of the firmware: one script walks the UI in the simulator (CardenzaSimShot) and
 takes every screenshot of the manual with the key lights of that moment; CardenzaLearnDump
 (tools/wiki/learn_dump.cpp) exports the pages, parameters and shortcuts the reference tables list.
-tools/wiki/generate.py runs both. A screenshot is named in the manual's MDX as <Shot name=...>.
+tools/wiki/generate.py runs both. A screenshot is named in the manual's MDX as <Shot name=...>. The card
+the script starts from has a drum loop, a SoundFont and a project whose sample is missing (tools/wiki/card.py).
 """
 import json
+import pathlib
 import shutil
 import subprocess
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import card  # noqa: E402  (tools/wiki/card.py)
 
 # ---------------------------------------------------------------------------------------------
 # Screenshots: one script walks the firmware UI; every shot waits until animations have settled.
@@ -42,6 +47,10 @@ class Script:
     def page(self, index):
         return self.act("down ctrl", f"tap {grid_key(index)}", "up ctrl").wait(30)
 
+    def engine(self, tile):
+        # INSTR VOICE, ENGINE, then the engine picker's tile (FM7 HERA SAMPLE DRUMS / MACRO VOCAL WAVE CHOP / SFONT).
+        return self.page(0).act(f"tap {grid_key(0)}").wait(40).act(f"tap {grid_key(tile)}").wait(60)
+
 
 def shot_script():
     s = Script()
@@ -74,6 +83,9 @@ def shot_script():
     s.shot("seq-selected")
     s.act("tap enter", "tap enter")
     s.shot("seq-lane")
+    # OK twice more: TIME, then HITS; ADD gives the note two hits.
+    s.act("tap enter", "tap enter", "tap del")
+    s.shot("seq-hits")
     s.act(f"tap {grid_key(4)}").wait(20)
     s.act("tap space").shot("seq-playing", 30)
     s.act("tap space").wait(40)
@@ -108,7 +120,7 @@ def shot_script():
     s.act("tap 1,8").act("up fn").wait(60)
     # A tap on FN keeps the menu open.
     s.act("tap fn").shot("fn-menu-open", 30).act("tap fn").wait(40)
-    # INSTR on T2 (Juno): VOICE, CHORD, ARP, DCO, VCF, ENV, LFO, FX; and its FN menu.
+    # INSTR on T2 (HERA): VOICE, CHORD, ARP, DCO, VCF, ENV, LFO, FX; and its FN menu.
     s.scene(1).page(0).shot("instr-voice")
     s.act("down fn").shot("fn-menu-instr", 30).act("up fn").wait(40)
     s.act(f"tap {grid_key(0)}").shot("engine-picker").act("tap esc").wait(30)
@@ -126,25 +138,25 @@ def shot_script():
     s.act("down 3,1", "down 3,3", "down 3,5").shot("arp-running", 50).act("up 3,1", "up 3,3", "up 3,5")
     s.act(f"tap {grid_key(0)}", *["tap 1,13"] * 8).wait(20)
     for index, name in enumerate(["dco", "vcf", "env", "lfo", "fx"], start=3):
-        s.page(index).shot(f"instr-juno-{name}")
-    # T3 DX7: VOICE, CHORD, ARP, ALGO, LEVELS, OP1-OP6, LFO, FX.
+        s.page(index).shot(f"instr-hera-{name}")
+    # T3 FM7: VOICE, CHORD, ARP, ALGO, LEVELS, OP1-OP6, LFO, FX.
     s.track(3)
     for index, name in [(0, "voice"), (3, "algo"), (4, "levels"), (5, "op1"), (11, "lfo")]:
-        s.page(index).shot(f"instr-dx7-{name}")
-    # T1 drums (VOICE, KIT, FX), T4 sampler (VOICE, CHORD, ARP, SAMPLE, TONE, FX).
+        s.page(index).shot(f"instr-fm7-{name}")
+    # T1 drums (VOICE, KIT, FX), T4 SAMPLE (VOICE, CHORD, ARP, SAMPLE, TONE, FX).
     s.track(1).page(1).shot("instr-drums-kit")
     s.track(4).page(3).shot("instr-sampler-sample")
     s.act(f"tap {grid_key(0)}").shot("sampler-files", 30).act("tap esc").wait(30)
     s.act(f"tap {grid_key(1)}").shot("sampler-rec", 30).act("tap esc").wait(30)
     s.page(4).shot("instr-sampler-tone")
     s.track(2).page(0)
-    # SETUP (scene 0, ESC + GRID column 1): KEYS with the keyboard layouts, SYSTEM with the LED ramp.
+    # SETUP (scene 0, ESC + GRID column 1): KEYS with the keyboard layouts, SYSTEM (LOG, THEME, OUTPUT).
     s.scene(0)
     s.page(2).shot("setup-keys")
     s.act(f"tap {grid_key(0)}").shot("keys-scale").act(f"tap {grid_key(0)}").shot("keys-chroma")
     s.act(f"tap {grid_key(0)}").wait(20)
     s.page(3).shot("setup-system")
-    s.act(f"tap {grid_key(1)}").shot("setup-keyled")
+    s.act(f"tap {grid_key(2)}").shot("setup-output")
     s.act(f"tap {grid_key(0)}").act("tap esc").wait(40)
     # TAPE: a few song rows first (SESSION capture).
     s.scene(3).page(0).shot("tape-session")
@@ -154,6 +166,9 @@ def shot_script():
     s.act("down fn", "tap enter", "up fn").wait(10)
     s.page(1).shot("tape-song")
     s.page(2).shot("tape-mix")
+    # MIX: a second press on the focused track's top cell turns ADD / SUB to its pan; FN + ENTER centres it.
+    s.act(f"tap {grid_key(1)}").wait(20).act("down fn", "tap 1,13", "tap 1,13", "up fn").shot("tape-mix-pan", 20)
+    s.act("down fn", "tap enter", "up fn", f"tap {grid_key(1)}").wait(20)
     s.page(3).shot("tape-sends")
     s.page(4).shot("tape-fx")
     # SETUP PROJECT (SAVE, LOAD, NEW) and FILES; SAVE AS is in the FN menu.
@@ -179,6 +194,56 @@ def shot_script():
     # A sound with edits asks before another one replaces it: CUTOFF on VCF, then ADD on VOICE.
     s.scene(1).page(4).act(f"tap {grid_key(0)}", "tap del").wait(20)
     s.page(0).act("tap del").shot("preset-confirm", 30).act("tap esc").wait(30)
+    # The engines no default track has, one after the other on T4.
+    s.track(4)
+    # MACRO (tile 5): OSC, LPG, MOD.
+    s.engine(4)
+    for index, name in [(3, "osc"), (4, "lpg"), (5, "mod")]:
+        s.page(index).shot(f"instr-macro-{name}")
+    # WAVE (tile 7): OSC1, OSC2, VCF, ENV, ENV2, LFO.
+    s.engine(6)
+    for index, name in [(3, "osc1"), (5, "vcf"), (7, "env2"), (8, "lfo")]:
+        s.page(index).shot(f"instr-wave-{name}")
+    # VOCAL (tile 6): VOICE, SING (the WORD cell held: the word table on the pads), LYRIC with four words.
+    s.engine(5).shot("instr-vocal-voice")
+    s.page(3).shot("instr-vocal-sing")
+    s.act(f"down {grid_key(0)}").shot("vocal-words", 40).act(f"up {grid_key(0)}").wait(20)
+    s.page(4)
+    for pad in ("1,1", "1,2", "1,3", "1,5"):
+        s.act(f"down {pad}").wait(10).act(f"up {pad}").wait(10)
+    s.shot("instr-vocal-lyric")
+    # SEQ: notes on four steps, then a word for each on the WORD lane (OK once after NOTE).
+    s.scene(2).page(0)
+    s.act("down 3,1", *[f"tap {grid_key(i)}" for i in (0, 4, 8, 12)], "up 3,1").wait(20)
+    s.act(f"tap {grid_key(0)}", "tap enter").wait(20)
+    for step, pad in ((0, "1,1"), (4, "1,2"), (8, "1,3"), (12, "1,5")):
+        if step:
+            s.act(f"tap {grid_key(step)}").wait(10)
+        s.act(f"down {pad}").wait(10).act(f"up {pad}").wait(10)
+    s.shot("seq-vocal-word")
+    s.act("tap esc").shot("seq-vocal-roll")
+    s.scene(1)
+    # SFONT (tile 9): the card's first .sf2 at once; its patches, the font list, TONE.
+    s.engine(8).shot("instr-sfont-voice", 60)
+    s.act(f"tap {grid_key(1)}").shot("sfont-patches").act("tap esc").wait(30)
+    s.act(f"tap {grid_key(2)}").shot("sfont-fonts").act("tap esc").wait(30)
+    s.page(3).shot("instr-sfont-tone")
+    # CHOP (tile 8): the drum loop from SAMPLE > FILE; VOICE, SAMPLE, SLICE after two slices played, FN.
+    s.engine(7).page(1).act(f"tap {grid_key(0)}").wait(40).act("tap enter").wait(60)
+    s.shot("instr-chop-sample")
+    s.page(0).shot("instr-chop-voice")
+    s.act("down 1,4").wait(10).act("up 1,4").wait(10).act("down 1,5").wait(10).act("up 1,5")
+    s.page(2).shot("instr-chop-slice")
+    s.act("down fn").shot("fn-menu-chop", 30).act("up fn").wait(40)
+    # SEQ: a row per slice (SLICES); slices 1, 5 and 3 on steps.
+    s.scene(2).page(0)
+    s.act("down 0,3", f"tap {grid_key(0)}", f"tap {grid_key(8)}", "up 0,3")
+    s.act("down 1,3", f"tap {grid_key(4)}", f"tap {grid_key(12)}", "up 1,3")
+    s.act("down 0,5", *[f"tap {grid_key(i)}" for i in (2, 6, 10, 14)], "up 0,5")
+    s.shot("seq-chop")
+    # A project whose sample is not on the card: SETUP FILES, RAIN TAPE (ADD: the row above), ENTER, and
+    # ENTER again to leave the unsaved project.
+    s.scene(0).page(1).act("tap del").wait(20).act("tap enter").wait(40).act("tap enter").shot("missing-files", 80)
     return "\n".join(s.lines) + "\n"
 
 
@@ -193,6 +258,7 @@ def run_shots(sim_build, out_dir, work):
     # A fresh card every run: settings, projects and the autosaved working state from the last run
     # would change the screens.
     shutil.rmtree(work / "sdcard", ignore_errors=True)
+    card.prepare(work / "sdcard")
     subprocess.run([str(shot_tool), "--script", str(script), "--out", str(raw), "--scale", "2",
                     # The screens start from an empty project, not the first-run demo a new card gets.
                     "--app-arg", "--no-first-run-demo"], check=True,
