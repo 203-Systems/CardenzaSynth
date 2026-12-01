@@ -43,7 +43,12 @@ public:
   std::uint32_t loggedShedVoices_ = 0;
 
   // Tests replace the wall clock to make hold and repeat timing deterministic.
-  void UseClock(std::uint32_t (*clock)()) { clock_ = clock; }
+  // The app's clock (tests give theirs); the sampler's previews follow it too.
+  void UseClock(std::uint32_t (*clock)())
+  {
+    clock_ = clock;
+    sampler_.UseClock(clock);
+  }
   // Tests stand in for the device heap (free bytes, largest free block) to run out of memory on
   // purpose; nullptr is the real heap (unlimited on the host).
   using HeapProbe = void (*)(std::size_t& freeBytes, std::size_t& largestBlock);

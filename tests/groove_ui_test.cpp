@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cctype>
 #include <chrono>
+#include <thread>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -3508,10 +3509,18 @@ void TestChop(Harness& h)
     assert(levels[groove::KeyIndex(0, 9)] == groove::kLedOff && levels[groove::KeyIndex(0, 10)] == groove::kLedOff &&
            levels[groove::KeyIndex(0, 11)] == groove::kLedHalf && levels[groove::KeyIndex(0, 12)] == groove::kLedHalf &&
            levels[groove::KeyIndex(0, 13)] == groove::kLedOff && levels[groove::KeyIndex(1, 13)] == groove::kLedOff);
-    // PLAY: the whole take, not a slice of it.
+    // PLAY: the whole take, not a slice of it. The take plays from its file on the card: its first block
+    // comes from the stream's worker thread, which a busy host may run late. The audio renders while it
+    // waits, as on the device (at most 2 s; the preview's end follows the app's clock, which does not
+    // move meanwhile). Two blocks alone failed a run in four with eight test runs at once.
     h.Tap(kPlay);
     synth::audio::RenderFrames(block.data(), block.size());
     synth::audio::RenderFrames(block.data(), block.size());
+    for (int waited = 0; waited < 1000 && synth::audio::ChopPlayhead(track) < 0; ++waited)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      synth::audio::RenderFrames(block.data(), block.size());
+    }
     assert(app.Sampler().BuildUiState(track).previewing && synth::audio::ChopPlayhead(track) >= 0 &&
            (synth::audio::HeldNotes(track)[synth::kChopWholeFileNote / 32] & (1u << (synth::kChopWholeFileNote % 32))) != 0);
     h.Tap(kEnter);
