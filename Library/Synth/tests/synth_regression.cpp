@@ -70,33 +70,49 @@ namespace {
 using namespace synth;
 using namespace synth::audio;
 
-// Loudest 0.3 s of a held middle C, and the highest sample: what PresetLevels.inc evens out.
-void MeasurePresetNote(std::size_t track, double& peak, double& loudness)
+// Loudest 0.3 s of a held middle C, and the highest sample: what PresetLevels.inc evens out. Over `notes`
+// notes in a row, their loudness averaged as power and their peaks as amplitude. The AMY presets take four
+// (PrintPresetLevels): one with a chorus (most HERA patches) sounds louder or softer by where the chorus's
+// sweep is when the note starts, and the sweep goes on from note to note. One note of juno.a11 measured
+// anywhere from -18.0 to -14.9 dB (-14.7 on every note without its chorus), and the table had kept
+// whichever note the generator's search ended on (2026-12-01). A sound that is the same every time
+// measures as one note does.
+void MeasurePresetNote(std::size_t track, double& peak, double& loudness, std::size_t notes = 1)
 {
   constexpr std::size_t kBlock = 256, kWindowBlocks = 50, kWindows = 4;
+  const double kNotes = static_cast<double>(notes);
   std::array<std::int16_t, kBlock> block{};
-  double peakSample = 0.0, loudest = 0.0;
-  NoteOn(track, 60, 110);
-  for (std::size_t window = 0; window < kWindows; ++window)
+  double peaks = 0.0, power = 0.0;
+  for (std::size_t note = 0; note < notes; ++note)
   {
-    double sum = 0.0;
-    for (std::size_t index = 0; index < kWindowBlocks; ++index)
+    double peakSample = 0.0, loudest = 0.0;
+    NoteOn(track, 60, 110);
+    for (std::size_t window = 0; window < kWindows; ++window)
     {
-      RenderFrames(block.data(), block.size());
-      for (const std::int16_t sample : block)
+      double sum = 0.0;
+      for (std::size_t index = 0; index < kWindowBlocks; ++index)
       {
-        peakSample = (std::max)(peakSample, std::abs(static_cast<double>(sample)));
-        sum += static_cast<double>(sample) * sample;
+        RenderFrames(block.data(), block.size());
+        for (const std::int16_t sample : block)
+        {
+          peakSample = (std::max)(peakSample, std::abs(static_cast<double>(sample)));
+          sum += static_cast<double>(sample) * sample;
+        }
       }
+      loudest = (std::max)(loudest, sum / (kWindowBlocks * kBlock));
     }
-    loudest = (std::max)(loudest, sum / (kWindowBlocks * kBlock));
+    NoteOff(track, 60);
+    for (std::size_t index = 0; index < 40; ++index) RenderFrames(block.data(), block.size());
+    peaks += peakSample / kNotes;
+    power += loudest / kNotes;
   }
-  NoteOff(track, 60);
-  for (std::size_t index = 0; index < 40; ++index) RenderFrames(block.data(), block.size());
   const auto decibels = [](double value) { return 20.0 * std::log10((std::max)(value, 1.0) / 32767.0); };
-  peak = decibels(peakSample);
-  loudness = decibels(std::sqrt(loudest));
+  peak = decibels(peaks);
+  loudness = decibels(std::sqrt(power));
 }
+
+// The notes PresetLevels.inc measures each AMY preset with (MeasurePresetNote).
+constexpr std::size_t kPresetLevelNotes = 4;
 
 // Prints the contents of Library/Synth/Audio/Amy/PresetLevels.inc, then ends the program.
 [[noreturn]] void PrintPresetLevels()
@@ -122,7 +138,7 @@ void MeasurePresetNote(std::size_t track, double& peak, double& loudness)
       g_engines[track].presetGain = static_cast<float>(std::pow(10.0, level / 20.0));
       for (std::size_t settle = 0; settle < 6; ++settle) RenderFrames(block.data(), block.size());
       double peak = 0.0, loudness = 0.0;
-      MeasurePresetNote(track, peak, loudness);
+      MeasurePresetNote(track, peak, loudness, kPresetLevelNotes);
       if (loudness < kSilent)
       {
         std::fprintf(stderr, "silent: %s\n", id);
@@ -2425,13 +2441,26 @@ int main()
         SetEnginePreset(1, id);
         drain();
         double presetPeak = 0.0, presetLoudness = 0.0;
-        MeasurePresetNote(1, presetPeak, presetLoudness);
+        MeasurePresetNote(1, presetPeak, presetLoudness, kPresetLevelNotes);
         factory.push_back(presetLoudness);
       }
       EnsureEngine(1, SynthEngineKind::None);
       for (int block = 0; block < 400; ++block) RenderFrames(pcm.data(), 256);
       std::sort(factory.begin(), factory.end());
       const double reference = 0.5 * (factory[2] + factory[3]);
+      // HERA's default sound (juno.a11, the pad a new track and every engine-file fallback get) with
+      // them, on a fresh track: its chorus once had the table keep a soft note of it (PresetLevels.inc).
+      {
+        EnsureEngine(1, SynthEngineKind::Juno);
+        SetEnginePreset(1, "juno.a11");
+        drain();
+        double presetPeak = 0.0, presetLoudness = 0.0;
+        MeasurePresetNote(1, presetPeak, presetLoudness, kPresetLevelNotes);
+        std::printf("juno.a11 %.1f dB against the factory presets' %.1f dB\n", presetLoudness, reference);
+        assert(std::abs(presetLoudness - reference) <= 1.5);
+        EnsureEngine(1, SynthEngineKind::None);
+        for (int block = 0; block < 400; ++block) RenderFrames(pcm.data(), 256);
+      }
       // The stress font (Applications/Synth/StressSoundFont.h): two patches of layered keys and a pad.
       std::vector<std::uint8_t> stressBytes;
       {

@@ -1,5 +1,8 @@
 // Generated: PRINT_PRESET_LEVELS=1 SynthRegression > this file.
-9, 5, 3, 3, 6, 4, -6, 0, -3, -1, -4, 0, -9, 3, -2, -1,
+// juno.a11 (the first entry) set by hand from 9 to 7 on 2026-12-01: its chorus made it measure louder or
+// softer by the note, and the generator had kept a soft one (it now averages four notes; a regeneration
+// would move other presets with a chorus too).
+7, 5, 3, 3, 6, 4, -6, 0, -3, -1, -4, 0, -9, 3, -2, -1,
 -10, 0, 4, 2, 7, -1, 3, 3, 0, 0, 2, 0, 0, 0, 1, 6,
 -3, 0, 2, 1, 6, -8, -7, 8, 0, 6, -3, 6, 7, 6, 1, 6,
 -3, -3, 2, -2, 7, -8, 5, -6, -5, 0, 10, 2, -4, 4, -4, 2,

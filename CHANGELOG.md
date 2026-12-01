@@ -5,6 +5,7 @@ stable 渠道（社区的版本页和 GitHub Release 显示的就是它）；没
 
 ## 未发布
 
+- HERA 的默认音色 juno.a11（新轨道和旧版本打开新引擎轨道时用的也是它）比以前轻约 2 dB，和其它音色一样响；用了它的工程听起来会稍轻一点。
 - 新引擎 MACRO（宏振荡器，24 个模型：从经典波形、FM、波表、和弦、语音到物理建模的弦、共鸣体和模拟鼓）：INSTR 的 ENGINE 选择里第二排第一个。OSC 页选模型，HARM / TIMBRE / MORPH 三个旋钮在每个模型里管不同的东西，页上写着各管什么；LPG 页是低通门（GATE 按住时开着，PING 每个音敲一下），MOD 页是内部包络对音高、TIMBRE、MORPH 的调制。每轨最多 4 个声音，出厂音色 28 个。它比别的引擎更吃处理器：同时响的音太多时先收掉松开的尾音，再收最轻的按住的音，节奏不会乱。带 MACRO 轨的工程 0.2.1 / 0.2.2 也能打开：那条轨道在旧版本里是一个同名的 HERA 音色。
 - 新引擎 VOCAL（唱歌）：轨道按「字」唱，一个字就是歌手的一个发音（A、I、MI、KU、SA……）。INSTR 的 ENGINE 选择里第二排第二个（MACRO 后面）。自带一个合成的歌手，SD 卡 `Apps/CardenzaSynth/Voices/` 里的 `.vocal` 声库（如 Famicaloid 转换的）在 VOICE 页的 SINGER 里换。SING 页按住 WORD 格，演奏区变成发音表，按哪个键轨道就唱哪个字；MONO 时按着一个音再弹是连音，POLY 是和弦；还有滑音、颤音和移调。SEQ 里每一步可以有自己的字：选中 step 按 OK 到 WORD 项，演奏区就是发音表，「点 step、按字」写一句歌词。LYRIC 页是演奏用的歌词：最多 16 个字，手弹时一个键唱一个字，按顺序往下走。带 VOCAL 轨的工程 0.2.1 / 0.2.2 也能打开：那条轨道在旧版本里是 HERA 的 pad。
 - 新引擎 WAVE（波表）：两个振荡器，各用 AMY 的五张波表（111、BRAIDS、PPG、SIN-SAW、VIRAL，POS 在每张表的 64 个波形之间扫）或经典波形（SAW、PULSE、TRI、SINE），第一个可以叠 7 份 unison；一个滤波器（LP24 / LP12 / BP / HP）、两个包络和一个 LFO，第二包络和 LFO 都能推动 POS 和滤波。16 个出厂音色，音量和其它引擎调得一样齐。INSTR 的 ENGINE 选择里第二排第三个（MACRO、VOCAL 后面）；OSC 页画出当前 POS 的波形。带 WAVE 轨的工程 0.2.1 / 0.2.2 也能打开：那条轨道在旧版本里是一个 HERA 音色。
