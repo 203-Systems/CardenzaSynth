@@ -230,6 +230,12 @@ private:
   groove::Animator animator_;
   std::array<std::uint8_t, synth::kSynthTrackCount> levels_{{100, 100, 100, 100}};
   std::array<std::uint8_t, synth::kSynthTrackCount> pans_{{64, 64, 64, 64}};
+  // Tracks a later firmware saved with an engine this one does not have (ProjectData::foreign), and the
+  // fallback each one loaded as: kept while the track stays that.
+  std::array<std::optional<synth::ProjectData::ForeignTrack>, synth::kSynthTrackCount> foreign_{};
+  std::array<synth::SynthEngineKind, synth::kSynthTrackCount> foreignFallbackKind_{};
+  std::array<synth::SynthEngineState, synth::kSynthTrackCount> foreignFallback_{};
+  std::array<std::string, synth::kSynthTrackCount> foreignFallbackSample_{};
   std::array<bool, synth::kSynthTrackCount> muted_{};
   std::array<bool, synth::kSynthTrackCount> soloed_{};
   // SELECT as last written to the app settings, to notice changes cheaply every tick.

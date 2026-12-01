@@ -1133,7 +1133,16 @@ bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth:
     else project.engines[track] = forSession ? slot.engine->CaptureChanges() : slot.engine->CaptureState();
     project.samples[track] = sample.sampleFileName;
     // Still waiting for the card it is on.
-    if (forSession && sample.sampleFileName.empty() && slot.kind == synth::SynthEngineKind::Sampler) project.samples[track] = pendingSamples_[track];
+    if (forSession && sample.sampleFileName.empty() && synth::EnginePlaysSample(slot.kind)) project.samples[track] = pendingSamples_[track];
+    // A later firmware's track goes back as it came while the track is still the fallback it loaded.
+    project.foreign[track].reset();
+    if (foreign_[track] && slot.kind == foreignFallbackKind_[track] && project.samples[track] == foreignFallbackSample_[track])
+    {
+      const synth::SynthEngineState now = slot.engine->CaptureState();
+      const synth::SynthEngineState& then = foreignFallback_[track];
+      if (now.basePresetId == then.basePresetId && now.presetId == then.presetId && now.presetName == then.presetName && now.values == then.values)
+        project.foreign[track] = foreign_[track];
+    }
   }
   project.sequence = sequencer_.CaptureState();
   if (!project.sequence)
@@ -1455,6 +1464,19 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   ApplyMix();
   ApplyMasterFx(project.masterFx);
   pendingSamples_ = std::move(pending);
+  // A track of an engine a later firmware has and this one does not plays its fallback; what it was is
+  // kept and saved back as long as the track stays that fallback (ProjectData::foreign).
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    foreign_[track] = std::move(project.foreign[track]);
+    if (!foreign_[track]) continue;
+    const auto& slot = rack_.Slot(track);
+    foreignFallbackKind_[track] = slot.kind;
+    foreignFallback_[track] = slot.engine ? slot.engine->CaptureState() : synth::SynthEngineState{};
+    foreignFallbackSample_[track] = createNew ? std::string{} : project.samples[track];
+    std::printf("Groove: track %u has engine %d from a later firmware: it plays its fallback\n", static_cast<unsigned>(track + 1),
+                foreign_[track]->kind);
+  }
   return true;
 }
 

@@ -1358,6 +1358,97 @@ std::string WithOneLengthPerTrack(const std::string& text) {
   return out;
 }
 
+// Engines older firmware does not have (here the chop, kind 8): the .ccproj holds a fallback every reader
+// since 0.2.1 opens, the engine file (<name>.ccx) the track itself; an engine this firmware does not know
+// comes in as its fallback and goes back out as it came while the track is unchanged.
+void TestEngineFile() {
+  using namespace synth;
+  auto sequencer = std::make_unique<SynthSequencer>();
+  ProjectData project;
+  project.sequence = sequencer->CaptureState();
+  for (std::size_t i = 0; i < kSynthTrackCount; ++i) {
+    project.kinds[i] = SynthEngineKind::Juno;
+    project.engines[i] = {"juno.a11", "juno.a11", "Pad", {}};
+  }
+  project.kinds[3] = SynthEngineKind::Chop;
+  project.engines[3] = {"chop.16", "chop.16", "16 SLICES", {{"slice.01.start", 120}, {"chop.voices", 2}}};
+  project.samples[3] = "break.wav";
+  assert(SaveProjectFile("engines", project, true) == ProjectResult::Ok);
+  const auto path = projectDirectory / "engines.ccproj";
+  const auto engines = projectDirectory / "engines.ccx";
+  const std::string text = ReadText(path);
+  // Older firmware reads the chop's track as the sampler playing the same file, the sound's name kept.
+  assert(text.find("\nTRACK 3 3 \"sampler.empty\" \"sampler.empty\" \"16 SLICES\" \"break.wav\"\nPARAM 0\nSEQ ") != std::string::npos);
+  assert(text.find(" 8 \"chop") == std::string::npos);
+  const std::string engineText = ReadText(engines);
+  assert(engineText.find("CARDENZA_ENGINES 1\nTRACK 3 8 \"chop.16\" \"chop.16\" \"16 SLICES\" \"break.wav\" ") == 0);
+  assert(engineText.find("\nPARAM 2\n\"chop.voices\" 2\n\"slice.01.start\" 120\nEND\n") != std::string::npos);
+  ProjectData loaded;
+  assert(LoadProjectFile("engines", loaded) == ProjectResult::Ok);
+  assert(loaded.kinds[3] == SynthEngineKind::Chop && loaded.engines[3].basePresetId == "chop.16" && loaded.samples[3] == "break.wav");
+  assert(loaded.engines[3].values.at("slice.01.start") == 120 && !loaded.foreign[3] && loaded.kinds[0] == SynthEngineKind::Juno);
+  // Without its engine file the fallback plays.
+  {
+    const std::string kept = engineText;
+    std::filesystem::remove(engines);
+    ProjectData alone;
+    assert(LoadProjectFile("engines", alone) == ProjectResult::Ok && alone.kinds[3] == SynthEngineKind::Sampler &&
+           alone.engines[3].basePresetId == "sampler.empty" && alone.samples[3] == "break.wav");
+    WriteText(engines, kept);
+  }
+  // An older firmware that changed the track (another sound, or another file) leaves its own version: the
+  // engine file's entry no longer matches and is not taken.
+  {
+    std::string changed = text;
+    changed.replace(changed.find("\"sampler.empty\" \"sampler.empty\""), 32, "\"sampler.loop\" \"sampler.loop\"");
+    WriteText(path, changed);
+    ProjectData older;
+    assert(LoadProjectFile("engines", older) == ProjectResult::Ok && older.kinds[3] == SynthEngineKind::Sampler &&
+           older.engines[3].basePresetId == "sampler.loop");
+    WriteText(path, text);
+  }
+  // An engine file of a later format, or a broken one, changes nothing.
+  for (const char* broken : {"CARDENZA_ENGINES 2\nEND\n", "CARDENZA_ENGINES 1\nTRACK 3 8 \"chop.16\"", "garbage"}) {
+    WriteText(engines, broken);
+    ProjectData fallback;
+    assert(LoadProjectFile("engines", fallback) == ProjectResult::Ok && fallback.kinds[3] == SynthEngineKind::Sampler);
+  }
+  WriteText(engines, engineText);
+  // A later firmware's engine (kind 42): the fallback plays, and the entry goes back out unchanged.
+  {
+    ProjectData later;
+    assert(LoadProjectFile("engines", later) == ProjectResult::Ok);
+    later.kinds[2] = SynthEngineKind::Sampler;
+    later.engines[2] = {"sampler.empty", "sampler.empty", "Wave Pad", {}};
+    later.foreign[2] = ProjectData::ForeignTrack{42, {"future.1", "future.1", "Wave Pad", {{"x.depth", 3}}}, ""};
+    assert(SaveProjectFile("engines", later, true) == ProjectResult::Ok);
+    const std::string laterText = ReadText(engines);
+    assert(laterText.find("\nTRACK 2 42 \"future.1\" \"future.1\" \"Wave Pad\" \"\" ") != std::string::npos);
+    assert(laterText.find("\nTRACK 3 8 ") != std::string::npos);
+    ProjectData again;
+    assert(LoadProjectFile("engines", again) == ProjectResult::Ok && again.kinds[2] == SynthEngineKind::Sampler && again.foreign[2] &&
+           again.foreign[2]->kind == 42 && again.foreign[2]->state.values.at("x.depth") == 3 && again.kinds[3] == SynthEngineKind::Chop);
+  }
+  // A rename takes the engine file along; a project without such engines leaves none behind.
+  assert(RenameProjectFile("engines", "engines two") == ProjectResult::Ok);
+  assert(!std::filesystem::exists(engines) && std::filesystem::exists(projectDirectory / "engines two.ccx"));
+  ProjectData renamed;
+  assert(LoadProjectFile("engines two", renamed) == ProjectResult::Ok && renamed.kinds[3] == SynthEngineKind::Chop);
+  renamed.kinds[3] = SynthEngineKind::Sampler;
+  renamed.engines[3] = {"sampler.empty", "sampler.empty", "Empty Slot", {}};
+  renamed.foreign = {};
+  assert(SaveProjectFile("engines two", renamed, true) == ProjectResult::Ok && !std::filesystem::exists(projectDirectory / "engines two.ccx"));
+  // The fingerprint (the autosave's "anything new?") sees a change that only the engine file holds.
+  ProjectData a;
+  assert(LoadProjectFile("engines two", a) == ProjectResult::Ok);
+  a.kinds[1] = SynthEngineKind::Chop;
+  a.engines[1] = {"chop.16", "chop.16", "16 SLICES", {{"slice.02.end", 900}}};
+  const auto before = ProjectFingerprint(a);
+  a.engines[1].values["slice.02.end"] = 901;
+  assert(ProjectFingerprint(a) != before);
+  for (const char* file : {"engines two.ccproj", "engines two.ccx", "engines.ccproj", "engines.ccx"}) std::filesystem::remove(projectDirectory / file);
+}
+
 void TestProjectVersion2() {
   using namespace synth;
   auto sequencer = std::make_unique<SynthSequencer>();
@@ -1715,6 +1806,7 @@ int main() {
   TestSongPlayback();
   TestSongCueAndToggle();
   TestProjectVersion2();
+  TestEngineFile();
   TestLargestProject();
   TestProjectSong();
   Output output; // Outlives the sequencer's final stop callback.

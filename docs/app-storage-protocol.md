@@ -63,6 +63,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
 |---|---|---|
 | `Settings/*.cfg` | ASCII text, `key=value` lines | Unknown keys survive a read / write cycle |
 | `Projects/*.ccproj`, `Session/autosave.ccproj` | Text beginning with `CARDENZA_PROJECT 8` | Reads v1–v8; writes v8 (since 0.2.2-beta.1; v7 before) |
+| `Projects/*.ccx`, `Session/autosave.ccx` | Text beginning with `CARDENZA_ENGINES 1` (the engine file: tracks of engines past the 0.1.0 four) | Optional; read only beside its `.ccproj` |
 | `Session/autosave.txt`, `Session/restoring.txt` | `key=value` lines | Written whole by the groovebox; other keys are not kept |
 | `Presets/<engine>/user.ccpreset` | Text beginning with `CARDENZA_PRESETS 1 "<engine-id>"` | Preset format 1 |
 | `Samples/*.wav`, `Session/take-*.wav` | Mono PCM16 WAV | File names and project references stay valid |
@@ -85,6 +86,30 @@ master effects (`fx::MasterParam`); since 2026-12 the four track pans follow the
 128 right; `kFxLinePanIndex`), so 0.2.1 and 0.2.2 open such a project with every track centred (and
 save it without the pans), and a file without them loads centred here. A value added later goes after
 the pans.
+
+**The engine file** (`<name>.ccx` beside `<name>.ccproj`, `Session/autosave.ccx` beside the autosave;
+2026-12): engines older firmware does not have (engine kinds past 4: 5 MACRO, 6 VOCAL, 7 WAVE, 8 CHOP, 9
+SFONT as they come). The `.ccproj` never names such a kind (older readers refuse a project with an
+engine they do not know): its `TRACK` line holds a fallback every reader since 0.2.1 opens — a chop's
+file on the sampler (`sampler.empty`, the whole file a key a pitch), any other engine a HERA pad
+(`juno.a11`) — with the sound's name and no parameters. The engine file holds the track as it is:
+
+```text
+CARDENZA_ENGINES 1
+TRACK <track> <kind> "<base preset>" "<preset>" "<name>" "<sample>" <hash>
+PARAM <n>
+"<id>" <value>
+...
+END
+```
+
+`<hash>` is the FNV-1a of that track's `TRACK` and `PARAM` lines in the `.ccproj`. A reader takes an
+entry only while the `.ccproj` still holds the fallback it was written with: an older firmware that
+changed the track (or saved the project with it changed) keeps its version, and a project saved as
+another name by older firmware has no engine file (its fallbacks play). An entry of an engine the
+reader does not know stays the fallback it came with and is written back unchanged while that
+track is unchanged. A project without such tracks has no engine file (a stale one is removed when it
+is saved); RENAME moves it along. The demo in the image never has one.
 
 ### Settings syntax
 
