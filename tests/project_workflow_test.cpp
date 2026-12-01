@@ -73,8 +73,11 @@ void SetBacklight(std::uint8_t level) { displayBacklight = level; }
 std::uint8_t Backlight() { return displayBacklight; }
 }
 namespace Audio {
-void SetOutputVolume(std::uint8_t percent) { outputVolume = std::min<std::uint8_t>(percent, 100); }
+void SetOutputVolume(std::uint8_t level) { outputVolume = std::min(level, kMaxOutputVolume); }
 std::uint8_t OutputVolume() { return outputVolume; }
+// CardenzaHAL's table for levels 31 and up (0.5 dB a level), and the old curve's value as the device gives it.
+float OutputVolumeDb(std::uint8_t level) { return level == 0 ? -95.5f : level <= 31 ? -78.0f + (level - 1) : -48.0f + 0.5f * (level - 31); }
+std::uint8_t LegacyOutputVolume(std::uint8_t level) { return static_cast<std::uint8_t>(std::min(100, level * 100 / 127)); }
 InputStreamInfo InputInfo() { return {}; }
 InputStatus StartInput() { microphoneRunning = true; microphoneCursor = 0; return InputStatus::Ready; }
 void StopInput() { microphoneRunning = false; }

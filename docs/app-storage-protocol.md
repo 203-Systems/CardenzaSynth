@@ -221,9 +221,11 @@ through `os::storage::SetLogEnabled / SetScreenTheme`. Projects never carry them
 The output volume, the key lights' master level and the screen's backlight are not here: they are
 the board's settings (since 2026-11-23), CardenzaHAL's, one value for every firmware on the board,
 changed in its HOME menu and over USB (`203cli board settings`) and kept in the board's flash by the
-HAL. The volume follows the same curve as before, 0–100 by ear: 0 mutes, v is −60 (1 − v/100)^1.5 dB
-(about −59 dB at 1, −21 dB at 50, −10 dB at 70, the default, 0 dB at 100). The groovebox's volume
-keys and its MIX master change that value (`os::storage::SetOutputVolume` →
+HAL. Since 2026-12-01 the volume is a level, 0–127, of CardenzaHAL's table (each level one step of the
+codec: 1 is −78 dB, the quietest heard; 1 dB a level to 31, −48 dB; then 0.5 dB a level to 127, 0 dB;
+the default 43 is −42 dB); until then it was 0–100 on a curve, −60 (1 − v/100)^1.5 dB, which the HAL
+still writes beside the level for older firmware. The groovebox's volume keys and its MIX master
+change that value (`os::storage::SetOutputVolume` →
 `Device::Audio::SetOutputVolume`). The `sys.volume`, `sys.volume.rev`, `sys.led` and `sys.screen`
 that firmware up to 0.2.2 wrote here are left in the file, unread (an older firmware on the same card
 still reads them).

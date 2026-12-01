@@ -1757,8 +1757,10 @@ void TestFnQuick(Harness& h)
   assert(app.Sequencer().Tempo() == bpm + 1 && h.State().hud.label == "BPM");
   h.Tap(Key{1, 6});
   assert(app.Sequencer().Tempo() == bpm);
+  // The volume is a level of the board's table, 0-127, a level a press; its dB beside the name.
   h.Tap(Key{1, 7});
-  assert(app.MasterVolume() == std::max(0, volume - 2) && h.State().hud.label == "VOLUME");
+  assert(app.MasterVolume() == std::max(0, volume - 1) && h.State().hud.label.rfind("VOLUME -", 0) == 0 &&
+         h.State().hud.label.find(" DB") != std::string::npos && h.State().hud.value == std::to_string(app.MasterVolume()));
   h.Tap(Key{0, 7});
   assert(app.MasterVolume() == volume);
   h.Tap(Key{0, 8});
@@ -1777,6 +1779,21 @@ void TestFnQuick(Harness& h)
   h.Wait(300);
   assert(app.Sequencer().Tempo() == raised);
   while (app.Sequencer().Tempo() > bpm) h.Tap(Key{1, 6});
+  // Never louder in a rush (the user's headphones, 2026-12-01): held, FN + 7 rises fast only up to the default
+  // (43, -42 dB), then a level (0.5 dB) at most every kVolumeRiseMs; lowering is fast.
+  app.SetMasterVolume(10);
+  h.Down(Key{0, 7});
+  h.Wait(2000);
+  assert(app.MasterVolume() >= 43);  // fast to the default, then calm
+  h.Wait(3000);
+  h.Up(Key{0, 7});
+  const int held = app.MasterVolume();
+  assert(held > 43 && held - 43 <= static_cast<int>(5000 / groove::kVolumeRiseMs) + 1);  // under 5 dB a second
+  h.Down(Key{1, 7});
+  h.Wait(2500);
+  h.Up(Key{1, 7});
+  assert(app.MasterVolume() < 43);  // down fast
+  app.SetMasterVolume(volume);
   h.Up(kFn);
   // The pads play again after FN.
   assert(!h.App().Ui().FnOverlay());

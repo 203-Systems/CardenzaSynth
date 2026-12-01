@@ -96,8 +96,11 @@ public:
   virtual int TrackPan(std::size_t track) const = 0;
   // True when the track is audible after mute and solo.
   virtual bool TrackAudible(std::size_t track) const = 0;
-  virtual void SetMasterVolume(std::uint8_t percent) = 0;
+  // The board's volume, a level 0..127 (CardenzaHAL's table: 1 is -78 dB, 43 -42 dB, 127 0 dB), and the current
+  // one in dB at the codec.
+  virtual void SetMasterVolume(std::uint8_t level) = 0;
   virtual std::uint8_t MasterVolume() const = 0;
+  virtual float MasterVolumeDb() const = 0;
   virtual float TrackActivity(std::size_t track) const = 0;
   virtual float OutputPeak() const = 0;
   // The frame of its sample a chop track plays now (its newest slice), -1 when none.

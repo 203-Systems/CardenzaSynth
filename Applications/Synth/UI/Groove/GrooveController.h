@@ -35,6 +35,9 @@ inline constexpr std::uint8_t kLedEdgeMax = kLedHalf;
 inline constexpr std::uint32_t kRepeatDelayMs = 400;
 inline constexpr std::uint32_t kRepeatIntervalMs = 70;
 inline constexpr std::uint32_t kRepeatAccelerateAfter = 12;
+// The board's volume rises a level (0.5 dB) at most this often above its default (43, -42 dB): about 4.5 dB a
+// second however the keys repeat (Controller::SetBoardVolume).
+inline constexpr std::uint32_t kVolumeRiseMs = 110;
 inline constexpr std::uint32_t kToastMs = 2000;
 inline constexpr std::uint32_t kTransitionMs = 110;
 inline constexpr std::uint32_t kHudMs = 1100;
@@ -476,6 +479,7 @@ struct UiState {
   Hud hud{};
   std::uint32_t sceneChangedAt = 0;
   std::uint32_t now = 0;
+  std::uint32_t volumeRiseAt = 0;  // when the board's volume last rose above its default (SetBoardVolume)
 
   // Focused GRID slot per INSTR page and per fixed page. Each track keeps its own INSTR page and focus.
   std::array<std::uint8_t, 16> instrumentFocus{};
@@ -796,6 +800,10 @@ private:
   void MixToggleLane();
   void ShowPanHud(std::size_t track);
   void MixAdjust(int delta, bool coarse);
+  // The board's volume (FN + 7 / U, MIX's master) towards `wanted`, never louder in a rush (the user's headphones,
+  // 2026-12-01): lower at once, up to the default level in any step, above it a level at a time and at most every
+  // kVolumeRiseMs. False when nothing changed.
+  bool SetBoardVolume(int wanted);
   void MixEnter();
   void MixReset();
   void SessionGrid(std::size_t index);

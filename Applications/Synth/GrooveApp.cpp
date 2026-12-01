@@ -1278,15 +1278,20 @@ bool GrooveApp::TrackAudible(std::size_t track) const
   return !anySolo || soloed_[track];
 }
 
-void GrooveApp::SetMasterVolume(std::uint8_t percent)
+void GrooveApp::SetMasterVolume(std::uint8_t level)
 {
-  // The board's volume (the HOME menu's, every firmware's), on its curve by ear.
-  os::storage::SetOutputVolume(percent);
+  // The board's volume (the HOME menu's, every firmware's): a level of CardenzaHAL's table.
+  os::storage::SetOutputVolume(level);
 }
 
 std::uint8_t GrooveApp::MasterVolume() const
 {
   return os::storage::OutputVolume();
+}
+
+float GrooveApp::MasterVolumeDb() const
+{
+  return Device::Audio::OutputVolumeDb(os::storage::OutputVolume());
 }
 
 float GrooveApp::TrackActivity(std::size_t track) const
@@ -1409,10 +1414,11 @@ bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth:
     project.play[track].voicing = settings.chords[track].voicing;
     project.play[track].arp = sequencer_.GetArpSettings(track);
   }
-  // Volume, key lights and screen are the board's settings; their old fields are still written.
+  // Volume, key lights and screen are the board's settings; their old fields are still written (MASTER as the
+  // volume was until 2026-12-01, 0-100: every version reads it in that range, none applies it).
   project.ledBrightness = Device::LED::GlobalBrightness();
   project.backlight = Device::Display::Backlight();
-  project.mixer.master = os::storage::OutputVolume();
+  project.mixer.master = Device::Audio::LegacyOutputVolume(os::storage::OutputVolume());
   project.mixer.level = levels_;
   project.mixer.muted = muted_;
   project.mixer.soloed = soloed_;

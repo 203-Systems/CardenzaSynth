@@ -7,6 +7,7 @@
 #include <array>
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -466,7 +467,26 @@ int main(int argc, char** argv)
   // The card of an older firmware (moved into the app's folder first) is not a first start: no demo.
   assert(groove->Ui().State().projectName.empty() && groove->EngineKind(3) == synth::SynthEngineKind::Sampler);
   assert(!fs::exists(product / "Projects" / "LOFI RAIN.ccproj"));
-  assert(groove->MasterVolume() != 85 && Device::LED::GlobalBrightness() != 9 && os::storage::kDefaultOutputVolume == 70);
+  assert(groove->MasterVolume() != 85 && Device::LED::GlobalBrightness() != 9 && os::storage::kDefaultOutputVolume == 43);
+  // The volume is a level of CardenzaHAL's table (the simulator builds the HAL's settings logic): 43 is -42 dB,
+  // 127 0 dB; a project's MASTER keeps the nearest value on the old 0-100 curve (70 for level 107, -10 dB).
+  assert(Device::Audio::OutputVolumeDb(43) == -42.0f && Device::Audio::OutputVolumeDb(127) == 0.0f &&
+         Device::Audio::OutputVolumeDb(1) == -78.0f);
+  assert(Device::Audio::LegacyOutputVolume(107) == 70 && Device::Audio::LegacyOutputVolume(127) == 100 &&
+         Device::Audio::LegacyOutputVolume(0) == 0);
+  // The simulators' speaker: the default at unity, quieter levels dB for dB, louder ones at unity, 0 silent.
+  {
+    const std::uint8_t before = Device::Audio::OutputVolume();
+    Device::Audio::SetOutputVolume(43);
+    assert(CardenzaSim::Input::OutputGain() == 1.0f);
+    Device::Audio::SetOutputVolume(127);
+    assert(CardenzaSim::Input::OutputGain() == 1.0f);
+    Device::Audio::SetOutputVolume(31);  // 6 dB under the default: half
+    assert(std::fabs(CardenzaSim::Input::OutputGain() - 0.5f) < 0.002f);
+    Device::Audio::SetOutputVolume(0);
+    assert(CardenzaSim::Input::OutputGain() == 0.0f);
+    Device::Audio::SetOutputVolume(before);
+  }
   assert(groove->Ui().Settings().keyboard.multiSelect);
 
   // The release's project and sample are there; the folders in between are not read.

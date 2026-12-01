@@ -2,6 +2,10 @@ cardenza_collect_sim_device_audio_cpp_sources(${PROJECT_SOURCE_DIR} cardenza_sim
 target_sources(CardenzaDeviceAudio PRIVATE
     ${cardenza_sim_device_audio_sources}
 )
+# CardenzaHAL's pure system/settings_logic (the volume's table) includes from the HAL's root.
+target_include_directories(CardenzaDeviceAudio PRIVATE
+    ${PROJECT_SOURCE_DIR}/Devices/Cardenza/CardenzaHAL
+)
 
 if(WIN32)
     target_link_libraries(CardenzaDeviceAudio PUBLIC

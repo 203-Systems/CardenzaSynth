@@ -288,6 +288,9 @@ endfunction()
 function(cardenza_collect_sim_device_audio_cpp_sources root_dir out_var)
     set(sources
         ${root_dir}/Devices/CardenzaSim/DeviceAudio.cpp
+        # CardenzaHAL's settings logic, pure: the volume's table and its conversions, as on the board. It includes
+        # from the HAL's root, which the targets building it add (Devices/CardenzaSim, Devices/CardenzaWeb).
+        ${root_dir}/Devices/Cardenza/CardenzaHAL/system/settings_logic.cpp
     )
     set(${out_var} ${sources} PARENT_SCOPE)
 endfunction()

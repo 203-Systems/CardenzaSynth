@@ -248,7 +248,7 @@ FN 是**当前画面的菜单**。按住 FN 时内容区换成菜单：4×4 的�
 | SETUP KEYS / SYSTEM | RESET（OK，焦点设置恢复默认） |
 | 行 3（所有画面） | SAVE（S，存工程）、TAP（T，Tap tempo，显示 BPM）、PLAY（PLAY 键播什么：SONG 整首编排 / LOOP 各轨循环自己的 Pattern，SONG 时全亮反显；没有字母，TAPE SONG 上标 OK）、SETUP（进入 0 SETUP；在 SETUP 里是 BACK，回到进来之前的场景） |
 
-- 快捷调节：最常用的三项不用找页面，按住 FN 直接调。演奏区最右边紧挨 GRID 的 2×3 块，上排加、下排减（和右侧 ADD 在 SUB 上面一样）：`6` / `Y` 调 BPM，`7` / `U` 调音量（板子的音量：和 HOME 菜单里的是同一个，所有固件共用），`8` / `I` 调八度。按住连续调，屏幕底部弹出新值，这 6 个键在按住 FN 时半亮。
+- 快捷调节：最常用的三项不用找页面，按住 FN 直接调。演奏区最右边紧挨 GRID 的 2×3 块，上排加、下排减（和右侧 ADD 在 SUB 上面一样）：`6` / `Y` 调 BPM，`7` / `U` 调音量（板子的音量 0–127 档：和 HOME 菜单里的是同一个，所有固件共用；一次一档，高于默认 43 档时按住每 110 ms 最多升一档），`8` / `I` 调八度。按住连续调，屏幕底部弹出新值，这 6 个键在按住 FN 时半亮。
 - Fn + ADD / SUB 是大步调整：宽范围参数 ×10（BPM 一次 10），设置 ×5。
 - 底行列出菜单以外的 Fn 组合（Fn + ESC / TAB / CTRL / PLAY / ADD / SUB 和快捷调节）。
 - **PLAY（SONG / LOOP）在每个画面的菜单里**（用户 2026-11-20：不然不知道 PLAY 播的是什么）：行 3 第三格（GRID 15），写着现在是 SONG 还是 LOOP，SONG 时是开着的开关（全亮反显）。按一下切换，底部弹出「PLAY SONG」/「PLAY LOOP」；它和 TAPE SONG 的 Fn + ENTER、SETUP PROJECT 的 PLAY 格是同一个开关（`Controller::TogglePlayMode`）。编排还没有一行时不切到 SONG，提示 SONG IS EMPTY: ADD ROWS IN TAPE（红色），留在 LOOP。原来行 3 的 REC 让给了它：任何画面 Fn + PLAY 照旧是录音待命（底行列着），SEQ 菜单的第 8 格（RECORD 旁边）还有 REC。没有字母快捷键：好记的 P、L 在 GRID 上，S 已是 SAVE，FN + GRID 15 本身就是两键的快捷键。
@@ -294,7 +294,7 @@ PADS 与四周按键上的第二功能：
 
 - KEYS：LAYOUT PIANO（默认，黑白键）/ SCALE / CHROMA；SCALE 14 种音阶；ROOT C–B；OCTAVE −3…+3；VELO 演奏力度 1–127；LOCK OFF / MUTE / SNAP；SELECT ONE / MULTI。
 - PROJECT：BPM 30–300；SWING 50–75 %；PLAY LOOP / SONG。
-- SYSTEM：LOG 日志 ON / OFF（默认 ON，见本文 Log 规则）；THEME 屏幕配色 DARK / LIGHT / RETRO（默认 DARK，见「调色板与主题」）；OUTPUT 输出 STEREO / MONO（默认 STEREO；MONO 在限幅器之前把左右两边的平均放到两边，插孔和 USB 录音都一样，单声道线或只戴一只耳机也听得到每条轨道：居中的轨道音量不变；设备设置 `sys.output`，用户 2026-12-01 要的，`synth::audio::SetMonoOutput`）。音量（板子的设置）0–100，按听感：v 对应 -60 (1 - v/100)^1.5 dB（1 约 -59 dB，50 约 -21，默认 70 约 -10，100 是 0 dB），不超过 HOME 菜单里的音量上限（`Device::Audio::SetOutputVolume` → CardenzaHAL `Settings::Set`；HAL 在最后一次改动约 1 秒后写闪存，写的时候喇叭淡出淡入）。0.2.2 及更早写在 `system.cfg` 里的 `sys.volume` / `sys.led` / `sys.screen` 留在文件里，不再读取。
+- SYSTEM：LOG 日志 ON / OFF（默认 ON，见本文 Log 规则）；THEME 屏幕配色 DARK / LIGHT / RETRO（默认 DARK，见「调色板与主题」）；OUTPUT 输出 STEREO / MONO（默认 STEREO；MONO 在限幅器之前把左右两边的平均放到两边，插孔和 USB 录音都一样，单声道线或只戴一只耳机也听得到每条轨道：居中的轨道音量不变；设备设置 `sys.output`，用户 2026-12-01 要的，`synth::audio::SetMonoOutput`）。音量（板子的设置，2026-12-01 起）是 0–127 档，每一档正好是编解码器音量寄存器的一级，按 CardenzaHAL 的表（`system/settings_logic.h` 的 `kVolumeRegisters`，用户在板子上用耳机实测定的）：0 静音，1 档是听得到的最小音量 -78 dB，到 31 档（-48 dB）每档 1 dB，之后每档 0.5 dB 到 127 档（0 dB，DAC 满幅，不会更高）；默认 43 档（-42 dB），本固件的输出（约 -10 dBFS RMS）用耳机听最舒服的音量。不超过 HOME 菜单里的音量上限（31–127 档）（`Device::Audio::SetOutputVolume` → CardenzaHAL `Settings::Set`；HAL 在最后一次改动约 1 秒后写闪存，写的时候喇叭淡出淡入；以前 0–100 的旧值 HAL 照样写在旁边，旧固件听到的响度一样）。永远不会一下子变很响（用户的耳机，2026-12-01）：FN + 7 / U 和 MIX 的主音量按住连发时，低于默认档可以快，到默认档就停，高于默认档每 110 ms 最多升一档（约每秒 4.5 dB，`Controller::SetBoardVolume`，`kVolumeRiseMs`）；往下随时都快。HUD 大字是档位，名字后面是 dB（`VOLUME -42 DB`），MIX 底行写档位。工程文件的 `MASTER` 仍写旧的 0–100（`Device::Audio::LegacyOutputVolume`：所有版本都在这个范围里读它，谁也不用它）。模拟器的喇叭是电脑的：默认档按原样（增益 1），低于默认档按表里的 dB 变小，0 静音，高于默认档仍是 1（`CardenzaSim::Input::OutputGain`）。0.2.2 及更早写在 `system.cfg` 里的 `sys.volume` / `sys.led` / `sys.screen` 留在文件里，不再读取。
 
 待机（屏保）已去掉（2026-11-04，用户要求）：机器一直显示当前的画面和键灯。
 

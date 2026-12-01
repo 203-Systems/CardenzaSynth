@@ -252,7 +252,7 @@ EMSCRIPTEN_KEEPALIVE const float* cardenza_web_render_stereo(int frames)
     g_renderedFrames += static_cast<std::uint64_t>(length);
   }
 
-  const float gain = static_cast<float>(Device::Audio::OutputVolume()) / (100.0f * 32768.0f);
+  const float gain = CardenzaSim::Input::OutputGain() / 32768.0f;
   for (int index = 0; index < 2 * count; ++index)
   {
     g_renderFloat[static_cast<std::size_t>(index)] = static_cast<float>(g_renderPcm[static_cast<std::size_t>(index)]) * gain;

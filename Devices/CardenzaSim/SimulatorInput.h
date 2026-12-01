@@ -20,6 +20,11 @@ void FeedMicrophone(std::size_t frames);
 // Renders the synth for `frames` frames and drops the sound: a host without an audio device (the
 // headless runner) keeps what the audio publishes moving (a vocal track's words, the meters).
 void RenderAudio(std::size_t frames);
+// The gain the simulators give the output volume (Device::Audio::OutputVolume), 0 to 1. The speaker is the
+// computer's, whose own volume is the rest: the default level (43, -42 dB on a Cardenza, comfortable on headphones)
+// plays at unity, a quieter level follows CardenzaHAL's table dB for dB, level 0 is silent, and a louder level stays
+// at unity (on the board those are the DAC's last 42 dB; here they would only clip).
+float OutputGain();
 
 // A computer on the USB port (Device::USB): plug it in or out, send the device MIDI packets, and take
 // what the device sent back.

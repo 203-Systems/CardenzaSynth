@@ -185,7 +185,8 @@ bool Controller::SettingValue(const char* id, synth::SynthParameterInfo& info, s
     }
     else return false;
   }
-  else if (Is(id, "sys.volume")) number(host_.MasterVolume(), 0, 100, os::storage::kDefaultOutputVolume, std::to_string(host_.MasterVolume()) + "%");
+  else if (Is(id, "sys.volume"))
+    number(host_.MasterVolume(), 0, os::storage::kMaxOutputVolume, os::storage::kDefaultOutputVolume, std::to_string(host_.MasterVolume()));
   else if (Is(id, "sys.log"))
   {
     choice(host_.Logging() ? 1 : 0, 2, os::storage::kDefaultLogEnabled ? 1 : 0, host_.Logging() ? "ON" : "OFF");
@@ -213,8 +214,6 @@ void Controller::AdjustSetting(const char* id, int delta)
   synth::SynthParameterInfo info;
   std::string text;
   if (delta == 0 || !SettingValue(id, info, text)) return;
-  // Wide ranges move in useful steps: the volume in 2s.
-  if (Is(id, "sys.volume")) delta *= 2;
   const int value = Is(id, "keys.root") ? ((info.value + delta) % 12 + 12) % 12 : std::clamp(info.value + delta, info.minValue, info.maxValue);
   if (value == info.value) return;
   KeyboardSettings& keys = state_.keyboard;
@@ -244,7 +243,7 @@ void Controller::AdjustSetting(const char* id, int delta)
   else if (Is(id, "proj.mode")) sequencer.SetSongMode(value != 0 && sequencer.SongLength() > 0);
   else if (Is(id, "proj.steps")) sequencer.SetTrackStepCount(state_.track, static_cast<std::size_t>(value));
   else if (Is(id, "proj.rec")) sequencer.SetRecordArmed(value != 0);
-  else if (Is(id, "sys.volume")) host_.SetMasterVolume(static_cast<std::uint8_t>(value));
+  else if (Is(id, "sys.volume")) (void)SetBoardVolume(value);
   else if (Is(id, "sys.log")) host_.SetLogging(value != 0);
   else if (Is(id, "sys.theme")) host_.SetScreenTheme(static_cast<os::storage::Theme>(value));
   else if (Is(id, "sys.output")) host_.SetOutputChannels(static_cast<os::storage::AudioOutput>(value));
@@ -291,7 +290,29 @@ void Controller::ShowSettingHud(const char* id, const char* label)
   const bool bipolar = info.minValue < 0;
   const float fraction = bipolar ? static_cast<float>(info.value) / static_cast<float>(info.maxValue)
                                  : static_cast<float>(info.value - info.minValue) / span;
-  ShowHud(label, text, fraction, bipolar);
+  // The volume: its level large, what that is in dB beside the name (as the HOME menu shows it).
+  if (Is(id, "sys.volume")) ShowHud(std::string(label) + " " + VolumeDbText(host_.MasterVolume(), host_.MasterVolumeDb()), text, fraction);
+  else ShowHud(label, text, fraction, bipolar);
+}
+
+bool Controller::SetBoardVolume(int wanted)
+{
+  const int now = host_.MasterVolume();
+  const int top = os::storage::kMaxOutputVolume, comfortable = os::storage::kDefaultOutputVolume;
+  int next = std::clamp(wanted, 0, top);
+  if (next > now)
+  {
+    if (now < comfortable) next = std::min(next, comfortable);  // fast up to the default, no further
+    else
+    {
+      if (state_.volumeRiseAt != 0 && state_.now - state_.volumeRiseAt < kVolumeRiseMs) return false;
+      next = now + 1;
+      state_.volumeRiseAt = state_.now == 0 ? 1 : state_.now;
+    }
+  }
+  if (next == now) return false;
+  host_.SetMasterVolume(static_cast<std::uint8_t>(next));
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1894,7 +1915,7 @@ void Controller::MixAdjust(int delta, bool coarse)
   const int step = delta * (coarse ? 10 : 1);
   if (state_.mixFocus >= kTrackCount)
   {
-    host_.SetMasterVolume(static_cast<std::uint8_t>(std::clamp(static_cast<int>(host_.MasterVolume()) + step, 0, 100)));
+    (void)SetBoardVolume(static_cast<int>(host_.MasterVolume()) + step);
     return;
   }
   const std::size_t track = state_.mixFocus;
