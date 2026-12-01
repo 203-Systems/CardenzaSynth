@@ -14,6 +14,7 @@
 #include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Core/Engines/Wave/WaveParameters.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 #include "Applications/Synth/UI/Groove/Render/Effects.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
 #include "Applications/Synth/UI/Groove/Render/Widgets.h"
@@ -68,6 +69,21 @@ std::string Pad2(std::size_t value)
 {
   char text[12];
   std::snprintf(text, sizeof(text), "%02u", static_cast<unsigned>(value));
+  return text;
+}
+
+// The name of the word a step of a vocal track sings ("?" for one its singer does not have); empty
+// for a step without a word of its own, and on any other track.
+std::string StepWordName(const Controller& controller, int word)
+{
+  const synth::VocalSynthEngine* vocal = controller.ActiveVocal();
+  return vocal == nullptr || word < 0 ? std::string() : vocal->WordName(word);
+}
+
+std::string UpperText(std::string text)
+{
+  for (char& c : text)
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
   return text;
 }
 
@@ -250,7 +266,15 @@ void DrawVoice(Gfx& g, const Controller& controller, Animator& animator, const R
   const int infoY = area.y + (huge ? 23 : 21);
   int x = g.Text(area.x, infoY, EngineShortName(host.EngineKind(state.track)), TrackColor(state.track));
   if (engine != nullptr && engine->CurrentPresetId().rfind("user.", 0) == 0) x = g.Text(x + 6, infoY, "USER", kFn);
-  if (host.EngineKind(state.track) == synth::SynthEngineKind::Chop)
+  if (const synth::VocalSynthEngine* vocal = synth::VocalSynthEngine::From(engine))
+  {
+    // A vocal track: who sings (the pack's own name), in place of the keyboard's layout; with a lyric,
+    // how long it is (the keys sing it rather than the track's word).
+    const std::size_t lyric = vocal->LyricLength();
+    g.TextFit(x + 8, infoY, area.x + area.width - x - 8, UpperText(vocal->Pack().Name()) + (lyric > 0 ? "  LYRIC " + std::to_string(lyric) : std::string()),
+              kDim);
+  }
+  else if (host.EngineKind(state.track) == synth::SynthEngineKind::Chop)
   {
     // A chop track: its file and how long it is, in place of the keyboard's layout. Without one the
     // waveform's line below says so (DrawChopFile).
@@ -770,6 +794,90 @@ void DrawPlaitsMod(Gfx& g, const Controller& controller, Animator& animator, con
   }
 }
 
+// A page of a vocal track's word table (Controller::WordPickerActive) as the pads lie, in `area`: a
+// cell per pad, the word the table would change inverse, a pad singing in the track's colour.
+void DrawWordTable(Gfx& g, const Controller& controller, const Rect& area)
+{
+  const synth::VocalSynthEngine* vocal = controller.ActiveVocal();
+  if (vocal == nullptr) return;
+  const synth::vocal::Pack& pack = vocal->Pack();
+  const int current = controller.WordPickCurrent();
+  const std::size_t page = controller.WordPickPage();
+  const std::size_t track = controller.State().track;
+  const int columnWidth = area.width / static_cast<int>(kPadColumns);
+  const int rowHeight = area.height / static_cast<int>(kRows);
+  for (std::size_t row = 0; row < kRows; ++row)
+    for (std::size_t column = 0; column < kPadColumns; ++column)
+    {
+      const std::size_t entry = page * Controller::kWordPickPadCount + row * kPadColumns + column;
+      const Rect cell{area.x + static_cast<int>(column) * columnWidth, area.y + static_cast<int>(row) * rowHeight, columnWidth - 2, rowHeight - 2};
+      if (entry >= pack.EntryCount())
+      {
+        g.Pixel(cell.x + cell.width / 2, cell.y + cell.height / 2, kShade);
+        continue;
+      }
+      const bool chosen = static_cast<int>(entry) == current;
+      const bool sung = controller.IsPadDown(row, kPadFirstColumn + column);
+      if (sung) g.Fill(cell, TrackColor(track));
+      else if (chosen) g.Fill(cell, kInk);
+      else g.Stroke(cell, kFaint);
+      const std::string_view name = pack.EntryNameAt(static_cast<unsigned>(entry));
+      const int width = std::min(cell.width - 2, Gfx::Measure(name));
+      g.TextFit(cell.x + 1 + (cell.width - 2 - width) / 2, cell.y + (cell.height - 7) / 2, cell.width - 2, name, sung || chosen ? kBlack : kInk);
+    }
+}
+
+// Vocal LYRIC: the lyric above, on the GRID's 4 x 4 in its order (a word per key, the next one sung
+// framed green, a key held inverse, then a "+" where the pads add), the pads' word table below.
+void DrawLyric(Gfx& g, const Controller& controller, const Rect& area)
+{
+  const synth::VocalSynthEngine* vocal = controller.ActiveVocal();
+  if (vocal == nullptr) return;
+  const UiState& state = controller.State();
+  const std::size_t length = vocal->LyricLength();
+  const std::size_t next = controller.LyricNext();
+  constexpr int kGap = 2;
+  constexpr int kRowHeight = 10;
+  const int cellWidth = (area.width - 3 * kGap) / 4;
+  for (std::size_t index = 0; index < kGridCount; ++index)
+  {
+    const Rect cell{area.x + static_cast<int>(index % 4) * (cellWidth + kGap), area.y + static_cast<int>(index / 4) * (kRowHeight + 1), cellWidth, kRowHeight};
+    if (index > length || index >= synth::kLyricLength)
+    {
+      g.Pixel(cell.x + cell.width / 2, cell.y + cell.height / 2, kShade);
+      continue;
+    }
+    if (index == length)
+    {
+      g.DottedHLine(cell.x, cell.y, cell.width, kFaint);
+      g.DottedHLine(cell.x, cell.y + cell.height - 1, cell.width, kFaint);
+      g.TextAligned(cell, "+", kDim, Font::Micro, Align::Center);
+      continue;
+    }
+    const bool held = state.gridDown[index] && controller.LyricPageActive();
+    const bool isNext = index == next;
+    if (held) g.Fill(cell, kInk);
+    else g.Stroke(cell, isNext ? kPlay : kFaint);
+    const int x = g.Text(cell.x + 2, cell.y + 2, std::to_string(index + 1), held ? kBlack : (isNext ? kPlay : kDim), Font::Micro);
+    g.TextFit(x + 3, cell.y + 2, cell.x + cell.width - x - 4, vocal->WordName(vocal->LyricWord(index)), held ? kBlack : kInk, Font::Micro);
+  }
+  // What the pads do now, and the table's page.
+  const int infoY = area.y + 4 * (kRowHeight + 1) + 2;
+  const int held = controller.LyricPlaceHeld();
+  const std::string doing = held >= 0                       ? "PADS CHANGE " + std::to_string(held + 1)
+                            : length == 0                   ? std::string("EMPTY - PADS ADD WORDS")
+                            : length >= synth::kLyricLength ? std::string("FULL - HOLD A WORD TO CHANGE IT")
+                                                            : "PADS ADD " + std::to_string(length + 1);
+  g.Text(area.x, infoY, doing, held >= 0 ? kCtrl : kDim);
+  if (const std::size_t pages = controller.WordPickPageCount(); pages > 1)
+  {
+    const std::string count = std::to_string(controller.WordPickPage() + 1) + "/" + std::to_string(pages);
+    g.Text(area.x + area.width - Gfx::Measure(count), infoY, count, kFn);
+  }
+  const int tableTop = infoY + 10;
+  DrawWordTable(g, controller, Rect{area.x, tableTop, area.width + 2, area.y + area.height - tableTop + 2});
+}
+
 void DrawGraphic(Gfx& g, const Controller& controller, Animator& animator, const InstrumentPage& page)
 {
   const Host& host = controller.HostView();
@@ -1109,6 +1217,85 @@ void DrawGraphic(Gfx& g, const Controller& controller, Animator& animator, const
     case PageGraphic::PlaitsMod:
       DrawPlaitsMod(g, controller, animator, area);
       break;
+    case PageGraphic::Sing:
+    {
+      // How a note is sung, as its pitch over time: a first note, the next one played over it (MONO
+      // glides to it, POLY starts a voice of its own), then the vibrato coming in after its delay.
+      const bool poly = EngineRaw(engine, "voice.mode") != 0;
+      const float glide = Glide(animator, track, engine, "voice.glide");
+      const float depth = Glide(animator, track, engine, "vib.depth");
+      const float rate = Glide(animator, track, engine, "vib.rate", 0.5f);
+      const float delay = Glide(animator, track, engine, "vib.delay");
+      g.Text(area.x + 2, area.y, poly ? "POLY  NOTES TOGETHER = A CHORD" : "MONO  NOTES TOGETHER = A SLUR", kDim);
+      // The track's own word, and the one being sung now when a step's word (or a picked one) sounds.
+      // With a lyric the keys played by hand sing it: where they are in it, the word the next one
+      // sings, and the track's word, still what a step without one sings.
+      if (const synth::VocalSynthEngine* vocal = synth::VocalSynthEngine::From(engine))
+      {
+        const int singing = host.VocalStatus(track).singing;
+        const std::size_t lyric = vocal->LyricLength();
+        std::string text = singing >= 0 && singing != vocal->Word() ? "SINGING " + vocal->WordName(singing)
+                                                                     : "SINGS " + vocal->WordName(vocal->Word()) + " WHERE A STEP HAS NO WORD";
+        if (lyric > 0)
+        {
+          const std::size_t next = controller.LyricNext();
+          const std::string place = "LYRIC " + std::to_string(next + 1) + "/" + std::to_string(lyric);
+          text = singing >= 0 ? "SINGING " + vocal->WordName(singing) + "  " + place
+                              : place + " NEXT " + vocal->WordName(vocal->LyricWord(next)) + "  STEPS " + vocal->WordName(vocal->Word());
+        }
+        g.TextFit(area.x + 2, area.y + 9, area.width - 4, text, singing >= 0 ? TrackColor(track) : kDim);
+      }
+      const Rect graph{area.x + 2, area.y + 20, area.width - 4, area.height - 22};
+      const int low = graph.y + graph.height - 6;
+      const int high = graph.y + 8;
+      const int first = graph.width / 5;  // the first note
+      const int slide = poly ? 0 : static_cast<int>(glide * static_cast<float>(graph.width) * 0.22f);
+      const int vibrato = first + slide + 6 + static_cast<int>(delay * static_cast<float>(graph.width) * 0.3f);
+      const Color line = activity > 0.02f ? TrackColor(track) : kInk;
+      g.DottedHLine(graph.x, low, graph.width, kFaint, 3);
+      g.DottedHLine(graph.x, high, graph.width, kFaint, 3);
+      g.HLine(graph.x, low, first, line);
+      if (poly) g.HLine(graph.x + first, low, graph.width - first, kDim);  // the first voice goes on under the second
+      const float phase = activity > 0.02f ? static_cast<float>(now) / 160.0f : 0.0f;
+      int previous = poly ? high : low;
+      for (int x = first; x < graph.width; ++x)
+      {
+        float y = static_cast<float>(high);
+        if (!poly && x < first + slide) y = static_cast<float>(low) + static_cast<float>(high - low) * static_cast<float>(x - first) / static_cast<float>(std::max(1, slide));
+        if (x > vibrato)
+        {
+          const float fade = std::min(1.0f, static_cast<float>(x - vibrato) / 14.0f);
+          y += std::sin(static_cast<float>(x - vibrato) * (0.25f + rate * 0.5f) + phase) * depth * 6.0f * fade;
+        }
+        const int row = static_cast<int>(std::lround(y));
+        g.VLine(graph.x + x, std::min(row, previous), std::abs(row - previous) + 1, line);
+        previous = row;
+      }
+      if (depth > 0.0f) g.DottedVLine(graph.x + vibrato, graph.y, graph.height, kFaint, 2);
+      break;
+    }
+    case PageGraphic::VocalAmp:
+    {
+      // The level over a note: the attack, the note held, the release after it is let go. The times
+      // are drawn by their settings (short ones are most of the range).
+      const float level = Glide(animator, track, engine, "amp.level", 0.75f);
+      const Rect graph{area.x + 2, area.y + 12, area.width - 4, area.height - 14};
+      g.Text(area.x + 2, area.y, "NOTE ON", kDim);
+      g.Text(area.x + area.width - 2 - Gfx::Measure("LET GO"), area.y, "LET GO", kDim);
+      widgets::Envelope(g, graph,
+                        {{0.03f + 0.6f * Glide(animator, track, engine, "env.attack"), 0.02f, 0.02f, 0.5f,
+                          0.03f + 0.6f * Glide(animator, track, engine, "env.release")}},
+                        {{level, level, level, level, 0.0f}}, kInk);
+      if (activity > 0.02f)
+      {
+        const float position = std::fmod(static_cast<float>(now) / 900.0f, 1.0f);
+        g.VLine(graph.x + static_cast<int>(position * static_cast<float>(graph.width)), graph.y, graph.height, kTab);
+      }
+      break;
+    }
+    case PageGraphic::Lyric:
+      DrawLyric(g, controller, area);
+      break;
     case PageGraphic::None:
     default:
       break;
@@ -1164,11 +1351,52 @@ void DrawSlotPage(Gfx& g, const Controller& controller, Animator& animator, cons
   }
 }
 
+// The word table of a vocal track over the whole content (Controller::WordPickerActive): SING's WORD
+// cell held, or steps selected on the WORD lane. The pads are the singer's pronunciations, laid out as
+// they lie (four rows of eight), a page at a time; the title says what gets the word.
+void DrawWordPicker(Gfx& g, const Controller& controller)
+{
+  const UiState& state = controller.State();
+  const synth::VocalSynthEngine* vocal = controller.ActiveVocal();
+  if (vocal == nullptr) return;
+  const int current = controller.WordPickCurrent();
+  const std::size_t page = controller.WordPickPage();
+  const std::size_t pages = controller.WordPickPageCount();
+  // What is being given a word: the selected steps, or the track (SING's WORD cell).
+  int x = kContentX;
+  if (controller.StepWordPickerActive())
+  {
+    const auto seq = controller.HostView().Sequencer().BuildUiState(state.track);
+    const std::string steps = seq.heldStepCount > 1 ? std::to_string(seq.heldStepCount) + " STEPS" : "STEP " + std::to_string(seq.primaryHeldStep + 1);
+    x = g.Text(x, kContentY, steps, kCtrl);
+    x = g.Text(x + 6, kContentY, current < 0 ? "TRACK'S " + vocal->WordName(vocal->Word()) : vocal->WordName(current), current < 0 ? kDim : kInk);
+  }
+  else
+  {
+    x = g.Text(x, kContentY, "WORD", kCtrl);
+    x = g.Text(x + 6, kContentY, vocal->WordName(current), kInk);
+  }
+  g.Text(x + 8, kContentY, "PADS PICK", kFaint);
+  if (pages > 1)
+  {
+    const std::string count = std::to_string(page + 1) + "/" + std::to_string(pages);
+    g.Text(kContentRight - Gfx::Measure(count), kContentY, count, kFn);
+  }
+  g.DottedHLine(kContentX, kContentY + 10, kContentWidth, kFaint);
+  const int top = kContentY + 14;
+  DrawWordTable(g, controller, Rect{kContentX, top, kContentWidth, kContentY + kContentHeight - top});
+}
+
 void InstrumentScene(Gfx& g, const Controller& controller, Animator& animator, std::uint8_t pageIndex)
 {
   const InstrumentPageList list = controller.InstrumentPages();
   const std::size_t index = std::min<std::size_t>(pageIndex, list.count - 1);
   const UiState& state = controller.State();
+  if (index == controller.CurrentPage() && controller.WordCellPickerActive())
+  {
+    DrawWordPicker(g, controller);
+    return;
+  }
   const std::uint8_t focus = state.instrumentFocus[std::min<std::size_t>(index, state.instrumentFocus.size() - 1)];
   DrawSlotPage(g, controller, animator, list.pages[index], focus, index == controller.CurrentPage(),
                Animator::Key("instr-focus", static_cast<std::uint32_t>(state.track) * 16u + static_cast<std::uint32_t>(index)));
@@ -1441,6 +1669,23 @@ void DrawPianoRoll(Gfx& g, const Controller& controller, Animator& animator, con
     else g.Stroke(cell, kShade);
     if (step % 4 == 0) g.Text(cell.x, stripY - 8, std::to_string(first + step + 1), kFaint, Font::Micro);
   }
+  // A vocal track: the word each step sings, along the top of its column, running on over the steps
+  // after it that have none (as much of its name as that holds).
+  if (controller.ActiveVocal() != nullptr)
+    for (std::size_t step = 0; step < steps; ++step)
+    {
+      const std::string word = StepWordName(controller, seq.steps[step].word);
+      if (word.empty()) continue;
+      const int x = x0 + static_cast<int>(step) * column;
+      int room = column - 1;
+      for (std::size_t next = step + 1; next < steps && seq.steps[next].word < 0 && room < Gfx::Measure(word); ++next) room += column;
+      std::size_t fits = word.size();
+      while (fits > 1 && Gfx::Measure(std::string_view(word).substr(0, fits)) > room) --fits;
+      const std::string_view shown = std::string_view(word).substr(0, fits);
+      const int width = std::min(room, Gfx::Measure(shown) + 1);
+      g.Fill(Rect{x + 1, top, width, 8}, seq.steps[step].held ? kInk : kBlack);
+      g.Text(x + 1, top, shown, seq.steps[step].held ? kBlack : trackColor, Font::Micro);
+    }
   // An empty pattern says how to fill it, unless a held note's row is to be seen.
   if (seq.populatedStepCount == 0 && pressedHigh < 0)
   {
@@ -1728,6 +1973,9 @@ void DrawStepMachine(Gfx& g, const Controller& controller, Animator& animator, c
     if (velocity != 0 && late != 0)
       g.Fill(Rect{cell.x + (cell.width - 4) * late / (synth::kSequencerMicrostepCount - 1), cell.y + cell.height - 3, 4, 2}, marked ? kBlack : kInk);
     g.Text(cell.x + 2, cell.y + 2, Pad2(step + 1), marked ? kBlack : (velocity != 0 ? kInk : (index % 4 == 0 ? kDim : kFaint)), Font::Micro);
+    // A vocal track: the word the step sings, under its number.
+    if (const std::string word = StepWordName(controller, info.word); !word.empty() && cell.height >= 18)
+      g.TextFit(cell.x + 2, cell.y + 10, cell.width - 3, word, marked ? kBlack : (velocity != 0 ? kInk : trackColor), Font::Micro);
   }
 }
 
@@ -1742,6 +1990,12 @@ void SequenceScene(Gfx& g, const Controller& controller, Animator& animator, std
   {
     case 0:
     {
+      // A vocal track's selected steps on the WORD lane: the word table, as the pads now lie.
+      if (controller.StepWordPickerActive())
+      {
+        DrawWordPicker(g, controller);
+        break;
+      }
       // ROLL or STEP (the machine), drum and melodic tracks alike.
       if (controller.View() == SeqView::Roll) DrawPianoRoll(g, controller, animator, seq);
       else DrawStepMachine(g, controller, animator, seq);

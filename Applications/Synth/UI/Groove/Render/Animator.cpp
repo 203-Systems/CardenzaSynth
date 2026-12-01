@@ -453,9 +453,10 @@ void Animator::DecorateLeds(const Controller& controller, const LedFrame& frame,
   }
 
   // A note the sequencer plays on this track lights its pad full for a moment, like a press. Only
-  // pads that are lit at all (keys that can sound), and not while a map or pop-up owns the pads.
-  const bool padsPlay = modal == nullptr && !controller.CellPickerActive() && !controller.EscOverlay() && !controller.TabOverlay() && !controller.CtrlOverlay() &&
-                        !state.left[2].down;
+  // pads that are lit at all (keys that can sound), and not while a map, a pop-up or a vocal track's
+  // word table owns the pads.
+  const bool padsPlay = modal == nullptr && !controller.CellPickerActive() && !controller.WordPickerActive() && !controller.EscOverlay() &&
+                        !controller.TabOverlay() && !controller.CtrlOverlay() && !state.left[2].down;
   const bool drums = host.EngineKind(state.track) == synth::SynthEngineKind::Drums;
   ledStruck_.fill(false);
   if (padsPlay)

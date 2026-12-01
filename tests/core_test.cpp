@@ -1,4 +1,5 @@
 #include "Applications/Synth/Runtime/ProjectStorage.h"
+#include "Library/Synth/Audio/SynthVocal.h"
 
 #include <algorithm>
 #include <array>
@@ -483,6 +484,164 @@ void TestSwingPlayback() {
   // The swung last step sounds after the wrap of the pass it belongs to, not in the first pass.
   assert(CountHits(ons, 54, 1) == 0 && CountHits(ons, 54, 2, 8) == 1);
   assert(off.position == 12 && CountHits(offs, 54, 2, 12) == 1);
+  sequencer.reset();
+}
+
+// A vocal track's steps carry words (a word key beside the notes): the WORD lane sets them, the views
+// and the note edits see the pitches alone, and in playback the key goes out right before every note
+// the step starts (its later hits and a late note too), by its own timing only on a step without notes.
+void TestStepWords() {
+  using namespace synth;
+  using midi::MidiStatus;
+  PulseProbe probe;
+  auto sequencer = std::make_unique<SynthSequencer>();
+  probe.sequencer = sequencer.get();
+  sequencer->SetMidiSink(ProbeSink, &probe);
+  const auto keyNote = [](int word) { return vocal::KeyNoteOfWord(word); };
+  const auto keyVelocity = [](int word) { return vocal::KeyVelocityOfWord(word); };
+
+  auto state = sequencer->CaptureState();
+  state->bpm = 300;
+  SetNote(*state, 1, 0, 0, 60, 100, 6, 0);
+  state->tracks[1].patterns[0].steps.Edit(0).notes[0].SetHits(3);
+  // A note two microsteps late whose key is on the grid: the key still goes with the note.
+  SetNote(*state, 1, 0, 8, 62, 100, 6, 2);
+  SetNote(*state, 1, 0, 8, keyNote(1), keyVelocity(1), 6, 0);
+  assert(sequencer->RestoreState(*state));
+  sequencer->SetActiveTrack(1);
+
+  // A track without words has no WORD lane, takes no word, and its low notes are notes.
+  std::array<SynthSequencer::StepNoteView, 8> events{};
+  std::array<std::uint8_t, 8> pitches{};
+  sequencer->SetStepSelected(0, true);
+  sequencer->SetEditLane(SequencerEditLane::Word);
+  assert(sequencer->EditLane() == SequencerEditLane::Note && !sequencer->SetWordOnSelectedSteps(3) && sequencer->TrackWords(1) == 0);
+  assert(sequencer->StepWord(1, 8) == -1 && sequencer->StepNoteEvents(1, 8, events) == 2);
+  sequencer->SetTrackWords(1, 13);
+  assert(sequencer->TrackWords(1) == 13 && sequencer->TrackWords(0) == 0);
+  assert(sequencer->StepWord(1, 8) == 1 && sequencer->StepNoteEvents(1, 8, events) == 1 && events[0].note == 62);
+
+  // The WORD lane: none, then the singer's words in order; coarse a page of the word table at a time.
+  sequencer->SetEditLane(SequencerEditLane::Word);
+  assert(sequencer->EditLane() == SequencerEditLane::Word && sequencer->StepWord(1, 0) == -1);
+  assert(sequencer->BuildUiState(1).valueLabel == "WORD --");
+  assert(!sequencer->AdjustSelectedSteps(-1, false));
+  assert(sequencer->AdjustSelectedSteps(1, false) && sequencer->StepWord(1, 0) == 0);
+  assert(sequencer->AdjustSelectedSteps(1, true) && sequencer->StepWord(1, 0) == 12);
+  assert(!sequencer->AdjustSelectedSteps(1, false));
+  assert(sequencer->AdjustSelectedSteps(-3, false) && sequencer->StepWord(1, 0) == 9);
+  assert(!sequencer->SetWordOnSelectedSteps(13) && !sequencer->SetWordOnSelectedSteps(9));
+  // The word is no note of the step: the views see the pitch alone.
+  assert(sequencer->StepNoteEvents(1, 0, events) == 1 && events[0].note == 60 && events[0].hits == 3);
+  assert(sequencer->StepNotes(0, pitches) == 1 && pitches[0] == 60);
+  auto ui = sequencer->BuildUiState(1);
+  assert(ui.steps[0].word == 9 && ui.steps[0].noteCount == 1 && ui.steps[0].lowestNote == 60 && ui.valueLabel == "WORD 10" && ui.noteNames == "C4" &&
+         ui.steps[8].word == 1 && ui.steps[1].word == -1);
+  // NOTE moves the pitch and stops above the keys; VEL changes the note, not the key (its velocity is
+  // its word).
+  sequencer->SetEditLane(SequencerEditLane::Note);
+  assert(sequencer->AdjustSelectedSteps(-9, true));
+  assert(sequencer->StepNoteEvents(1, 0, events) == 1 && events[0].note == vocal::kWordKeyCount && sequencer->StepWord(1, 0) == 9);
+  assert(sequencer->AdjustSelectedSteps(60 - vocal::kWordKeyCount, false));
+  sequencer->SetEditLane(SequencerEditLane::Velocity);
+  assert(sequencer->AdjustSelectedSteps(5, false));
+  assert(sequencer->StepNoteEvents(1, 0, events) == 1 && events[0].note == 60 && events[0].velocity == 105 && sequencer->StepWord(1, 0) == 9);
+  // A step without notes takes a word too (it changes the word of a note still held), and reads as
+  // a step with something in it.
+  sequencer->ClearSelectedSteps();
+  sequencer->SetStepSelected(4, true);
+  sequencer->SetEditLane(SequencerEditLane::Word);
+  assert(sequencer->SetWordOnSelectedSteps(12) && sequencer->StepWord(1, 4) == 12);
+  ui = sequencer->BuildUiState(1);
+  assert(ui.steps[4].hasEvents && ui.steps[4].noteCount == 0 && ui.steps[4].word == 12 && ui.steps[4].lowestNote < 0);
+  assert(sequencer->SetWordOnSelectedSteps(-1) && sequencer->StepWord(1, 4) == -1 && !sequencer->BuildUiState(1).steps[4].hasEvents);
+  assert(sequencer->SetWordOnSelectedSteps(12));
+  sequencer->ClearSelectedSteps();
+
+  Arm(probe, 1, MidiStatus::NoteOff, 62);
+  sequencer->Play();
+  (void)WaitFrozen(probe);
+  Release(probe);
+  sequencer->Stop();
+  sequencer->SetMidiSink(nullptr, nullptr);
+
+  const auto ons = Hits(probe, 1, MidiStatus::NoteOn);
+  const auto offs = Hits(probe, 1, MidiStatus::NoteOff);
+  // Step 0: three hits a third of a step apart, its word with each. Step 4: the word alone, on the
+  // step. Step 8: the word with the late note, not on the grid where its key is.
+  for (const int position : {0, 8, 16}) assert(CountHits(ons, 60, 1, position) == 1 && CountHits(ons, keyNote(9), 1, position) == 1);
+  assert(CountHits(ons, 60, 1) == 3 && CountHits(ons, 62, 1) == 1 && CountHits(ons, 62, 1, 200) == 1);
+  assert(CountHits(ons, 0, 1, 96) == 1 && CountHits(offs, 0, 1, 100) == 1);
+  assert(CountHits(ons, 0, 1, 192) == 0 && CountHits(ons, 0, 1, 200) == 1 && CountHits(ons, 0, 1) == 5);
+  {
+    // Before a note the step's word, never held: key on, key off, note on, in one pulse.
+    std::lock_guard<std::mutex> lock(probe.mutex);
+    std::size_t sung = 0, alone = 0;
+    for (std::size_t index = 0; index < probe.events.size(); ++index) {
+      const auto& event = probe.events[index];
+      if (event.track != 1 || event.status != MidiStatus::NoteOn) continue;
+      if (event.note < vocal::kWordKeyCount) {
+        alone += event.velocity == keyVelocity(12);
+        continue;
+      }
+      const int word = event.note == 60 ? 9 : 1;
+      assert(index >= 2);
+      const auto& on = probe.events[index - 2];
+      const auto& off = probe.events[index - 1];
+      assert(on.track == 1 && on.status == MidiStatus::NoteOn && on.note == keyNote(word) && on.velocity == keyVelocity(word) &&
+             on.position == event.position);
+      assert(off.track == 1 && off.status == MidiStatus::NoteOff && off.note == on.note && off.position == event.position);
+      ++sung;
+    }
+    assert(sung == 4 && alone == 1);
+  }
+
+  // COPY / PASTE across tracks: a vocal pattern's words go to another vocal track as words, and to a
+  // track without words not at all (it would play them as very low notes); a note so low it would be
+  // a word key stays out of a vocal track. None of them counts as a note of the paste.
+  sequencer->SetTrackWords(3, 13);
+  sequencer->SetActiveTrack(2);
+  auto report = sequencer->PastePatternPreview(1, 0, 0);
+  assert(report.pasted && report.notes == 2 && report.dropped == 3 && report.words == 0 && report.leftOut == 0);
+  report = sequencer->PastePattern(1, 0, 0);
+  assert(report.pasted && report.notes == 2 && report.dropped == 3);
+  assert(sequencer->StepNoteEvents(2, 0, events) == 1 && events[0].note == 60 && events[0].hits == 3 && sequencer->StepWord(2, 0) == -1);
+  assert(!sequencer->BuildUiState(2).steps[4].hasEvents && sequencer->StepNoteEvents(2, 8, events) == 1 && events[0].note == 62);
+  sequencer->SetActiveTrack(3);
+  report = sequencer->PastePattern(1, 0, 0);
+  assert(report.pasted && report.notes == 2 && report.words == 3 && report.dropped == 0);
+  assert(sequencer->StepWord(3, 0) == 9 && sequencer->StepWord(3, 4) == 12 && sequencer->StepWord(3, 8) == 1);
+  assert(sequencer->StepNoteEvents(3, 0, events) == 1 && events[0].note == 60);
+  // A step: its word alone goes to the selected steps of another vocal track.
+  sequencer->SetStepSelected(6, true);
+  report = sequencer->PasteStep(1, 0, 4);
+  assert(report.pasted && report.notes == 0 && report.words == 1 && sequencer->StepWord(3, 6) == 12);
+  sequencer->ClearSelectedSteps();
+  // A melody whose lowest note would be a word key on the vocal track: that note stays out.
+  {
+    auto low = sequencer->CaptureState();
+    SetNote(*low, 2, 1, 0, 1, 100, 6, 0);
+    SetNote(*low, 2, 1, 0, 64, 100, 6, 0);
+    low->tracks[2].patternCount = 2;
+    assert(sequencer->RestoreState(*low));
+  }
+  sequencer->SetActiveTrack(3);
+  report = sequencer->PastePattern(2, 1, 0);
+  assert(report.pasted && report.notes == 1 && report.dropped == 1 && sequencer->StepWord(3, 0) == -1);
+  assert(sequencer->StepNoteEvents(3, 0, events) == 1 && events[0].note == 64);
+  sequencer->SetTrackWords(3, 0);
+  sequencer->SetActiveTrack(1);
+
+  // The track becomes another engine: the words leave every step, the notes stay.
+  assert(sequencer->ClearWords(1) && !sequencer->ClearWords(1));
+  assert(sequencer->StepWord(1, 0) == -1 && sequencer->StepWord(1, 4) == -1 && sequencer->StepWord(1, 8) == -1);
+  assert(sequencer->StepNoteEvents(1, 0, events) == 1 && events[0].note == 60 && sequencer->StepNoteEvents(1, 8, events) == 1 && events[0].note == 62);
+  assert(!sequencer->BuildUiState(1).steps[4].hasEvents);
+  sequencer->SetStepSelected(0, true);
+  sequencer->SetEditLane(SequencerEditLane::Word);
+  assert(sequencer->EditLane() == SequencerEditLane::Word);
+  sequencer->SetTrackWords(1, 0);
+  assert(sequencer->EditLane() == SequencerEditLane::Note);
   sequencer.reset();
 }
 
@@ -1460,6 +1619,80 @@ void TestEngineFile() {
   for (const char* file : {"engines two.ccproj", "engines two.ccx", "engines.ccproj", "engines.ccx"}) std::filesystem::remove(projectDirectory / file);
 }
 
+// A vocal track (kind 6) in a project: the .ccproj holds the HERA pad every reader since 0.2.1 opens,
+// with no file (an older firmware would take a voice pack for a sample); the engine file holds the
+// track with its singer's file, its word and its lyric. The steps' words are notes of the steps (word
+// keys) and stay in the .ccproj's patterns: note 0, which no firmware sounds.
+void TestVocalEngineFile() {
+  using namespace synth;
+  auto sequencer = std::make_unique<SynthSequencer>();
+  ProjectData project;
+  project.sequence = sequencer->CaptureState();
+  for (std::size_t i = 0; i < kSynthTrackCount; ++i) {
+    project.kinds[i] = SynthEngineKind::Juno;
+    project.engines[i] = {"juno.a11", "juno.a11", "Pad", {}};
+  }
+  project.kinds[2] = SynthEngineKind::Vocal;
+  project.engines[2] = {"vocal.choir", "vocal.choir", "Choir", {{"voice.word", 9}, {"lyric.01", 3}, {"lyric.02", 130}, {"vib.depth", 40}}};
+  project.samples[2] = "Miku V4.vocal";
+  project.kinds[3] = SynthEngineKind::Vocal;
+  project.engines[3] = {"vocal.plain", "vocal.plain", "Plain", {}};  // the built-in voice: no file
+  SetNote(*project.sequence, 2, 0, 0, 60, 100, 24, 0);
+  SetNote(*project.sequence, 2, 0, 0, vocal::KeyNoteOfWord(9), vocal::KeyVelocityOfWord(9), 4, 0);
+  SetNote(*project.sequence, 2, 0, 4, vocal::KeyNoteOfWord(130), vocal::KeyVelocityOfWord(130), 4, 0);
+  assert(SaveProjectFile("singer", project, true) == ProjectResult::Ok);
+  const auto path = projectDirectory / "singer.ccproj";
+  const auto engines = projectDirectory / "singer.ccx";
+  const std::string text = ReadText(path);
+  assert(text.find("\nTRACK 2 2 \"juno.a11\" \"juno.a11\" \"Choir\" \"\"\nPARAM 0\n") != std::string::npos);
+  assert(text.find("\nTRACK 3 2 \"juno.a11\" \"juno.a11\" \"Plain\" \"\"\nPARAM 0\n") != std::string::npos);
+  assert(text.find(".vocal") == std::string::npos && text.find("voice.word") == std::string::npos && text.find(" 6 \"vocal") == std::string::npos);
+  // The words: word 9 is note 0 at velocity 10, word 130 note 1 at velocity 4.
+  assert(text.find("\n0 0 0 10 4 0") != std::string::npos && text.find("\n0 4 1 4 4 0") != std::string::npos);
+  const std::string engineText = ReadText(engines);
+  assert(engineText.find("CARDENZA_ENGINES 1\nTRACK 2 6 \"vocal.choir\" \"vocal.choir\" \"Choir\" \"Miku V4.vocal\" ") == 0);
+  assert(engineText.find("\nTRACK 3 6 \"vocal.plain\" \"vocal.plain\" \"Plain\" \"\" ") != std::string::npos);
+  assert(engineText.find("\n\"lyric.01\" 3\n\"lyric.02\" 130\n") != std::string::npos && engineText.find("\n\"voice.word\" 9\n") != std::string::npos);
+  ProjectData loaded;
+  assert(LoadProjectFile("singer", loaded) == ProjectResult::Ok);
+  assert(loaded.kinds[2] == SynthEngineKind::Vocal && loaded.samples[2] == "Miku V4.vocal" && loaded.engines[2].values.at("voice.word") == 9 &&
+         loaded.engines[2].values.at("lyric.02") == 130 && loaded.kinds[3] == SynthEngineKind::Vocal && loaded.samples[3].empty());
+  const auto* word = FindNote(*loaded.sequence, 2, 0, 4, vocal::KeyNoteOfWord(130));
+  assert(word != nullptr && vocal::WordOfKey(word->note, word->velocity) == 130);
+  // Without its engine file an older firmware's view: HERA pads, no file, the words as notes.
+  {
+    const std::string kept = engineText;
+    std::filesystem::remove(engines);
+    ProjectData alone;
+    assert(LoadProjectFile("singer", alone) == ProjectResult::Ok && alone.kinds[2] == SynthEngineKind::Juno &&
+           alone.engines[2].basePresetId == "juno.a11" && alone.samples[2].empty() && alone.kinds[3] == SynthEngineKind::Juno);
+    // Saved there (0.2.2 writes the pad's parameters), the singer comes back here with its file.
+    alone.engines[2].values = {{"vca.level", 100}, {"vcf.cutoff", 64}};
+    assert(SaveProjectFile("singer", alone, true) == ProjectResult::Ok && !std::filesystem::exists(engines));
+    WriteText(engines, kept);
+    ProjectData back;
+    assert(LoadProjectFile("singer", back) == ProjectResult::Ok && back.kinds[2] == SynthEngineKind::Vocal && back.samples[2] == "Miku V4.vocal" &&
+           back.engines[2].values.at("lyric.01") == 3 && FindNote(*back.sequence, 2, 0, 0, 0) != nullptr);
+    WriteText(path, text);
+  }
+  // An entry naming no voice pack a project may hold (a path) is not taken: the fallback plays.
+  {
+    std::string bad = engineText;
+    bad.replace(bad.find("Miku V4.vocal"), 13, "../x/a.vocal");
+    WriteText(engines, bad);
+    ProjectData fallback;
+    assert(LoadProjectFile("singer", fallback) == ProjectResult::Ok && fallback.kinds[2] == SynthEngineKind::Juno && fallback.samples[2].empty() &&
+           fallback.kinds[3] == SynthEngineKind::Vocal);
+    WriteText(engines, engineText);
+  }
+  // A voice pack on a track that is no vocal track, or a sample on a vocal one would be the wrong
+  // file: what a project names is checked by its engine (here the sampler's sample is fine).
+  project.kinds[1] = SynthEngineKind::Drums;
+  project.samples[1] = "Miku V4.vocal";
+  assert(SaveProjectFile("singer bad", project, true) == ProjectResult::Invalid);
+  for (const char* file : {"singer.ccproj", "singer.ccx", "singer bad.ccproj"}) std::filesystem::remove(projectDirectory / file);
+}
+
 // A SoundFont track (kind 9): the .ccproj holds a HERA pad named after the patch and no file (its
 // .sf2 is no sample a sampler could play), the engine file the track with its font's file name.
 void TestSoundFontEngineFile() {
@@ -1992,6 +2225,7 @@ int main() {
   TestSequencerSettings();
   TestLiveRecording();
   TestSwingPlayback();
+  TestStepWords();
   TestQueuedPatterns();
   TestTrackStepCounts();
   TestSongEditing();
@@ -1999,6 +2233,7 @@ int main() {
   TestSongCueAndToggle();
   TestProjectVersion2();
   TestEngineFile();
+  TestVocalEngineFile();
   TestEngineFileMacro();
   TestSoundFontEngineFile();
   TestWaveEngineFile();

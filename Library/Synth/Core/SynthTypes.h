@@ -19,6 +19,9 @@ enum class SynthEngineKind {
   // The Plaits macro oscillator (Library/third_party/eurorack), MACRO on screen: rendered by the runtime
   // itself (Library/Synth/Audio/Plaits/PlaitsTrack.h), like the sampler.
   Plaits = 5,
+  // A singer: pronunciations of a voice pack, a word a step (Library/Synth/Audio/SynthVocal.h), rendered
+  // by the runtime itself (Library/Synth/Core/Engines/Vocal/VocalTrack.h).
+  Vocal = 6,
   // Two oscillators over AMY's wavetables or the classic shapes, rendered by AMY (WaveSynthEngine).
   Wave = 7,
   // One sample cut into slices: a pad plays a part of the file, never a pitch (ChopSynthEngine).
@@ -37,19 +40,20 @@ constexpr bool IsLegacyEngineKind(SynthEngineKind kind)
 // The kinds this firmware builds.
 constexpr bool IsKnownEngineKind(SynthEngineKind kind)
 {
-  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Plaits || kind == SynthEngineKind::Wave || kind == SynthEngineKind::Chop ||
-         kind == SynthEngineKind::SoundFont;
+  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Plaits || kind == SynthEngineKind::Vocal || kind == SynthEngineKind::Wave ||
+         kind == SynthEngineKind::Chop || kind == SynthEngineKind::SoundFont;
 }
 // Engines whose track plays a file of the card (Samples/): the sampler and the chop.
 constexpr bool EnginePlaysSample(SynthEngineKind kind)
 {
   return kind == SynthEngineKind::Sampler || kind == SynthEngineKind::Chop;
 }
-// Engines whose track names a file of the card by file name (ProjectData::samples): a sample, or the
-// SoundFont engine's .sf2 (in SoundFonts/, never a sample: no sampler plays it).
+// Engines whose track names a file of the card by file name (ProjectData::samples): a sample, the
+// SoundFont engine's .sf2 (in SoundFonts/, never a sample: no sampler plays it), or a vocal track's voice
+// pack (in Voices/; none is the built-in voice).
 constexpr bool EngineNamesFile(SynthEngineKind kind)
 {
-  return EnginePlaysSample(kind) || kind == SynthEngineKind::SoundFont;
+  return EnginePlaysSample(kind) || kind == SynthEngineKind::SoundFont || kind == SynthEngineKind::Vocal;
 }
 
 enum class OverlayPage {

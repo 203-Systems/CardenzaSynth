@@ -12,6 +12,10 @@
 #include "Applications/Synth/UI/Groove/InstrumentPages.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 
+namespace synth {
+class VocalSynthEngine;
+}
+
 namespace groove {
 
 // UiState::padNote of a pad that is not down.
@@ -61,6 +65,7 @@ enum class ModalKind : std::uint8_t {
   SampleOptions,
   SampleRecord,
   FontBrowser,  // SoundFont: the .sf2 files on the card
+  VoiceBrowser,  // Vocal: the singer, the built-in voice or a pack on the card
   Menu,    // a tap on FN: the menu of the screen underneath, kept open
   Record,  // SEQ: hold OK. Live recording, the note view and the captured takes
 };
@@ -129,6 +134,7 @@ enum class ConfirmPurpose : std::uint8_t {
   ChangePreset,  // the track's sound has edits: loading a preset (payload: its id) loses them
   ChangeEngine,  // the same for another engine (payload: its SynthEngineKind as a number)
   ChopEven,      // chop: the slices laid out evenly again, over their edits
+  LyricClear,    // vocal: every word of the track's lyric taken out
   Notice,  // only says something (title, and the detail's lines): ENTER or ESC closes it
 };
 
@@ -305,6 +311,10 @@ enum class MenuAction : std::uint8_t {
   SamplePreview,
   ChopEven,  // chop: equal slices from the first one's start to the last one's end
   SoundFont,  // SoundFont: choose the .sf2 file
+  VoicePack,     // Vocal: choose the singer
+  LyricRestart,  // Vocal: the lyric starts again at its first word
+  LyricDelete,   // Vocal LYRIC: its last word taken out
+  LyricClear,    // Vocal LYRIC: all of it (confirmed)
   // SEQ
   Copy,
   Paste,
@@ -508,6 +518,13 @@ struct UiState {
   std::array<std::uint8_t, kRows * kPadColumns> padTrack{};
   std::array<bool, kRows * kPadColumns> padArp{};  // the pad feeds the arpeggiator
   std::array<PadEdit, kRows * kPadColumns> padEdit{};  // SEQ note page: what a held pad does to the selected steps
+  // Vocal tracks: the page of the singer's pronunciations the pads show while SING's WORD cell is held
+  // or on LYRIC (WordPickerActive), and the pads that sound a word being picked (no notes for steps).
+  std::uint8_t wordPickPage = 0;
+  std::array<bool, kRows * kPadColumns> padPreview{};
+  // Each track's place in its lyric: the word the next key played by hand sings (Controller::LyricNext).
+  // A performance's state, never saved.
+  std::array<std::uint8_t, kTrackCount> lyricNext{};
   // SETUP settings pages (KEYS, SYSTEM): the focused setting of each.
   std::array<std::uint8_t, kSettingsPageCount> settingsFocus{};
   RecordState record;
@@ -563,6 +580,31 @@ public:
   const ChopWindow& ChopView() const { return state_.chopWindow[state_.track]; }
   // The engine parameter a cell's id names: "slice.start" on a chop page is the picked slice's.
   std::string EngineParameterId(const char* id) const;
+  // A vocal track: its engine, or null.
+  const synth::VocalSynthEngine* ActiveVocal() const;
+  // The word table: the pads as the singer's pronunciations, a page of kWordPickPadCount at a time in
+  // the pack's order, shown on screen as they lie. Three ways in. INSTR SING: the WORD cell held (the
+  // track's own word; ADD / SUB flip the page). SEQ: steps selected on the WORD lane (the word those
+  // steps sing; the page is the one with their word, ADD / SUB step the word, FN a page at a time).
+  // INSTR LYRIC: always (LyricPageActive; ADD / SUB flip the page). A pad puts its pronunciation there
+  // and sings it while it is down.
+  bool WordCellPickerActive() const;
+  bool StepWordPickerActive() const;
+  bool WordPickerActive() const { return WordCellPickerActive() || StepWordPickerActive() || LyricPageActive(); }
+  static constexpr std::size_t kWordPickPadCount = kRows * kPadColumns;
+  std::size_t WordPickPage() const;
+  std::size_t WordPickPageCount() const;
+  // The word the table would change: the track's own, the first selected step's, the lyric's word whose
+  // GRID key is held (-1: none yet, or the pads add to the lyric).
+  int WordPickCurrent() const;
+  // A vocal track's lyric, what the keys played by hand sing in turn (empty: the track's word). On
+  // INSTR LYRIC the GRID is the lyric (a word per key, then a "+") and a pad adds its word at the end,
+  // or with a word's GRID key held (LyricPlaceHeld) changes that word; a word's key tapped makes it
+  // the next one sung.
+  bool LyricPageActive() const;
+  int LyricPlaceHeld() const;  // -1: none
+  // The place in the current track's lyric the next key played by hand sings (0 when it is empty).
+  std::size_t LyricNext() const;
   AdjustMeaning AdjustKeysMean() const;
   // The pads as the values of the GRID cell being held. What a cell offers: `info` is its range and
   // current value, as for ADD / SUB. Returns false for a cell that holds no parameter.
@@ -898,6 +940,23 @@ private:
   void KeepChopWindow();
   void ChopEven();
   void PickCellValue(std::size_t row, std::size_t column);
+  synth::VocalSynthEngine* ActiveVocal();
+  // A pad of the word table (WordPickerActive): its pronunciation becomes the track's word, a place of
+  // its lyric or the selected steps', and is sung for as long as the pad is down.
+  void PickWord(std::size_t row, std::size_t column);
+  // A vocal track with a lyric: its next word goes out as a word key before the notes of a key played
+  // by hand, and the place moves on (back to the first after the last).
+  void SingNextLyricWord();
+  void RestartLyric();
+  void LyricGrid(std::size_t index);
+  void DeleteLyricWord();
+  void ClearLyric();
+  void OpenVoiceBrowser();
+  // The track's singer: a pack's file name, or "" for the built-in voice. False (and why, on screen)
+  // when it is no pack.
+  bool ApplyVoicePack(const std::string& fileName);
+  // The WORD lane's feedback: the word the first selected step sings now.
+  void ShowStepWordHud();
   void ShowCellHud();
   void StepCell(std::size_t index);
   void OpenEnginePicker();

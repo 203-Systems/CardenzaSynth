@@ -180,9 +180,9 @@ std::size_t PadNotes(const KeyboardSettings& settings, const ChordSettings& shap
 }
 
 // The engines' names on screen (the user, 2026-11-23 and 2026-12-01): FM7 for the DX7, HERA for the Juno,
-// SAMPLE for the sampler, WAVE, CHOP for the chop, MACRO for Plaits, SFONT for the SoundFont, short enough for an engine
-// picker tile. Only the screen says them: the code, preset folders (Presets/DX7, Juno, Sampler, Plaits), preset ids and
-// project files keep the original names.
+// SAMPLE for the sampler, MACRO for Plaits, VOCAL for the singer, WAVE, CHOP for the chop, SFONT for the SoundFont,
+// short enough for an engine picker tile. Only the screen says them: the code, preset folders (Presets/DX7, Juno,
+// Sampler, Plaits, Vocal), preset ids and project files keep the original names.
 std::string_view EngineShortName(synth::SynthEngineKind kind)
 {
   switch (kind)
@@ -192,6 +192,7 @@ std::string_view EngineShortName(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Sampler: return "SAMPLE";
     case synth::SynthEngineKind::Drums: return "DRUMS";
     case synth::SynthEngineKind::Plaits: return "MACRO";
+    case synth::SynthEngineKind::Vocal: return "VOCAL";
     case synth::SynthEngineKind::Wave: return "WAVE";
     case synth::SynthEngineKind::Chop: return "CHOP";
     case synth::SynthEngineKind::SoundFont: return "SFONT";
@@ -209,6 +210,7 @@ std::string_view EngineCode(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Sampler: return "SMP";
     case synth::SynthEngineKind::Drums: return "DRM";
     case synth::SynthEngineKind::Plaits: return "MAC";
+    case synth::SynthEngineKind::Vocal: return "VOC";
     case synth::SynthEngineKind::Wave: return "WAV";
     case synth::SynthEngineKind::Chop: return "CHP";
     case synth::SynthEngineKind::SoundFont: return "SF2";
@@ -226,6 +228,7 @@ std::string_view EngineDetail(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Sampler: return "SAMPLE PLAYER";
     case synth::SynthEngineKind::Drums: return "808 DRUM KIT";
     case synth::SynthEngineKind::Plaits: return "MACRO OSCILLATOR  24 MODELS";
+    case synth::SynthEngineKind::Vocal: return "SINGS WORDS";
     case synth::SynthEngineKind::Wave: return "WAVETABLE POLY";
     case synth::SynthEngineKind::Chop: return "SLICED SAMPLE";
     case synth::SynthEngineKind::SoundFont: return "SOUNDFONT (.SF2) PLAYER";

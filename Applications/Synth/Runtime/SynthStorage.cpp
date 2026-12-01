@@ -31,6 +31,11 @@ std::string SoundFontDirectory()
   return AppFolder().Folder("SoundFonts");
 }
 
+std::string VoiceDirectory()
+{
+  return AppFolder().Folder("Voices");
+}
+
 std::string SessionDirectory()
 {
   return AppFolder().Session();
@@ -39,9 +44,11 @@ std::string SessionDirectory()
 bool EnsureLayout()
 {
   // One preset folder per engine (SynthDescriptor::displayName).
-  static const std::vector<std::string> engines{"DX7", "Juno", "Sampler", "Drums", "Plaits", "Wave", "Chop", "SoundFont"};
-  // SoundFonts/ is where the user puts .sf2 files: there from the start, so it is found.
-  return os::storage::EnsureAppLayout(AppFolder(), engines) && os::storage::CreateDirectories(SoundFontDirectory());
+  static const std::vector<std::string> engines{"DX7", "Juno", "Sampler", "Drums", "Plaits", "Vocal", "Wave", "Chop", "SoundFont"};
+  // SoundFonts/ and Voices/ are where the user puts .sf2 files and voice packs: there from the start, so
+  // they are found.
+  return os::storage::EnsureAppLayout(AppFolder(), engines) && os::storage::CreateDirectories(SoundFontDirectory()) &&
+         os::storage::CreateDirectories(VoiceDirectory());
 }
 
 }  // namespace synth::storage

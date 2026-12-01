@@ -11,6 +11,8 @@
 #include "Library/Memory/Memory.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Library/Synth/Core/Engines/Wave/WaveParameters.h"
+#include "Library/Synth/Audio/SynthVocal.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalBuiltinPack.h"
 #include "Library/Synth/Core/SynthStorage.h"
 
 #include <algorithm>
@@ -79,6 +81,7 @@ struct Result {
   std::uint16_t dx7Us, junoUs, drumsUs, waveUs, overheadUs;  // the budget's model at the end
   std::uint16_t macroUs;  // a voice of the dearest MACRO track (0: none)
   std::uint16_t sf2Us;    // a voice of the dearest SoundFont track (0: none)
+  std::uint16_t vocalUs;  // a voice of the dearest vocal track (0: none)
   std::uint16_t scalePercent;
   std::uint16_t uiMaxMs;
   std::uint16_t uiDrops;
@@ -98,11 +101,11 @@ struct Persist {
   Result results[kMaxScenarios];
 };
 static_assert(std::is_trivially_default_constructible_v<Persist>, "a constructor would clear it at every start");
-constexpr std::uint32_t kMagic = 0x53545233u;  // "STR3": Result gained the WAVE voices' cost
+constexpr std::uint32_t kMagic = 0x53545234u;  // "STR4": Result gained the vocal voices' cost
 RTC_NOINIT_ATTR Persist g_persist;
 
 enum class Kind : std::uint8_t { Idle, Fixture, Generated, Card, LiveOps, UiStorm, Worst };
-enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, Macro, SoundFont, WaveStacks };
+enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, Macro, SoundFont, WaveStacks, Vocal };
 
 struct Scenario {
   std::string name;
@@ -144,6 +147,7 @@ std::string ProjectName(Variant variant)
     case Variant::Macro: return std::string(kPrefix) + "MACRO";
     case Variant::SoundFont: return std::string(kPrefix) + "SF2";
     case Variant::WaveStacks: return std::string(kPrefix) + "WAVE";
+    case Variant::Vocal: return std::string(kPrefix) + "VOCAL";
     case Variant::None: break;
   }
   return std::string(kPrefix) + "NONE";
@@ -152,6 +156,23 @@ std::string ProjectName(Variant variant)
 constexpr const char* kShortSample = "ZZ-ST-SHORT.wav";  // 1.5 s: read into PSRAM
 constexpr const char* kLongSample = "ZZ-ST-LONG.wav";    // 20 s: plays from the card
 constexpr const char* kChopSample = "ZZ-ST-CHOP.wav";    // 8 s: plays from the card
+constexpr const char* kVoicePack = "ZZ-ST-VOICE.vocal";   // the built-in voice as a file: read into PSRAM
+
+// A voice pack on the card for the vocal scenario (the built-in one's bytes: what a pack file is).
+bool WriteVoicePack()
+{
+  const std::string path = synth::storage::VoiceDirectory() + "/" + kVoicePack;
+  if (std::FILE* file = std::fopen(path.c_str(), "rb"))
+  {
+    std::fclose(file);
+    return true;
+  }
+  (void)synth::storage::EnsureLayout();
+  std::FILE* file = std::fopen(path.c_str(), "wb");
+  if (file == nullptr) return false;
+  const bool written = std::fwrite(synth::vocal::kBuiltinPack.data(), 1, synth::vocal::kBuiltinPack.size(), file) == synth::vocal::kBuiltinPack.size();
+  return std::fclose(file) == 0 && written;
+}
 
 bool WriteSample(const char* name, std::size_t frames, float frequency)
 {
@@ -202,6 +223,7 @@ struct TrackSpec {
   synth::ArpSettings arp{};
   std::map<std::string, int> values{};  // the engine's own, beside the effects
   int chorus = 1, drive = 0, filter = 64, resonance = 20, crush = 0, delay = 0, reverb = 0;
+  int words = 0;            // a vocal track: each step that plays names one of this many words (a word key)
 };
 
 synth::ProjectData MakeProject(Variant variant)
@@ -377,6 +399,25 @@ synth::ProjectData MakeProject(Variant variant)
       bpm = 130;
       break;
     }
+    case Variant::Vocal:
+    {
+      // Four singers, each a choir: POLY, a chord of four on every step (every voice of every track
+      // busy, the oldest taken when the next step comes), each step a word of its own (a word key before
+      // its notes), vibrato, through the sends. Two sing the built-in voice, two a pack from the card
+      // (one file, shared). Saved and loaded through the engine file (<name>.ccx).
+      const char* packs[] = {"", kVoicePack, "", kVoicePack};
+      for (std::size_t track = 0; track < tracks.size(); ++track)
+      {
+        tracks[track] = TrackSpec{SynthEngineKind::Vocal, "vocal.choir", packs[track], 4, 1, 30, 48 + 5 * static_cast<int>(track)};
+        tracks[track].values = {{"voice.mode", 1}, {"vib.depth", 40}, {"voice.word", static_cast<int>(track)}};
+        tracks[track].words = 13;
+        tracks[track].chorus = 0;
+        tracks[track].delay = 40;
+        tracks[track].reverb = 60;
+      }
+      bpm = 150;
+      break;
+    }
     case Variant::MaxPatterns:
     {
       const SynthEngineKind kinds[] = {SynthEngineKind::Dx7, SynthEngineKind::Juno, SynthEngineKind::Dx7, SynthEngineKind::Juno};
@@ -426,6 +467,13 @@ synth::ProjectData MakeProject(Variant variant)
           note.lengthPulses = static_cast<std::uint16_t>(spec.lengthPulses);
           note.microstep = static_cast<std::uint8_t>(spec.drums ? 0 : (index % 3));
           note.active = true;
+        }
+        // A vocal track's step names its word with a word key, in the slot after its notes.
+        if (spec.words > 0 && spec.notesPerStep < static_cast<int>(notes.size()))
+        {
+          const int word = (step + static_cast<int>(track) * 3 + pattern) % spec.words;
+          notes[static_cast<std::size_t>(spec.notesPerStep)] = SynthSequencer::NoteEvent(
+              synth::vocal::KeyNoteOfWord(word), synth::vocal::KeyVelocityOfWord(word), synth::kSequencerPulsesPerMicrostep, 0, true);
         }
       }
     }
@@ -484,6 +532,7 @@ std::vector<Scenario> BuildScenarios()
   add("chop", Kind::Generated, Variant::Chop, 30);
   add("macro", Kind::Generated, Variant::Macro, 30);
   if (!list.empty() && list.back().name == "macro") list.back().overload = true;
+  add("vocal", Kind::Generated, Variant::Vocal, 30);
   add("sf2", Kind::Generated, Variant::SoundFont, 30);
   add("wave-stacks", Kind::Generated, Variant::WaveStacks, 30);
   add("fx-max", Kind::Generated, Variant::FxMax, 25);
@@ -682,11 +731,11 @@ void PrintResult(std::size_t index)
   const Result& r = g_persist.results[index];
   static const char* const kStates[] = {"not run", "running", "done", "RESTARTED"};
   std::printf("stress: %2u %-18s %-9s %s render %u/%u us under %u | notes lost: held %u unheard %u stolen %u (tails %u) | ui max %u ms drops %u | "
-              "seq late %u us n %u | ram min %u KB psram %u KB | op %u ms under %u | voice us dx7 %u juno %u drums %u wave %u macro %u sf2 %u, other %u, scale %u%% | %s\n",
+              "seq late %u us n %u | ram min %u KB psram %u KB | op %u ms under %u | voice us dx7 %u juno %u drums %u wave %u macro %u sf2 %u vocal %u, other %u, scale %u%% | %s\n",
               static_cast<unsigned>(index), index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", kStates[r.state & 3],
               r.state == 2 ? (r.ok ? "ok  " : "FAIL") : "    ", r.avgRenderUs, r.maxRenderUs, r.underruns, r.lostHeld, r.lostUnheard, r.lostStolen,
               r.lostTails, r.uiMaxMs, r.uiDrops, r.seqLatestUs, r.seqLate, r.ramMinKb, r.psramMinKb, r.opMaxMs, r.opUnderruns, r.dx7Us, r.junoUs,
-              r.drumsUs, r.waveUs, r.macroUs, r.sf2Us, r.overheadUs, r.scalePercent, r.note);
+              r.drumsUs, r.waveUs, r.macroUs, r.sf2Us, r.vocalUs, r.overheadUs, r.scalePercent, r.note);
 }
 
 // The community presence service (Device::Community): whether the board was online in the community
@@ -916,10 +965,10 @@ void PrintShortResult(std::size_t index)
 {
   const Result& r = g_persist.results[index];
   static const char* const kStates[] = {"-", "running", "done", "RESTARTED"};
-  std::printf("stress: S %2u %-14s %s %s avg %u max %u under %u held %u unheard %u stolen %u ui %u late %u ram %u dx7 %u juno %u wave %u macro %u sf2 %u\n",
+  std::printf("stress: S %2u %-14s %s %s avg %u max %u under %u held %u unheard %u stolen %u ui %u late %u ram %u dx7 %u juno %u wave %u macro %u sf2 %u vocal %u\n",
               static_cast<unsigned>(index), index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", kStates[r.state & 3],
               r.state == 2 ? (r.ok ? "ok" : "FAIL") : "-", r.avgRenderUs, r.maxRenderUs, r.underruns, r.lostHeld, r.lostUnheard, r.lostStolen,
-              r.uiMaxMs, r.seqLatestUs, r.ramMinKb, r.dx7Us, r.junoUs, r.waveUs, r.macroUs, r.sf2Us);
+              r.uiMaxMs, r.seqLatestUs, r.ramMinKb, r.dx7Us, r.junoUs, r.waveUs, r.macroUs, r.sf2Us, r.vocalUs);
 }
 
 void FinishWindow(GrooveApp& app, std::size_t index)
@@ -946,6 +995,7 @@ void FinishWindow(GrooveApp& app, std::size_t index)
   result.waveUs = Cap16(static_cast<std::uint32_t>(model.waveMicros));
   result.macroUs = Cap16(static_cast<std::uint32_t>(model.plaitsMicros));
   result.sf2Us = Cap16(static_cast<std::uint32_t>(model.soundFontMicros));
+  result.vocalUs = Cap16(static_cast<std::uint32_t>(model.vocalMicros));
   result.overheadUs = Cap16(static_cast<std::uint32_t>(model.overheadMicros));
   result.scalePercent = Cap16(static_cast<std::uint32_t>(model.budgetScale * 100.0f));
   result.uiMaxMs = Cap16(window.uiMaxMs);
@@ -1018,9 +1068,11 @@ void LiveOperation(GrooveApp& app)
   std::string message;
   // Every engine in turn, round after round: a MACRO track is set up with its four voices (their memory
   // and every model) by the audio thread while the others play; a SoundFont track takes the first font
-  // on the card (the stress font, SetUp) and reads its patch.
+  // on the card (the stress font, SetUp) and reads its patch; a vocal track starts with the built-in
+  // voice and its steps' notes (the track loses its words when it becomes another engine).
   const SynthEngineKind cycle[] = {SynthEngineKind::Juno, SynthEngineKind::Wave, SynthEngineKind::Sampler, SynthEngineKind::Drums,
-                                   SynthEngineKind::Dx7, SynthEngineKind::Plaits, SynthEngineKind::Chop, SynthEngineKind::SoundFont};
+                                   SynthEngineKind::Dx7, SynthEngineKind::Plaits, SynthEngineKind::Vocal, SynthEngineKind::Chop,
+                                   SynthEngineKind::SoundFont};
   switch (g_runner.op++ % 10)
   {
     case 0: case 1: case 2: case 3:
@@ -1131,6 +1183,11 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
           CopyNote(result, "sample write failed");
           return false;
         }
+      }
+      if (scenario.variant == Variant::Vocal && !WriteVoicePack())
+      {
+        CopyNote(result, "voice write failed");
+        return false;
       }
       synth::ProjectData project = MakeProject(scenario.variant);
       if (scenario.kind == Kind::Worst)

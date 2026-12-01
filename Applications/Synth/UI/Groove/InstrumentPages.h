@@ -18,6 +18,7 @@ enum class SlotAction : std::uint8_t {
   SampleRecord,
   SamplePreview,
   SoundFont,  // SoundFont: the .sf2 file on the card whose patches the track plays
+  VoicePack,  // Vocal: the singer (the voice packs on the card)
 };
 
 // A GRID slot on an INSTR page: an engine parameter id, a "keys.*" keyboard setting, or an action.
@@ -48,6 +49,9 @@ enum class PageGraphic : std::uint8_t {
   PlaitsOsc,         // MACRO OSC: the model, what its three macro controls do and where they stand, OUT / AUX
   PlaitsGate,        // MACRO LPG: the low-pass gate over a note (held open, or struck)
   PlaitsMod,         // MACRO MOD: the internal envelope and how far it moves pitch, TIMBRE and MORPH
+  Sing,              // Vocal SING: a slur's glide and the vibrato coming in, as a pitch line
+  VocalAmp,          // Vocal AMP: the attack and the release
+  Lyric,             // Vocal LYRIC: the lyric on the GRID's 4 x 4 above the pads' word table
   DrumPads,
   FxChain,           // track insert chain and sends
   Chord,             // INSTR CHORD: the chord one key plays, on a keyboard

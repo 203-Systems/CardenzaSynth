@@ -27,6 +27,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     Sampler/user.ccpreset
     Drums/user.ccpreset
     Plaits/user.ccpreset       (MACRO on screen)
+    Vocal/user.ccpreset
     Wave/user.ccpreset
     Chop/user.ccpreset
     SoundFont/user.ccpreset
@@ -34,6 +35,8 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     <name>.wav                 samples, referenced by file name; any app may use them
   SoundFonts/
     <name>.sf2                 SoundFont files of the SoundFont engine, referenced by file name (put there by the user)
+  Voices/
+    <name>.vocal               the Vocal engine's voice packs: only read, put there by the user
   Session/
     autosave.ccproj            the working state (the autosave), in the project format
     autosave.txt               its generation, name, unsaved mark and the missing files seen
@@ -74,6 +77,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
 | `Presets/<engine>/user.ccpreset` | Text beginning with `CARDENZA_PRESETS 1 "<engine-id>"` | Preset format 1 |
 | `Samples/*.wav`, `Session/take-*.wav` | Mono PCM16 WAV | File names and project references stay valid |
 | `SoundFonts/*.sf2` | SoundFont 2 (`RIFF` / `sfbk`, version 2.x, 16-bit samples; `Library/Synth/Audio/SoundFont/Sf2File.h`) | Read only; the firmware never writes one. A file of any size: a track reads one patch of it into memory |
+| `Voices/*.vocal` | Binary, beginning with `NPVOCAL\0`, format 2 (the NullPerator tracker's packs converted from Famicaloid; `Library/Synth/Core/Engines/Vocal/VocalPack.h`) | Only read; up to 128 KB; a file that fails its checks is refused |
 | `Logs/log*.txt` | Text, one line per console line | Read by people |
 
 Storage protocol 2 describes the layout and how settings are kept; it does not version the project,
@@ -126,6 +130,16 @@ another name by older firmware has no engine file (its fallbacks play). An entry
 reader does not know stays the fallback it came with and is written back unchanged while that
 track is unchanged. A project without such tracks has no engine file (a stale one is removed when it
 is saved); RENAME moves it along. The demo in the image never has one.
+
+A vocal track (kind 6) names its voice pack in its entry's `"<sample>"` field (the file name in
+`Voices/`; empty for the built-in voice), never on a `.ccproj` `TRACK` line: its fallback is the HERA pad
+with no file, so an older firmware never takes a pack for a sample. Its own word and its lyric are
+parameters of the entry (`"voice.word"`, `"lyric.01"`..`"lyric.16"`, -1 an empty place). The word a
+step sings is a note of the step in the `.ccproj`'s patterns (a word key: MIDI note 0..2, the word =
+note × 127 + velocity − 1); an older firmware plays the patterns on the HERA pad, where note 0 (the
+first 127 words of a pack) is no note, and notes 1 and 2 (words past the 127th, packs that big only)
+are a pad at 9 Hz. A project whose pack is not in `Voices/` does not load; the autosave does, with the
+built-in voice until the card with the pack is back.
 
 ### Settings syntax
 
