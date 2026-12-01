@@ -338,10 +338,10 @@ SF2 和 Plaits 一样只在音频核上渲染、开销不按模型估：每条�
 
 | 位置 | 今天的做法 |
 |---|---|
-| 引擎种类 | `SynthEngineKind::SoundFont = 9`，屏幕上叫 SFONT、代码 SF2（`EngineShortName` / `EngineCode`）；引擎选择第二排第二格（FM7 HERA SAMPLE DRUMS / CHOP SFONT） |
+| 引擎种类 | `SynthEngineKind::SoundFont = 9`，屏幕上叫 SFONT、代码 SF2（`EngineShortName` / `EngineCode`）；引擎选择第二排第三格（按引擎编号排：FM7 HERA SAMPLE DRUMS / MACRO CHOP SFONT） |
 | 工程 | `.ccproj` 的 `TRACK` 行是旧固件能开的 HERA 音色（`juno.a11`，音色名是 patch 的名字，没有文件：`.sf2` 不是采样器能播的采样）；SoundFont 轨本身在引擎文件 `<名字>.ccx` 里，文件名在它的文件名字段（`EngineNamesFile`，只在引擎文件里出现）。0.2.1 / 0.2.2 打开就是一个 HERA 音色，打开再存回来还是 SoundFont 轨。没有引擎文件时是 HERA |
 | 渲染 | 和采样器、CHOP 走同一条路（`RenderSamplerVoicesNoLock`：增益斜坡、PAN、插入效果、发送、静音、电平表），`RendersOwnVoices` 包括它；8 个音加进一条整数总线，一块转一次 float（乘上这个音色的电平增益，见下） |
-| 预算 | 今天没有 Plaits，"实测的轨道"只有 SoundFont：`g_soundFontVoiceMicros`、`KeepSoundFontWithinBudgetNoLock`（至少块长的 35%）、`FadeSoundFontVoiceNoLock`，`RenderLoad` 在 AMY 轨和 SoundFont 轨里挑声部最多的。SoundFont 轨的音色载入不算重事件（`HeavyEvent`） |
+| 预算 | 和 MACRO（Plaits）轨共用一份"实测的轨道"预算（`OwnVoicesBudgeted`）：`g_ownVoiceMicros`、`KeepOwnVoicesWithinBudgetNoLock`（两种轨合起来至少块长的 35%）、`FadeOwnVoiceNoLock`（声部最多的那条轨让出自己的一个，MACRO 或 SoundFont），`RenderLoad` 在 AMY 轨和这些轨里挑声部最多的。SoundFont 轨的音色载入不算重事件（`HeavyEvent`） |
 | 后台读 | 和第 12 节一样（`Font::LoadLater`、票号、一个轨一个请求），另外：后台任务不挂卡、不报卡错（只看 `CardMounted`，卡错由界面线程在 `TakeLoaded` 里报，AGENT.md 的规则）；一次只建一个音色（`buildMutex`）；在一个正在响的引擎上恢复状态（音色浏览按 ESC 回到轨道自己的音色）也在后台读，新引擎（载入工程、自动保存）当场读 |
 | 共用 | 同一个文件再打开就是同一个字体对象（`OpenSoundFont` 记着打开的），刚读过的音色按位置记 4 个（弱引用）：几条轨同一个音色只占一份内存；同一个工程再载入一次时新引擎直接用旧引擎正在用的那份，不读卡、不多占内存。载入别的工程时，新工程不用的旧音色先放掉（`LetGoOfPatch`，输出静着，音频当场放手），再读新的：两份不用同时放得下 |
 | 试听 | 音色浏览滚动时试听：音色在后台读，试听的音等它读完再响（`PresetAudition::waitsForPatch`），读不到就不响；浏览的底行写 LOADING PATCH |

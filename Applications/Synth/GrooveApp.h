@@ -43,7 +43,12 @@ public:
   std::uint32_t loggedShedVoices_ = 0;
 
   // Tests replace the wall clock to make hold and repeat timing deterministic.
-  void UseClock(std::uint32_t (*clock)()) { clock_ = clock; }
+  // The app's clock (tests give theirs); the sampler's previews follow it too.
+  void UseClock(std::uint32_t (*clock)())
+  {
+    clock_ = clock;
+    sampler_.UseClock(clock);
+  }
   // Tests stand in for the device heap (free bytes, largest free block) to run out of memory on
   // purpose; nullptr is the real heap (unlimited on the host).
   using HeapProbe = void (*)(std::size_t& freeBytes, std::size_t& largestBlock);
@@ -87,6 +92,7 @@ public:
   float TrackActivity(std::size_t track) const override;
   float OutputPeak() const override;
   std::int32_t ChopPlayhead(std::size_t track) const override;
+  int PlaitsVoices(std::size_t track) const override;
   void SetMasterFx(std::size_t param, int value) override;
   int MasterFx(std::size_t param) const override;
   float FxReturnLevel(std::size_t bus) const override;
@@ -241,6 +247,9 @@ private:
   HeapProbe heapProbe_ = nullptr;
   // By SynthEngineKind: the most an engine of the kind gave back when destroyed (0 = none yet).
   std::array<std::size_t, synth::kSynthEngineKindCount> engineBytes_{};
+  // Each track's MACRO voices as last looked at (PlaitsVoices), to say a change in the log once.
+  std::array<std::int8_t, synth::kSynthTrackCount> plaitsVoices_{};
+  void CheckPlaitsVoices();
   synth::SynthRack rack_;
   synth::SamplerManager sampler_;
   synth::SynthSequencer sequencer_;

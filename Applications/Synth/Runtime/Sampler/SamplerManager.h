@@ -38,6 +38,10 @@ public:
 
   void OnTrackEngineChanged(std::size_t trackIndex, SynthEngineKind kind);
   void Tick();
+  // The clock a preview's cursor and end follow, in milliseconds (the app's: GrooveApp::UseClock gives
+  // tests their own, so a preview lasts as many of their frames whatever the host's load); null for
+  // the steady clock.
+  void UseClock(std::uint32_t (*clock)()) { clock_ = clock; }
 
   int RecordGainDb() const { return recordGainDb_; }
   void SetRecordGainDb(int gainDb);
@@ -85,6 +89,8 @@ public:
   bool ApplySample(std::size_t trackIndex, const PreparedSample& sample);
 
 private:
+  std::uint32_t NowMs() const;
+  std::uint32_t (*clock_)() = nullptr;
   struct TrackState {
     SamplerTrackUiState ui;
     audio::SharedSampleBuffer draftFrames;
@@ -106,7 +112,8 @@ private:
     bool isSampler = false;
     bool chop = false;  // the chop: a file on the card gets an overview for its pages (BuildOverview)
     std::uint8_t previewNote = 60;
-    std::chrono::steady_clock::time_point previewTickAt{};
+    std::uint32_t previewTickAtMs = 0;  // the clock (NowMs) when the preview's cursor last moved
+    bool previewTicking = false;        // previewTickAtMs is set
   };
 
   static constexpr std::size_t kOverviewBins = 256;

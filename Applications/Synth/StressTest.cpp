@@ -76,7 +76,8 @@ struct Result {
   std::uint16_t lostUnheard;  // notes left out before they sounded: a note missing
   std::uint16_t lostStolen;   // held notes whose voice a newer one took (the track's voices all held)
   std::uint16_t dx7Us, junoUs, drumsUs, overheadUs;  // the budget's model at the end
-  std::uint16_t sf2Us;  // a voice of the dearest SoundFont track (0: none)
+  std::uint16_t macroUs;  // a voice of the dearest MACRO track (0: none)
+  std::uint16_t sf2Us;    // a voice of the dearest SoundFont track (0: none)
   std::uint16_t scalePercent;
   std::uint16_t uiMaxMs;
   std::uint16_t uiDrops;
@@ -100,7 +101,7 @@ constexpr std::uint32_t kMagic = 0x53545232u;  // "STR2": Result gained the Soun
 RTC_NOINIT_ATTR Persist g_persist;
 
 enum class Kind : std::uint8_t { Idle, Fixture, Generated, Card, LiveOps, UiStorm, Worst };
-enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, SoundFont };
+enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, Macro, SoundFont };
 
 struct Scenario {
   std::string name;
@@ -108,6 +109,9 @@ struct Scenario {
   Variant variant = Variant::None;
   std::string project;  // what it loads
   std::uint32_t seconds = 20;
+  // More voices than the device can render, on purpose: held notes the budget fades are polyphony giving
+  // way, not a failure; the timing still must hold.
+  bool overload = false;
 };
 
 std::uint32_t BuildId()
@@ -136,6 +140,7 @@ std::string ProjectName(Variant variant)
     case Variant::FxMax: return std::string(kPrefix) + "FXMAX";
     case Variant::MaxPatterns: return std::string(kPrefix) + "MAX";
     case Variant::Chop: return std::string(kPrefix) + "CHOP";
+    case Variant::Macro: return std::string(kPrefix) + "MACRO";
     case Variant::SoundFont: return std::string(kPrefix) + "SF2";
     case Variant::None: break;
   }
@@ -310,6 +315,26 @@ synth::ProjectData MakeProject(Variant variant)
       bpm = 140;
       break;
     }
+    case Variant::Macro:
+    {
+      // Four MACRO tracks of the dearest models on the host (2-op FM, the harmonic oscillator, particle
+      // noise, the filtered analog waves; Library/Synth/Audio/Plaits) in chords that overlap: more voices
+      // than the audio core can render. MACRO voices render on that core alone, after AMY's, and only
+      // the budget keeps them in time (KeepOwnVoicesWithinBudgetNoLock, shared with the SoundFont
+      // tracks): the busiest track fades its own, tails first, never the last, and the timing must hold. `macro` in the result is what a voice of
+      // the dearest track cost; held notes lost here are the budget at work (polyphony gives way), the
+      // underruns and late pulses must stay 0. Saved and loaded through the engine file (<name>.ccx).
+      tracks[0] = TrackSpec{SynthEngineKind::Plaits, "plaits.bell", "", 4, 4, 96, 48};
+      tracks[1] = TrackSpec{SynthEngineKind::Plaits, "plaits.organ", "", 3, 2, 48, 55};
+      tracks[2] = TrackSpec{SynthEngineKind::Plaits, "plaits.particle", "", 3, 4, 96, 60};
+      tracks[3] = TrackSpec{SynthEngineKind::Plaits, "plaits.vcf", "", 2, 1, 12, 36};
+      tracks[0].reverb = 70;
+      tracks[2].reverb = 50;
+      tracks[3].delay = 50;
+      tracks[3].drive = 30;
+      bpm = 120;
+      break;
+    }
     case Variant::SoundFont:
     {
       // Four SoundFont tracks of the stress font (two regions a note, the pad's filter moving): a chord
@@ -433,6 +458,8 @@ std::vector<Scenario> BuildScenarios()
   add("arps-1/32", Kind::Generated, Variant::Arps, 25);
   add("sampler", Kind::Generated, Variant::Sampler, 25);
   add("chop", Kind::Generated, Variant::Chop, 30);
+  add("macro", Kind::Generated, Variant::Macro, 30);
+  if (!list.empty() && list.back().name == "macro") list.back().overload = true;
   add("sf2", Kind::Generated, Variant::SoundFont, 30);
   add("fx-max", Kind::Generated, Variant::FxMax, 25);
   add("max-patterns", Kind::Generated, Variant::MaxPatterns, 25);
@@ -606,11 +633,11 @@ void PrintResult(std::size_t index)
   const Result& r = g_persist.results[index];
   static const char* const kStates[] = {"not run", "running", "done", "RESTARTED"};
   std::printf("stress: %2u %-18s %-9s %s render %u/%u us under %u | notes lost: held %u unheard %u stolen %u (tails %u) | ui max %u ms drops %u | "
-              "seq late %u us n %u | ram min %u KB psram %u KB | op %u ms under %u | voice us dx7 %u juno %u drums %u sf2 %u, other %u, scale %u%% | %s\n",
+              "seq late %u us n %u | ram min %u KB psram %u KB | op %u ms under %u | voice us dx7 %u juno %u drums %u macro %u sf2 %u, other %u, scale %u%% | %s\n",
               static_cast<unsigned>(index), index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", kStates[r.state & 3],
               r.state == 2 ? (r.ok ? "ok  " : "FAIL") : "    ", r.avgRenderUs, r.maxRenderUs, r.underruns, r.lostHeld, r.lostUnheard, r.lostStolen,
               r.lostTails, r.uiMaxMs, r.uiDrops, r.seqLatestUs, r.seqLate, r.ramMinKb, r.psramMinKb, r.opMaxMs, r.opUnderruns, r.dx7Us, r.junoUs,
-              r.drumsUs, r.sf2Us, r.overheadUs, r.scalePercent, r.note);
+              r.drumsUs, r.macroUs, r.sf2Us, r.overheadUs, r.scalePercent, r.note);
 }
 
 // The community presence service (Device::Community): whether the board was online in the community
@@ -840,10 +867,10 @@ void PrintShortResult(std::size_t index)
 {
   const Result& r = g_persist.results[index];
   static const char* const kStates[] = {"-", "running", "done", "RESTARTED"};
-  std::printf("stress: S %2u %-14s %s %s avg %u max %u under %u held %u unheard %u stolen %u ui %u late %u ram %u dx7 %u juno %u sf2 %u\n",
+  std::printf("stress: S %2u %-14s %s %s avg %u max %u under %u held %u unheard %u stolen %u ui %u late %u ram %u dx7 %u juno %u macro %u sf2 %u\n",
               static_cast<unsigned>(index), index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", kStates[r.state & 3],
               r.state == 2 ? (r.ok ? "ok" : "FAIL") : "-", r.avgRenderUs, r.maxRenderUs, r.underruns, r.lostHeld, r.lostUnheard, r.lostStolen,
-              r.uiMaxMs, r.seqLatestUs, r.ramMinKb, r.dx7Us, r.junoUs, r.sf2Us);
+              r.uiMaxMs, r.seqLatestUs, r.ramMinKb, r.dx7Us, r.junoUs, r.macroUs, r.sf2Us);
 }
 
 void FinishWindow(GrooveApp& app, std::size_t index)
@@ -867,6 +894,7 @@ void FinishWindow(GrooveApp& app, std::size_t index)
   result.dx7Us = Cap16(static_cast<std::uint32_t>(model.dx7Micros));
   result.junoUs = Cap16(static_cast<std::uint32_t>(model.junoMicros));
   result.drumsUs = Cap16(static_cast<std::uint32_t>(model.drumsMicros));
+  result.macroUs = Cap16(static_cast<std::uint32_t>(model.plaitsMicros));
   result.sf2Us = Cap16(static_cast<std::uint32_t>(model.soundFontMicros));
   result.overheadUs = Cap16(static_cast<std::uint32_t>(model.overheadMicros));
   result.scalePercent = Cap16(static_cast<std::uint32_t>(model.budgetScale * 100.0f));
@@ -882,7 +910,8 @@ void FinishWindow(GrooveApp& app, std::size_t index)
   // Passing: nothing a user hears or sees go wrong while it plays.
   // Let-go tails fading early are polyphony giving way, which is allowed; a note that was played and
   // not heard is not (stolen voices are the tracks' voice count, reported apart).
-  result.ok = result.underruns == 0 && result.seqLate == 0 && result.uiMaxMs < 250 && result.ramMinKb >= 12 && result.lostHeld == 0 &&
+  const bool overload = index < g_runner.scenarios.size() && g_runner.scenarios[index].overload;
+  result.ok = result.underruns == 0 && result.seqLate == 0 && result.uiMaxMs < 250 && result.ramMinKb >= 12 && (overload || result.lostHeld == 0) &&
                       result.lostUnheard == 0 && result.note[0] == 0
                   ? 1
                   : 0;
@@ -933,15 +962,21 @@ void KeyStorm(GrooveApp& app, std::uint32_t now)
 void LiveOperation(GrooveApp& app)
 {
   std::string message;
-  // A SoundFont track takes the first font on the card (the stress font, SetUp) and reads its patch.
-  const SynthEngineKind cycle[] = {SynthEngineKind::Juno, SynthEngineKind::Sampler, SynthEngineKind::Drums, SynthEngineKind::Dx7, SynthEngineKind::Chop,
-                                   SynthEngineKind::SoundFont};
-  constexpr std::uint32_t kCycle = sizeof(cycle) / sizeof(cycle[0]);
+  // Every engine in turn, round after round: a MACRO track is set up with its four voices (their memory
+  // and every model) by the audio thread while the others play; a SoundFont track takes the first font
+  // on the card (the stress font, SetUp) and reads its patch.
+  const SynthEngineKind cycle[] = {SynthEngineKind::Juno, SynthEngineKind::Sampler, SynthEngineKind::Drums, SynthEngineKind::Dx7,
+                                   SynthEngineKind::Plaits, SynthEngineKind::Chop, SynthEngineKind::SoundFont};
   switch (g_runner.op++ % 10)
   {
     case 0: case 1: case 2: case 3:
-      Operation([&] { (void)app.SwitchEngine(3, cycle[(g_runner.op - 1) % kCycle], message); });
+    {
+      // The engine switches so far: four of every ten operations (op % the engines alone skips some of
+      // them for good when their count divides ten).
+      const std::uint32_t switches = (g_runner.op - 1) / 10 * 4 + (g_runner.op - 1) % 10;
+      Operation([&] { (void)app.SwitchEngine(3, cycle[switches % (sizeof(cycle) / sizeof(cycle[0]))], message); });
       break;
+    }
     case 4:
       Operation([&] {
         if (synth::ISynthEngine* engine = app.Engine(2))

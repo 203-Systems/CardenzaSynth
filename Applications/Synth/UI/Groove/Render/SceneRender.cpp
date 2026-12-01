@@ -1,6 +1,7 @@
 #include "Applications/Synth/UI/Groove/Render/GrooveRenderer.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -11,6 +12,7 @@
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
+#include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Applications/Synth/UI/Groove/Render/Effects.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
 #include "Applications/Synth/UI/Groove/Render/Widgets.h"
@@ -272,6 +274,9 @@ void DrawVoice(Gfx& g, const Controller& controller, Animator& animator, const R
   }
   else if (host.EngineKind(state.track) != synth::SynthEngineKind::Drums)
   {
+    // A MACRO track names its model first: the same preset name can sit on any of them.
+    if (host.EngineKind(state.track) == synth::SynthEngineKind::Plaits && engine != nullptr)
+      x = g.Text(x + 6, infoY, engine->DescribeParameterValue("osc.model"), kInk);
     const KeyboardSettings& keys = state.keyboard;
     std::string detail = std::string(kLayoutNames[static_cast<std::size_t>(keys.layout)]);
     if (keys.layout != KeyboardLayout::Piano) detail += std::string(" ") + kNoteNames[static_cast<std::size_t>(keys.root)];
@@ -538,6 +543,232 @@ void DrawChopFile(Gfx& g, const Controller& controller, Animator& animator, bool
   }
 }
 
+// MACRO (Plaits): what each model is and what its three macro controls and its AUX output do there
+// (Library/third_party/eurorack/plaits/dsp/engine*/*_engine.cc), for the OSC page. Words of at most
+// eight letters: they share a line with the control's tag and its bar.
+struct PlaitsModelText {
+  const char* what;
+  const char* harmonics;
+  const char* timbre;
+  const char* morph;
+  const char* aux;
+};
+constexpr std::array<PlaitsModelText, synth::kPlaitsModelCount> kPlaitsModelTexts{{
+    {"ANALOG WAVES + FILTER", "RESO", "CUTOFF", "SHAPE", "HIGHPASS"},
+    {"PHASE DISTORTION", "RATIO", "AMOUNT", "ASYM", "UNSYNCED"},
+    {"6-OP FM BANK A", "PATCH", "BRIGHT", "ENVELOPE", "= OUT"},
+    {"6-OP FM BANK B", "PATCH", "BRIGHT", "ENVELOPE", "= OUT"},
+    {"6-OP FM BANK C", "PATCH", "BRIGHT", "ENVELOPE", "= OUT"},
+    {"WAVE TERRAIN", "TERRAIN", "RADIUS", "OFFSET", "SINE"},
+    {"STRING MACHINE", "CHORD", "FILTER", "WAVES", "RIGHT"},
+    {"CHIPTUNE ARPEGGIO", "CHORD", "ARP", "PULSE", "BASS"},
+    {"PAIR OF ANALOG WAVES", "DETUNE", "SQUARE", "SAW", "SYNC"},
+    {"WAVESHAPER + FOLDER", "CURVE", "FOLD", "ASYM", "FOLD 2"},
+    {"2-OPERATOR FM", "RATIO", "INDEX", "FEEDBACK", "SUB"},
+    {"GRANULAR FORMANTS", "RATIO", "FORMANT", "WIDTH", "FILTERED"},
+    {"HARMONIC OSCILLATOR", "BUMPS", "CENTER", "PEAK", "DRAWBAR"},
+    {"WAVETABLE", "BANK", "ROW", "COLUMN", "LO-FI"},
+    {"CHORDS", "CHORD", "INVERT", "WAVES", "ROOT"},
+    {"VOWELS AND SPEECH", "BANK", "SPECIES", "PHONEME", "SOURCE"},
+    {"GRANULAR CLOUD", "SPREAD", "DENSITY", "GRAIN", "SINES"},
+    {"FILTERED NOISE", "LP > HP", "CLOCK", "RESO", "2 BANDS"},
+    {"PARTICLE NOISE", "RANDOM", "DENSITY", "FILTER", "DUST"},
+    {"INHARMONIC STRING", "MATERIAL", "BRIGHT", "DECAY", "EXCITER"},
+    {"MODAL RESONATOR", "MATERIAL", "BRIGHT", "DECAY", "EXCITER"},
+    {"ANALOG BASS DRUM", "PUNCH", "TONE", "DECAY", "SYNTH"},
+    {"ANALOG SNARE DRUM", "SNAPPY", "TONE", "DECAY", "SYNTH"},
+    {"ANALOG HI-HAT", "NOISE", "TONE", "DECAY", "RING"},
+}};
+
+int PlaitsModel(const synth::ISynthEngine* engine)
+{
+  return std::clamp(EngineRaw(engine, "osc.model", 8), 0, static_cast<int>(synth::kPlaitsModelCount) - 1);
+}
+
+// MACRO OSC: what the model is (and how many voices the track got), its three macro controls as bars
+// with what each does in this model, and how much of the AUX output is in the sound. The bars take the
+// colour of activity while the track sounds.
+void DrawPlaitsOsc(Gfx& g, const Controller& controller, Animator& animator, const Rect& area)
+{
+  const Host& host = controller.HostView();
+  const std::size_t track = controller.State().track;
+  const auto* engine = host.Engine(track);
+  const PlaitsModelText& text = kPlaitsModelTexts[static_cast<std::size_t>(PlaitsModel(engine))];
+  const int voices = host.PlaitsVoices(track);
+  const std::string room = voices < 0 ? std::string("NO MEMORY") : voices > 0 ? std::to_string(voices) + (voices == 1 ? " VOICE" : " VOICES") : std::string();
+  const int roomWidth = room.empty() ? 0 : Gfx::Measure(room);
+  g.TextFit(area.x + 2, area.y, area.width - roomWidth - 10, text.what, kInk);
+  if (!room.empty()) g.Text(area.x + area.width - roomWidth - 2, area.y, room, voices < 0 ? kRec : kFaint);
+  struct Row { const char* tag; const char* meaning; const char* id; };
+  const std::array<Row, 3> rows{{{"HARM", text.harmonics, "osc.harmonics"}, {"TIMBRE", text.timbre, "osc.timbre"}, {"MORPH", text.morph, "osc.morph"}}};
+  const Color live = host.TrackActivity(track) > 0.02f ? kTab : kInk;
+  constexpr int kMeaningX = 44;
+  constexpr int kBarX = 98;
+  for (std::size_t index = 0; index < rows.size(); ++index)
+  {
+    const int y = area.y + 11 + static_cast<int>(index) * 10;
+    g.Text(area.x + 2, y, rows[index].tag, kDim);
+    g.Text(area.x + kMeaningX, y, rows[index].meaning, kInk);
+    widgets::LevelBar(g, Rect{area.x + kBarX, y + 1, area.width - kBarX - 2, 5}, Glide(animator, track, engine, rows[index].id, 0.5f), live, kFaint);
+  }
+  // OUT and AUX, mixed by the slider (0 OUT alone, 127 AUX alone); AUX says what it is in this model.
+  const int mixY = area.y + 42;
+  const std::string aux = std::string("AUX ") + text.aux;
+  const int auxX = area.x + area.width - Gfx::Measure(aux) - 2;
+  g.Text(area.x + 2, mixY, "OUT", kDim);
+  g.Text(auxX, mixY, "AUX", kDim);
+  g.Text(auxX + Gfx::Measure("AUX "), mixY, text.aux, kInk);
+  const Rect balance{area.x + 26, mixY + 1, auxX - (area.x + 26) - 6, 5};
+  g.Dither(balance, kFaint, 4);
+  g.VLine(balance.x + balance.width / 2, balance.y + 1, balance.height - 2, kDim);
+  const int knob = balance.x + static_cast<int>(std::lround(Glide(animator, track, engine, "osc.aux") * static_cast<float>(balance.width - 5)));
+  g.Fill(Rect{knob, balance.y - 1, 5, 7}, kInk);
+}
+
+// The gate's (or the model's own) envelope over a note: `times` and `levels` as widgets::Envelope takes
+// them, the key held for the first `keyFraction` of it (0: a strike, the key's length does not count).
+void DrawPlaitsNote(Gfx& g, const Rect& graph, const std::array<float, 5>& times, const std::array<float, 5>& levels, float keyFraction,
+                    Color color, float activity, std::uint32_t now)
+{
+  widgets::Envelope(g, graph, times, levels, color);
+  // The key under it: held through the bar, or a strike at the start.
+  const int keyY = graph.y + graph.height + 5;
+  g.Text(graph.x, keyY - 2, "KEY", kDim);
+  const int keyX = graph.x + Gfx::Measure("KEY") + 4;
+  const int keyRight = graph.x + graph.width;
+  g.DottedHLine(keyX, keyY + 1, keyRight - keyX, kFaint);
+  if (keyFraction > 0.0f)
+    g.Fill(Rect{keyX, keyY, std::max(2, static_cast<int>(keyFraction * static_cast<float>(keyRight - graph.x)) - (keyX - graph.x)), 3}, kDim);
+  else g.Fill(Rect{keyX, keyY - 1, 2, 5}, kDim);
+  // While the track sounds, a play head runs along it.
+  if (activity > 0.02f)
+  {
+    const float position = std::fmod(static_cast<float>(now) / 900.0f, 1.0f);
+    g.VLine(graph.x + static_cast<int>(position * static_cast<float>(graph.width)), graph.y, graph.height, kTab);
+  }
+}
+
+// MACRO LPG: Plaits' low-pass gate over a note, held open by the key (GATE: ATTACK up, DECAY after the
+// key goes up) or struck (PING: DECAY is all of it). A model with an envelope of its own leaves the gate
+// out: the page says so and draws what that model does instead, dimmed.
+void DrawPlaitsGate(Gfx& g, const Controller& controller, Animator& animator, const Rect& area)
+{
+  const Host& host = controller.HostView();
+  const std::size_t track = controller.State().track;
+  const auto* engine = host.Engine(track);
+  const int model = PlaitsModel(engine);
+  const bool ping = EngineRaw(engine, "lpg.mode") == synth::kPlaitsEnvelopePing;
+  const float attack = Glide(animator, track, engine, "lpg.attack");
+  const float decay = Glide(animator, track, engine, "lpg.decay", 0.5f);
+  const float colour = Glide(animator, track, engine, "lpg.colour", 0.5f);
+  const float activity = host.TrackActivity(track);
+  const Rect graph{area.x + 2, area.y + 20, area.width - 4, area.height - 30};
+  // A held note: up by ATTACK, open while held, closed by DECAY. A strike: DECAY all of it.
+  const std::array<float, 5> heldTimes{{0.03f + attack, 0.02f, 0.02f, 0.45f, 0.06f + decay}};
+  const std::array<float, 5> heldLevels{{1.0f, 1.0f, 1.0f, 1.0f, 0.0f}};
+  const std::array<float, 5> struckTimes{{0.02f, 0.02f, 0.08f + decay, 0.45f, 0.02f}};
+  const std::array<float, 5> struckLevels{{1.0f, 1.0f, 0.0f, 0.0f, 0.0f}};
+  const auto keyHeld = [](const std::array<float, 5>& times) {
+    float total = 0.0f, held = 0.0f;
+    for (std::size_t index = 0; index < times.size(); ++index)
+    {
+      total += std::max(0.02f, times[index]);
+      if (index < 4) held += std::max(0.02f, times[index]);
+    }
+    return held / total;
+  };
+  if (synth::PlaitsModelHasOwnEnvelope(model))
+  {
+    // In GATE mode a key let go damps these (the chip's voices in both modes): DECAY is that release.
+    const bool damps = model == 7 || (model >= 19 && !ping);
+    const char* how = model <= 4 ? "PATCH ENVELOPES FOLLOW THE KEY" : model == 7 ? "ENVELOPE: MOD TIMBRE; KEY UP DAMPS"
+                                                                     : damps ? "KEY UP DAMPS IT AT DECAY'S RATE" : "IT RINGS OUT: MORPH IS ITS DECAY";
+    g.TextFit(area.x + 2, area.y, area.width - 4, std::string(synth::kPlaitsModelNames[static_cast<std::size_t>(model)]) + ": OWN ENVELOPE, NO GATE", kInk);
+    g.TextFit(area.x + 2, area.y + 9, area.width - 4, how, kDim);
+    if (model <= 4) DrawPlaitsNote(g, graph, {{0.04f, 0.12f, 0.1f, 0.4f, 0.3f}}, {{1.0f, 0.7f, 0.6f, 0.6f, 0.0f}}, 0.66f, kDim, activity, animator.Now());
+    else if (damps) DrawPlaitsNote(g, graph, {{0.02f, 0.3f, 0.12f, 0.02f, 0.04f + 0.3f * decay}}, {{1.0f, 0.45f, 0.3f, 0.3f, 0.0f}}, 0.7f, kDim, activity, animator.Now());
+    else DrawPlaitsNote(g, graph, {{0.02f, 0.3f, 0.4f, 0.2f, 0.02f}}, {{1.0f, 0.4f, 0.1f, 0.0f, 0.0f}}, 0.0f, kDim, activity, animator.Now());
+    return;
+  }
+  g.Text(area.x + 2, area.y, ping ? "PING: EACH NOTE STRIKES THE GATE" : "GATE: OPEN WHILE THE KEY IS HELD", kInk);
+  // COLOUR: how much of the gate is a filter (closing, it darkens) and how much a plain amplifier.
+  const int colourY = area.y + 9;
+  g.Text(area.x + 2, colourY, "FILTER", kDim);
+  const int vcaX = area.x + area.width - Gfx::Measure("VCA") - 2;
+  g.Text(vcaX, colourY, "VCA", kDim);
+  const Rect colourBar{area.x + 2 + Gfx::Measure("FILTER") + 6, colourY + 1, vcaX - (area.x + 2 + Gfx::Measure("FILTER") + 6) - 6, 5};
+  g.Dither(colourBar, kFaint, 4);
+  const int knob = colourBar.x + static_cast<int>(std::lround(colour * static_cast<float>(colourBar.width - 5)));
+  g.Fill(Rect{knob, colourBar.y - 1, 5, 7}, kInk);
+  if (ping) DrawPlaitsNote(g, graph, struckTimes, struckLevels, 0.0f, kInk, activity, animator.Now());
+  else DrawPlaitsNote(g, graph, heldTimes, heldLevels, keyHeld(heldTimes), kInk, activity, animator.Now());
+}
+
+// MACRO MOD: the internal envelope (struck at every note, its length DECAY's) and how far it moves
+// pitch, TIMBRE and MORPH, either way: each row draws the control's way over a note, from where the
+// envelope throws it back to its knob (TIMBRE's and MORPH's on OSC; the note's pitch, the middle),
+// the swing filled in. Plaits' attenuverters are gentle near the middle (voice.cc, ApplyModulations),
+// and so is the drawing. Two models read two of them as something else.
+void DrawPlaitsMod(Gfx& g, const Controller& controller, Animator& animator, const Rect& area)
+{
+  const Host& host = controller.HostView();
+  const std::size_t track = controller.State().track;
+  const auto* engine = host.Engine(track);
+  const int model = PlaitsModel(engine);
+  const float decay = Glide(animator, track, engine, "lpg.decay", 0.5f);
+  const char* line = model == 15 ? "SPEECH: PROSODY / TIMBRE / SPEED" : model == 7 ? "CHIP: TIMBRE SETS ITS ENVELOPE" : "ENV > PITCH / TIMBRE / MORPH";
+  g.TextFit(area.x + 2, area.y, area.width - 4, line, kDim);
+  struct Row { const char* tag; const char* amount; const char* base; };
+  const std::array<Row, 3> rows{{{"PITCH", "mod.frequency", nullptr}, {"TIMBRE", "mod.timbre", "osc.timbre"}, {"MORPH", "mod.morph", "osc.morph"}}};
+  const float activity = host.TrackActivity(track);
+  const float sweep = activity > 0.02f ? std::fmod(static_cast<float>(animator.Now()) / 900.0f, 1.0f) : -1.0f;
+  // The envelope's time constant across a lane: a click at DECAY 0, most of the lane at its top.
+  const float length = 0.03f + 0.6f * decay * decay;
+  constexpr int kGraphX = 44;
+  const int rowHeight = (area.height - 12) / 3;
+  for (std::size_t index = 0; index < rows.size(); ++index)
+  {
+    const Row& row = rows[index];
+    const Rect lane{area.x + kGraphX, area.y + 11 + static_cast<int>(index) * rowHeight, area.width - kGraphX - 2, rowHeight - 4};
+    const float amount = Glide(animator, track, engine, row.amount, 0.5f) * 2.0f - 1.0f;
+    const float shaped = amount * std::max(std::fabs(amount) - 0.05f, 0.05f) * 1.05f;
+    const bool moves = std::fabs(amount) > 0.01f;
+    g.Text(area.x + 2, lane.y + 1, row.tag, kDim);
+    g.Text(area.x + 2, lane.y + 10, engine != nullptr ? engine->DescribeParameterValue(row.amount) : std::string("0"), moves ? kInk : kFaint);
+    g.Dither(lane, kShade, 4);
+    const float base = row.base != nullptr ? Glide(animator, track, engine, row.base, 0.5f) : 0.5f;
+    const auto toY = [&](float value01) { return lane.y + lane.height - 1 - static_cast<int>(std::clamp(value01, 0.0f, 1.0f) * static_cast<float>(lane.height - 1)); };
+    const int baseY = toY(base);
+    g.DottedHLine(lane.x, baseY, lane.width, kFaint);
+    int previousY = baseY;
+    for (int column = 0; column < lane.width; ++column)
+    {
+      const float t = static_cast<float>(column) / static_cast<float>(lane.width - 1);
+      const float envelope = std::exp(-t / length);
+      // Pitch: up to four octaves either way at full depth, on the envelope squared (as voice.cc);
+      // TIMBRE and MORPH: from the knob by the envelope, within their range.
+      const float value01 = row.base == nullptr ? 0.5f + 0.5f * shaped * envelope * envelope : base + shaped * envelope;
+      const int y = toY(value01);
+      if (y != baseY) g.Dither(Rect{lane.x + column, std::min(y, baseY), 1, std::abs(y - baseY) + 1}, kInk, kDitherFill);
+      g.VLine(lane.x + column, std::min(previousY, y), std::abs(previousY - y) + 1, moves ? kInk : kFaint);
+      previousY = y;
+    }
+    // How far it goes at the strike: semitones for the pitch, knob values for the others.
+    if (moves)
+    {
+      char reach[24];
+      if (row.base == nullptr) std::snprintf(reach, sizeof(reach), "%+.1f ST", static_cast<double>(shaped * 48.0f));
+      else
+        std::snprintf(reach, sizeof(reach), "%d > %d", static_cast<int>(std::lround(base * 127.0f)),
+                      static_cast<int>(std::lround(std::clamp(base + shaped, 0.0f, 1.0f) * 127.0f)));
+      const int width = Gfx::Measure(reach);
+      g.Fill(Rect{lane.x + lane.width - width - 3, lane.y, width + 3, 8}, kBlack);
+      g.Text(lane.x + lane.width - width - 1, lane.y + 1, reach, kDim);
+    }
+    if (sweep >= 0.0f) g.VLine(lane.x + static_cast<int>(sweep * static_cast<float>(lane.width - 1)), lane.y, lane.height, kTab);
+  }
+}
+
 void DrawGraphic(Gfx& g, const Controller& controller, Animator& animator, const InstrumentPage& page)
 {
   const Host& host = controller.HostView();
@@ -790,6 +1021,15 @@ void DrawGraphic(Gfx& g, const Controller& controller, Animator& animator, const
     case PageGraphic::ChopFile:
     case PageGraphic::ChopSlice:
       DrawChopFile(g, controller, animator, page.graphic == PageGraphic::ChopSlice, area, true);
+      break;
+    case PageGraphic::PlaitsOsc:
+      DrawPlaitsOsc(g, controller, animator, area);
+      break;
+    case PageGraphic::PlaitsGate:
+      DrawPlaitsGate(g, controller, animator, area);
+      break;
+    case PageGraphic::PlaitsMod:
+      DrawPlaitsMod(g, controller, animator, area);
       break;
     case PageGraphic::None:
     default:

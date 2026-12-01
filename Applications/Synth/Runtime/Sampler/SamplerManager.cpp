@@ -332,7 +332,7 @@ void SamplerManager::Tick()
     }
   }
 
-  const auto now = std::chrono::steady_clock::now();
+  const std::uint32_t now = NowMs();
   for (std::size_t trackIndex = 0; trackIndex < tracks_.size(); ++trackIndex)
   {
     TrackState& state = tracks_[trackIndex];
@@ -350,21 +350,21 @@ void SamplerManager::Tick()
       continue;
     }
 
-    if (state.previewTickAt == std::chrono::steady_clock::time_point{})
+    if (!state.previewTicking)
     {
-      state.previewTickAt = now;
+      state.previewTickAtMs = now;
+      state.previewTicking = true;
       continue;
     }
 
-    const auto elapsed = now - state.previewTickAt;
-    const auto elapsedFrames = static_cast<std::uint32_t>(
-        (std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count() * state.ui.sampleRate) / 1000000);
+    const std::uint32_t elapsedMs = now - state.previewTickAtMs;
+    const auto elapsedFrames = static_cast<std::uint32_t>(static_cast<std::uint64_t>(elapsedMs) * state.ui.sampleRate / 1000);
     if (elapsedFrames == 0)
     {
       continue;
     }
 
-    state.previewTickAt = now;
+    state.previewTickAtMs = now;
     state.ui.previewCursorFrame = std::min(previewEndFrame, state.ui.previewCursorFrame + elapsedFrames);
     if (state.ui.previewCursorFrame >= previewEndFrame)
     {
@@ -688,7 +688,8 @@ bool SamplerManager::PreviewCurrentSample(std::size_t trackIndex, std::uint8_t r
   state.ui.previewing = true;
   state.ui.previewCursorFrame = state.ui.trimStartFrame;
   state.previewNote = rootNote;
-  state.previewTickAt = std::chrono::steady_clock::now();
+  state.previewTickAtMs = NowMs();
+  state.previewTicking = true;
   audio::NoteOn(trackIndex, rootNote, 127);
   return true;
 }
@@ -1037,7 +1038,14 @@ void SamplerManager::StopPreview(std::size_t trackIndex, TrackState& state)
 
   audio::NoteOff(trackIndex, state.previewNote);
   state.ui.previewing = false;
-  state.previewTickAt = std::chrono::steady_clock::time_point{};
+  state.previewTicking = false;
+}
+
+std::uint32_t SamplerManager::NowMs() const
+{
+  if (clock_ != nullptr) return clock_();
+  using namespace std::chrono;
+  return static_cast<std::uint32_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
 }
 
 void SamplerManager::SyncAudioSample(std::size_t trackIndex, const TrackState& state)

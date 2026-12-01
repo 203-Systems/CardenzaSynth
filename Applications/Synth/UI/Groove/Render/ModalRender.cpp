@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 
@@ -184,8 +185,6 @@ void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)
 
 void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
 {
-  static constexpr std::array<const char*, 6> kDetails{{"6-OPERATOR FM", "ANALOG POLY", "SAMPLE PLAYER", "808 DRUM KIT", "SLICED SAMPLE",
-                                                        "SOUNDFONT (.SF2) PLAYER"}};
   // Four to a row, each tile on its GRID key; what the one under the cursor is, and the warning, below.
   const std::size_t shown = std::min(modal.items.size(), kGridCount - 2 * kGridColumns);
   const std::size_t rows = (shown + kGridColumns - 1) / kGridColumns;
@@ -203,8 +202,10 @@ void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
     g.TextFit(cell.x + 3, cell.y + 3, cell.width - 5, item.label, selected ? kBlack : kInk, Font::Small);
     if (item.marked) g.DrawGlyph(cell.x + 3, cell.y + 15, Glyph::Check, selected ? kBlack : kTab);
   }
-  if (modal.cursor < kDetails.size())
-    fx::DecodeText(g, Cell(rows, 0).x, Cell(rows, 0).y + 6, kDetails[modal.cursor], kDim, Font::Micro,
+  // The tiles' ids are their kinds (Controller::OpenEnginePicker).
+  if (modal.cursor < shown)
+    fx::DecodeText(g, Cell(rows, 0).x, Cell(rows, 0).y + 6,
+                   EngineDetail(static_cast<synth::SynthEngineKind>(std::atoi(modal.items[modal.cursor].id.c_str()))), kDim, Font::Micro,
                    fx::Progress(animator.Now(), animator.ModalOpenedAt(), 400), static_cast<std::uint32_t>(modal.cursor) + animator.Now() / 50);
   g.Text(Cell(rows + 1, 0).x, Cell(rows + 1, 0).y + 6, "THE TRACK SOUND IS REPLACED", kFaint);
 }

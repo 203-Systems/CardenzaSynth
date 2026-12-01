@@ -26,6 +26,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     Juno/user.ccpreset
     Sampler/user.ccpreset
     Drums/user.ccpreset
+    Plaits/user.ccpreset       (MACRO on screen)
     Chop/user.ccpreset
     SoundFont/user.ccpreset
   Samples/
@@ -94,7 +95,7 @@ the pans.
 
 **The engine file** (`<name>.ccx` beside `<name>.ccproj`, `Session/autosave.ccx` beside the autosave;
 2026-12): engines older firmware does not have (engine kinds past 4: 5 MACRO, 6 VOCAL, 7 WAVE, 8 CHOP, 9
-SFONT as they come). The `.ccproj` never names such a kind (older readers refuse a project with an
+SFONT as they come; this firmware has 5 MACRO, the `Plaits` engine, 8 CHOP and 9 SFONT). The `.ccproj` never names such a kind (older readers refuse a project with an
 engine they do not know): its `TRACK` line holds a fallback every reader since 0.2.1 opens — a chop's
 file on the sampler (`sampler.empty`, the whole file a key a pitch), any other engine a HERA pad
 (`juno.a11`, a SoundFont track's too: its `.sf2` is no sample a sampler could play, so the `.ccproj` has no
@@ -247,7 +248,7 @@ wrong.
 | What | Where |
 |---|---|
 | projects `<name>.ccproj` | `Projects/` |
-| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file) |
+| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Plaits,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file) |
 | samples (WAV) | `Samples/` |
 | SoundFont files (`.sf2`) for SoundFont tracks | `SoundFonts/` (created with the layout, filled by the user; listed and opened with `synth::ListSoundFonts`, `synth::OpenSoundFont`, the folder from `synth::storage::SoundFontDirectory`) |
 | app preferences (SELECT, the recording gain `rec.gain`: 0-24 dB, default 12, applied by the device as the microphone is read) | `Settings/synth.cfg` |

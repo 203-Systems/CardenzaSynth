@@ -16,6 +16,9 @@ enum class SynthEngineKind {
   Juno,
   Sampler,
   Drums = 4,
+  // The Plaits macro oscillator (Library/third_party/eurorack), MACRO on screen: rendered by the runtime
+  // itself (Library/Synth/Audio/Plaits/PlaitsTrack.h), like the sampler.
+  Plaits = 5,
   // One sample cut into slices: a pad plays a part of the file, never a pitch (ChopSynthEngine).
   Chop = 8,
   // One patch of a SoundFont (.sf2) file on the card, rendered by the runtime itself
@@ -32,7 +35,7 @@ constexpr bool IsLegacyEngineKind(SynthEngineKind kind)
 // The kinds this firmware builds.
 constexpr bool IsKnownEngineKind(SynthEngineKind kind)
 {
-  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Chop || kind == SynthEngineKind::SoundFont;
+  return IsLegacyEngineKind(kind) || kind == SynthEngineKind::Plaits || kind == SynthEngineKind::Chop || kind == SynthEngineKind::SoundFont;
 }
 // Engines whose track plays a file of the card (Samples/): the sampler and the chop.
 constexpr bool EnginePlaysSample(SynthEngineKind kind)

@@ -223,6 +223,8 @@ std::size_t PadNotes(const KeyboardSettings& settings, const ChordSettings& chor
 std::string_view EngineShortName(synth::SynthEngineKind kind);
 // Three-letter engine code for narrow columns.
 std::string_view EngineCode(synth::SynthEngineKind kind);
+// What the engine is, in a few words (the engine picker's line under the tiles).
+std::string_view EngineDetail(synth::SynthEngineKind kind);
 // Drum name for GM drum notes on the Drums engine, empty otherwise.
 std::string_view DrumName(int note);
 // A chop slice's number ("1".."16") for its note, empty for a note that is none.
