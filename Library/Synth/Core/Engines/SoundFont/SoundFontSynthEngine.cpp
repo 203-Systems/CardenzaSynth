@@ -239,6 +239,16 @@ void SoundFontSynthEngine::CancelLoading()
   fallback_ = SynthEngineState{};
 }
 
+bool SoundFontSynthEngine::LetGoOfPatch()
+{
+  CancelLoading();
+  if (!program_) return false;
+  program_.reset();
+  programId_.clear();
+  if (EngineIndex() < kSynthTrackCount) audio::SetSoundFontProgram(EngineIndex(), nullptr);
+  return true;
+}
+
 std::string SoundFontSynthEngine::TakeLoadFailure()
 {
   std::string failure = std::move(failure_);

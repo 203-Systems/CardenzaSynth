@@ -1570,6 +1570,25 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   sequencer_.SetRecordArmed(false);
   sequencer_.ClearSelectedSteps();
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track) sampler_.OnTrackEngineChanged(track, synth::SynthEngineKind::None);
+  // SoundFont patches the project does not play go back to the heap before its own are read: a patch is
+  // up to 512 KB of PSRAM, which the old and the new together may not have. One it plays too stays and
+  // is shared (OpenSoundFont). The output holds: the audio lets go of them at once.
+  bool letGo = false;
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    auto* old = synth::SoundFontSynthEngine::From(rack_.Slot(track).engine.get());
+    if (old == nullptr || old->LoadedPatchId().empty()) continue;
+    bool kept = false;
+    for (std::size_t other = 0; other < synth::kSynthTrackCount && !kept && !createNew; ++other)
+      kept = project.kinds[other] == synth::SynthEngineKind::SoundFont && project.samples[other] == old->FontFileName() &&
+             project.engines[other].basePresetId == old->LoadedPatchId();
+    if (!kept) letGo = old->LetGoOfPatch() || letGo;
+  }
+  if (letGo)
+  {
+    synth::audio::WarmUp();
+    synth::audio::CollectSoundFontPrograms();
+  }
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
     auto& slot = rack_.Slot(track);
@@ -1584,8 +1603,9 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     if (!engine || !engine->CanReplace(*slot.engine))
     {
       std::printf("Groove: track %u kept its engine while loading\n", static_cast<unsigned>(track + 1));
-      // What it waited for, it still waits for.
+      // What it waited for, it still waits for; a SoundFont patch let go of above is read again.
       pending[track] = pendingSamples_[track];
+      if (synth::SoundFontSynthEngine::From(slot.engine.get()) != nullptr) (void)slot.engine->RestoreState(slot.engine->CaptureState());
       sampler_.OnTrackEngineChanged(track, slot.kind);
       if (engine) DropEngine(engine, project.kinds[track]);
       continue;

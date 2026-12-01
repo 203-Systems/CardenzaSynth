@@ -343,7 +343,7 @@ SF2 和 Plaits 一样只在音频核上渲染、开销不按模型估：每条�
 | 渲染 | 和采样器、CHOP 走同一条路（`RenderSamplerVoicesNoLock`：增益斜坡、PAN、插入效果、发送、静音、电平表），`RendersOwnVoices` 包括它；8 个音加进一条整数总线，一块转一次 float，电平是采样器的（`kSamplerVoiceGain`，没校） |
 | 预算 | 今天没有 Plaits，"实测的轨道"只有 SoundFont：`g_soundFontVoiceMicros`、`KeepSoundFontWithinBudgetNoLock`（至少块长的 35%）、`FadeSoundFontVoiceNoLock`，`RenderLoad` 在 AMY 轨和 SoundFont 轨里挑声部最多的。SoundFont 轨的音色载入不算重事件（`HeavyEvent`） |
 | 后台读 | 和第 12 节一样（`Font::LoadLater`、票号、一个轨一个请求），另外：后台任务不挂卡、不报卡错（只看 `CardMounted`，卡错由界面线程在 `TakeLoaded` 里报，AGENT.md 的规则）；一次只建一个音色（`buildMutex`）；在一个正在响的引擎上恢复状态（音色浏览按 ESC 回到轨道自己的音色）也在后台读，新引擎（载入工程、自动保存）当场读 |
-| 共用 | 同一个文件再打开就是同一个字体对象（`OpenSoundFont` 记着打开的），刚读过的音色按位置记 4 个（弱引用）：几条轨同一个音色只占一份内存；同一个工程再载入一次时新引擎直接用旧引擎正在用的那份，不读卡、不多占内存（以前要两份同时放得下） |
+| 共用 | 同一个文件再打开就是同一个字体对象（`OpenSoundFont` 记着打开的），刚读过的音色按位置记 4 个（弱引用）：几条轨同一个音色只占一份内存；同一个工程再载入一次时新引擎直接用旧引擎正在用的那份，不读卡、不多占内存。载入别的工程时，新工程不用的旧音色先放掉（`LetGoOfPatch`，输出静着，音频当场放手），再读新的：两份不用同时放得下 |
 | 试听 | 音色浏览滚动时试听：音色在后台读，试听的音等它读完再响（`PresetAudition::waitsForPatch`），读不到就不响；浏览的底行写 LOADING PATCH |
 | 文件不在 | 73b2d65 的 MISSING FILES 提示框（采样、CHOP 的采样、`.sf2` 一起）：按名字载入时不载入，列出缺的文件（NOT LOADED）；开机恢复自动保存时其它照常，列出（TRACKS WAIT），文件名留着，保存不丢，插回卡接上，换文件或换引擎就不等了；VOICE 红字 FONT MISSING |
 | 内存 | 每条 SoundFont 轨的声部约 2 KB 内部内存（`SoundFontState`，成为 SoundFont 轨时分配）；渲染用一个 1 KB 的静态整数缓冲（`g_soundFontMix`）；音色在 PSRAM |

@@ -199,6 +199,7 @@ public:
   sf2::Status Open()
   {
     if (!source_.Open()) return sf2::Status::ReadError;
+    openedSize_ = source_.Size();
     sf2::Status status = file_.Open(reader_);
     if (status == sf2::Status::Ok)
     {
@@ -284,7 +285,7 @@ public:
 
   const std::string& FileName() const { return fileName_; }
   // The file as it was when opened: a font changed on a computer is opened again.
-  bool Unchanged(const std::string& path) const { return os::storage::FileSize(path) == static_cast<long long>(source_.Size()); }
+  bool Unchanged(const std::string& path) const { return os::storage::FileSize(path) == static_cast<long long>(openedSize_); }
 
   std::uint32_t LoadLater(std::size_t owner, std::size_t index, std::size_t budgetBytes) override
   {
@@ -348,6 +349,7 @@ private:
   };
   std::array<Recent, 4> recent_{};
   std::size_t nextRecent_ = 0;
+  std::uint64_t openedSize_ = 0;  // set by Open, before the font is shared
   std::string fileName_;
   CardFile source_;
   std::uint8_t window_[512] = {};

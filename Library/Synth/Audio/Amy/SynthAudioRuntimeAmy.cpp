@@ -323,6 +323,13 @@ std::size_t g_amyBlockCursor = kAmyFramesPerBlock;
 // last of it (some 30 KB of waiting notes in the stress test's "worst", 2026-11-04), after which AMY
 // could not set up an engine and the board restarted.
 std::deque<PendingEvent, memory::SlowAllocator<PendingEvent>> g_pendingEvents;
+
+// While a project is built the output holds still: the audio task fades out its last block and then
+// writes silence without the render lock, so the building thread applies its events (some 20 ms
+// each, heavy) at once and nothing runs dry; the first block after fades in.
+std::atomic<int> g_holdRequests{0};
+std::atomic<bool> g_outputHeld{false};
+
 std::mutex g_pendingEventMutex;
 std::mutex g_renderMutex;
 std::array<TrackMixState, kSynthTrackCount> g_trackMix{};
@@ -1666,10 +1673,11 @@ void LetGoOfProgramNoLock(std::shared_ptr<const sf2::Program>& program)
 }
 
 // The patch that waits takes over once the track's voices have faded out (sf2::Track::Silence, a
-// control step).
-void SwapSoundFontProgramNoLock(SoundFontState& state)
+// control step), or at once when `now` (nothing is heard: the output holds while a project is built,
+// and nothing renders that could fade them).
+void SwapSoundFontProgramNoLock(SoundFontState& state, bool now = false)
 {
-  if (!state.swapPending || state.track.Busy()) return;
+  if (!state.swapPending || (!now && state.track.Busy())) return;
   state.track.SetProgram(state.next.get());
   LetGoOfProgramNoLock(state.program);
   state.program = std::move(state.next);
@@ -2242,7 +2250,7 @@ void ApplyPendingEvent(const PendingEvent& event)
         state.next = event.program;
         state.swapPending = true;
         state.track.Silence();
-        SwapSoundFontProgramNoLock(state);
+        SwapSoundFontProgramNoLock(state, g_outputHeld.load(std::memory_order_acquire));
       }
       break;
     case PendingEventType::SetSamplerFrames:
@@ -2448,12 +2456,6 @@ bool HeavyEventFitsNoLock()
   return true;
 #endif
 }
-
-// While a project is built the output holds still: the audio task fades out its last block and then
-// writes silence without the render lock, so the building thread applies its events (some 20 ms
-// each, heavy) at once and nothing runs dry; the first block after fades in.
-std::atomic<int> g_holdRequests{0};
-std::atomic<bool> g_outputHeld{false};
 
 // An engine set up or a preset loaded: AMY builds every voice of it again, 18-22 ms on the board (the
 // stress test, 2026-11-04), more than three blocks.

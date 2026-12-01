@@ -120,6 +120,12 @@ public:
   std::string TakeLoadFailure();
   const std::string& LoadMessage() const { return loadMessage_; }
   std::size_t LoadedBytes() const { return program_ ? program_->Bytes() : 0; }
+  // The preset whose patch is in memory ("" for none).
+  const std::string& LoadedPatchId() const { return programId_; }
+  // The patch in memory goes (the audio is told; it hands its own back to the UI thread), so that
+  // another can be read beside less (a project replacing this track). The track is silent until its
+  // state is synced again, which reads it back. False when there was none.
+  bool LetGoOfPatch();
 
   bool LoadPreset(const std::string& presetId) override;
   // The patch's name without the numbers its list entry starts with.
