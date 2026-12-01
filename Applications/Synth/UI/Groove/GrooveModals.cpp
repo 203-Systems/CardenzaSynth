@@ -291,6 +291,13 @@ bool Controller::ShowMissingFiles(const MissingProjectFiles& missing, bool resto
   return true;
 }
 
+bool Controller::MissingFilesShown() const
+{
+  return std::any_of(state_.modals.begin(), state_.modals.end(), [](const Modal& modal) {
+    return modal.kind == ModalKind::Confirm && modal.confirmPurpose == ConfirmPurpose::Notice && modal.title == "MISSING FILES";
+  });
+}
+
 void Controller::OpenPresetBrowser()
 {
   if (ActiveEngine() == nullptr) return;

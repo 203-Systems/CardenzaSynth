@@ -34,7 +34,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     <name>.sf2                 SoundFont files of the SoundFont engine, referenced by file name (put there by the user)
   Session/
     autosave.ccproj            the working state (the autosave), in the project format
-    autosave.txt               its generation, name and unsaved mark
+    autosave.txt               its generation, name, unsaved mark and the missing files seen
     restoring.txt              starts begun with the autosave and not finished (while one runs)
     take-<track>.wav           a sample recording in progress or not saved yet
   Logs/
@@ -273,14 +273,17 @@ when a project loads. Named projects are only written by SAVE.
 **Missing files.** A named project whose sample (a sampler's or a chop's) or SoundFont file is not on
 the card does not load: the MISSING FILES notice lists each by track, and nothing changes. At the
 start the autosave restores everything else and shows the same list after the boot animation; ENTER or
-ESC closes it. The tracks keep the names, so saving (the autosave too) keeps them and each track's
-sound, until the file comes back (a card mounted again) or the track gets another file or engine.
+ESC closes it. The start shows a set of missing files once: closing the notice records the set as seen
+(`missing.seen=<key>` in `autosave.txt`, a hash of each track and file name; never in the project), and
+a start with the same files still missing shows no notice, one with another set shows it again. The
+tracks keep the names, so saving (the autosave too) keeps them and each track's sound, until the file
+comes back (a card mounted again) or the track gets another file or engine.
 
 **Autosave.** The groovebox keeps its working state on the card, so the power can go at any moment.
 There is one autosave: `autosave.ccproj` is the whole project in the project format (sounds keep only
-what differs from their preset), `autosave.txt` says its generation, name and whether it was unsaved.
-The project is written first, each file replaced atomically, so a cut between them leaves the new
-project under the name of the one before.
+what differs from their preset), `autosave.txt` says its generation, name and whether it was unsaved
+(and `missing.seen`, the missing files whose notice was seen). The project is written first, each file
+replaced atomically, so a cut between them leaves the new project under the name of the one before.
 
 - When: after a key, once the keys have rested 1.5 s with none held, playing or not; it is written on
   the device's background task, so the music and the screen do not wait for the card. While keys keep

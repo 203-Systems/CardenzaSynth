@@ -583,6 +583,8 @@ public:
   // FILES, waits for ENTER or ESC): `restored` the autosave, whose tracks wait for them, else a project
   // that did not load. False when nothing is missing.
   bool ShowMissingFiles(const MissingProjectFiles& missing, bool restored);
+  // The MISSING FILES notice is open (anywhere in the stack).
+  bool MissingFilesShown() const;
   // Something a track was asked to do earlier failed (a SoundFont patch read in the background): a
   // toast that names the track.
   void ReportTrackProblem(std::size_t track, const std::string& text);

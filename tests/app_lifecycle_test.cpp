@@ -22,6 +22,7 @@
 #include "Applications/Synth/GrooveApp.h"
 #include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
+#include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "Applications/Synth/Runtime/Sampler/SamplerWav.h"
 #include "Applications/Synth/UI/Groove/Render/Animator.h"
 #include "Devices/CardenzaSim/SimulatorInput.h"
@@ -958,7 +959,7 @@ int main(int argc, char** argv)
     SwitchTo("Cardenza/Synth");
     groove = &Groove();
     Frames(static_cast<int>(groove::kBootMs / 16) + 120);
-    const auto* notice = groove->Ui().TopModal();
+    const groove::Modal* notice = groove->Ui().TopModal();
     assert(notice != nullptr && notice->confirmPurpose == groove::ConfirmPurpose::Notice && notice->title == "MISSING FILES");
     assert(notice->items.size() == 3);
     for (std::size_t row = 0; row < 3; ++row)
@@ -966,6 +967,16 @@ int main(int argc, char** argv)
     assert(groove->EngineKind(1) == synth::SynthEngineKind::SoundFont && groove->EngineKind(2) == synth::SynthEngineKind::Chop);
     Tap(2, 13);  // ENTER
     assert(groove->Ui().TopModal() == nullptr);
+    // Seen: the autosave keeps that, and the next start with the same files missing shows no notice
+    // (VOICE still says why the SoundFont track is silent).
+    Frames(140);
+    assert(Contains(ReadText(autosaveInfo), "\nmissing.seen="));
+    SwitchTo(kBlankId);
+    SwitchTo("Cardenza/Synth");
+    groove = &Groove();
+    Frames(static_cast<int>(groove::kBootMs / 16) + 120);
+    assert(groove->Ui().TopModal() == nullptr && groove->EngineKind(1) == synth::SynthEngineKind::SoundFont);
+    assert(synth::SoundFontSynthEngine::From(groove->Engine(1))->LoadMessage() == "FONT MISSING");
     // The card out and back with the files still not there: nothing is lost.
     CardenzaSim::Input::SetCardInserted(false);
     Frames(140);
@@ -986,6 +997,20 @@ int main(int argc, char** argv)
     assert(replaced.samples[1].empty() && replaced.samples[2] == "Lost Break.wav" && replaced.samples[3] == "Lost Take.wav");
     fs::remove(product / "Projects" / "RECOVERED.ccproj");
     fs::remove(product / "Projects" / "RECOVERED.ccx");
+    // Another set missing (T2's file is not waited for any more): the next start shows it again.
+    SwitchTo(kBlankId);
+    SwitchTo("Cardenza/Synth");
+    groove = &Groove();
+    Frames(static_cast<int>(groove::kBootMs / 16) + 120);
+    notice = groove->Ui().TopModal();
+    assert(notice != nullptr && notice->title == "MISSING FILES" && notice->items.size() == 2 && notice->items[0].id == "T3" && notice->items[1].id == "T4");
+    Tap(0, 0);  // ESC closes it too, and it counts as seen
+    Frames(140);
+    SwitchTo(kBlankId);
+    SwitchTo("Cardenza/Synth");
+    groove = &Groove();
+    Frames(static_cast<int>(groove::kBootMs / 16) + 120);
+    assert(groove->Ui().TopModal() == nullptr);
   }
 
   // An orderly shutdown suspends the app: the session is waiting for the next start.

@@ -208,6 +208,12 @@ private:
   bool cardWasMounted_ = false;
   int keysHeld_ = 0;
   std::array<std::string, synth::kSynthTrackCount> pendingSamples_;
+  // The MISSING FILES notice at the start shows a set of missing files once (the user, 2026-12):
+  // missingSeen_ is the set last seen (synth::MissingFilesKey, kept in the autosave's text), and while
+  // the notice is open missingShown_ is the set it shows, seen once it closes (CheckMissingNotice).
+  std::uint32_t missingSeen_ = 0;
+  std::uint32_t missingShown_ = 0;
+  void CheckMissingNotice(std::uint32_t now);
   std::uint32_t lastKeyAt_ = 0;
   void EndOrphanNotes(std::uint32_t now);
   std::uint32_t lastOrphanCheckAt_ = 0;

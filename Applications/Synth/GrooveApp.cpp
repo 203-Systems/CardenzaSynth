@@ -211,8 +211,14 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   // when the boot animation ends.
   if (os::storage::CardMissingThisRun()) controller_.ShowNoCardNotice();
   // The files the autosave names that the card does not have: the tracks wait for them, and the
-  // notice says which (it waits for ENTER or ESC too).
-  else (void)controller_.ShowMissingFiles(missing, true);
+  // notice says which (it waits for ENTER or ESC too). Once for a set of them: the same files still
+  // missing at the next start show no notice (VOICE still says why a track is silent).
+  else
+  {
+    const std::uint32_t key = synth::MissingFilesKey(missing);
+    if (key == 0) missingSeen_ = 0;
+    else if (key != missingSeen_ && controller_.ShowMissingFiles(missing, true)) missingShown_ = key;
+  }
   initialized_ = true;
 }
 
@@ -292,6 +298,7 @@ synth::SessionInfo GrooveApp::NextSessionInfo()
   synth::SessionInfo info;
   info.name = view.projectName;
   info.dirty = view.dirty;
+  info.missingSeen = missingSeen_;
   info.generation = ++sessionGeneration_;
   if (info.generation == 0) info.generation = ++sessionGeneration_;  // 0 means none
   return info;
@@ -312,6 +319,7 @@ bool GrooveApp::RestoreSessionState(groove::MissingProjectFiles* missing)
   const bool found = synth::SessionStore::Load(info, project);
   sessionGeneration_ = std::max(sessionGeneration_, info.generation);
   const bool restored = found && ReplaceSession(info.name, project, false, message, true, missing);
+  if (found) missingSeen_ = info.missingSeen;
   std::printf("Groove: autosave generation %u: %s\n", static_cast<unsigned>(info.generation),
               restored ? "restored" : found ? message.c_str() : "unreadable");
   if (restored)
@@ -446,7 +454,7 @@ CardSessionWrite g_cardSession;
 std::uint32_t SessionFingerprint(const synth::SessionInfo& info, const synth::ProjectData& project)
 {
   std::uint32_t hash = synth::ProjectFingerprint(project);
-  for (const char c : info.name + (info.dirty ? "\n1" : "\n0")) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+  for (const char c : info.name + (info.dirty ? "\n1" : "\n0") + std::to_string(info.missingSeen)) hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
   return hash | 1u;
 }
 
@@ -663,8 +671,19 @@ void GrooveApp::Tick()
   StorePlaySettings();
   CheckCard(now);
   CheckSoundFontLoads(now);
+  CheckMissingNotice(now);
   KeepSessionCurrent(now);
   EndOrphanNotes(now);
+}
+
+// The MISSING FILES notice of the start closed (ENTER or ESC): its set is seen, and the autosave keeps
+// that, so the next start does not show it again.
+void GrooveApp::CheckMissingNotice(std::uint32_t now)
+{
+  if (missingShown_ == 0 || controller_.MissingFilesShown()) return;
+  missingSeen_ = missingShown_;
+  missingShown_ = 0;
+  MarkSessionChanged(now);
 }
 
 void GrooveApp::CheckSoundFontLoads(std::uint32_t now)
