@@ -200,7 +200,7 @@ struct TrackSpec {
   int baseNote = 48;
   bool drums = false;       // the eight drums of the kit, not a chord
   synth::ArpSettings arp{};
-  std::map<std::string, int> values;  // the engine's own, beside the effects
+  std::map<std::string, int> values{};  // the engine's own, beside the effects
   int chorus = 1, drive = 0, filter = 64, resonance = 20, crush = 0, delay = 0, reverb = 0;
 };
 
