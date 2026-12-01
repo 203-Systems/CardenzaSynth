@@ -72,7 +72,9 @@ void Voice::Start(const Region& region, const std::int16_t* data, unsigned key, 
   pitchModulated_ = region.modLfoToPitch != 0 || region.vibLfoToPitch != 0 || region.modEnvToPitch != 0;
   step_ = PositionStep(baseCentsQ8_, rateRatioQ24_);
 
-  staticAttenuation_ = (region.attenuationCb + tone.attenuationCb) * 4096 + VelocityAttenuationQ12(soundingVelocity);
+  // A division a note, not per frame (the attenuation is at most 1440 cB: within 32 bits times 127).
+  const std::int32_t depth = tone.velocityDepth > 127 ? 127 : tone.velocityDepth;
+  staticAttenuation_ = (region.attenuationCb + tone.attenuationCb) * 4096 + VelocityAttenuationQ12(soundingVelocity) * depth / 127;
 
   const Envelope& vol = region.volEnv;
   stage_ = Stage::Delay;
@@ -272,17 +274,8 @@ void Voice::ControlStep()
 {
   if (fading_ && fade_ <= 0)
   {
-    // The last control step took it to silence.
-    if (!hasPending_)
-    {
-      Stop();
-      return;
-    }
-    const Pending next = pending_;
-    const bool releasedBeforeStart = pendingReleased_;
-    Start(*next.region, next.data, next.key, next.velocity, next.tone, next.order);
-    if (releasedBeforeStart) Release();
-    if (!Active()) return;
+    stage_ = Stage::Off;
+    return;
   }
   if (fading_) fade_ = (std::max)(std::int32_t{0}, fade_ - fadeStep_);
 
@@ -355,21 +348,32 @@ void Voice::Render(std::int32_t* accumulator, std::size_t frames)
 {
   while (frames > 0 && Active())
   {
-    if (chunkLeft_ == 0)
+    if (chunkLeft_ == 0) ControlStep();
+    if (Active())
     {
-      ControlStep();
-      if (!Active()) return;
+      const std::size_t rendered = RenderRun(accumulator, (std::min)(frames, chunkLeft_));
+      accumulator += rendered;
+      frames -= rendered;
+      chunkLeft_ -= rendered;
     }
-    const std::size_t run = (std::min)(frames, chunkLeft_);
-    RenderRun(accumulator, run);
-    accumulator += run;
-    frames -= run;
-    chunkLeft_ -= run;
+    if (Active()) continue;
+    // The sample or its envelope may have ended before the fade. The waiting note owns the
+    // next output frame in all three cases, including in the middle of this render block.
+    if (!hasPending_)
+    {
+      Stop();
+      return;
+    }
+    const Pending next = pending_;
+    const bool releasedBeforeStart = pendingReleased_;
+    Start(*next.region, next.data, next.key, next.velocity, next.tone, next.order);
+    if (releasedBeforeStart) Release();
   }
 }
 
-void Voice::RenderRun(std::int32_t* out, std::size_t frames)
+std::size_t Voice::RenderRun(std::int32_t* out, std::size_t frames)
 {
+  const std::size_t requested = frames;
   const std::int16_t* const data = data_;
   std::uint32_t index = index_;
   std::uint32_t fraction = fraction_;
@@ -459,6 +463,7 @@ void Voice::RenderRun(std::int32_t* out, std::size_t frames)
   a3_ = a3;
   ic1_ = ic1;
   ic2_ = ic2;
+  return requested - frames;
 }
 
 }  // namespace synth::audio::sf2
