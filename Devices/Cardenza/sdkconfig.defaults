@@ -25,6 +25,14 @@ CONFIG_FATFS_LFN_HEAP=y
 # AMY runs from flash on both cores: a bigger instruction cache for sound, measured on the board.
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 
+# The heap's functions in flash, not IRAM (6.4 KB of internal RAM): nothing of ours allocates from an
+# interrupt or while the flash cache is off, and that IRAM holds the audio path's effects instead
+# (CARDENZA_FX_IRAM, Devices/Cardenza/CMakeLists.txt), which the stress test's profile showed stalling
+# on the instruction cache every block (2026-12-01). It takes the SPI master's interrupt (the display) out
+# of IRAM with it (Kconfig: that interrupt may allocate): the display's transfers wait while the flash is
+# written, which is only the board's settings a second after a change. Measured on the board that way.
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
+
 # The chip's 2 MB PSRAM (ESP32-S3R2, quad, on the flash bus), mapped but not given to malloc: the
 # firmware adds it to the heap for what asks for it (Library/Memory/Memory.h, Devices/Cardenza/app_main.cpp),
 # so driver objects and the audio path stay in internal RAM. ESP-IDF drops SPIRAM_IGNORE_NOTFOUND with the

@@ -10,6 +10,7 @@
 #include "Devices/Device.h"
 #include "Library/Memory/Memory.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
+#include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Core/Engines/Wave/WaveParameters.h"
 #include "Library/Synth/Audio/SynthVocal.h"
 #include "Library/Synth/Core/Engines/Vocal/VocalBuiltinPack.h"
@@ -105,7 +106,7 @@ constexpr std::uint32_t kMagic = 0x53545234u;  // "STR4": Result gained the voca
 RTC_NOINIT_ATTR Persist g_persist;
 
 enum class Kind : std::uint8_t { Idle, Fixture, Generated, Card, LiveOps, UiStorm, Worst };
-enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, Macro, SoundFont, WaveStacks, Vocal };
+enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, Macro, MacroModels, SoundFont, WaveStacks, Vocal };
 
 struct Scenario {
   std::string name;
@@ -145,6 +146,7 @@ std::string ProjectName(Variant variant)
     case Variant::MaxPatterns: return std::string(kPrefix) + "MAX";
     case Variant::Chop: return std::string(kPrefix) + "CHOP";
     case Variant::Macro: return std::string(kPrefix) + "MACRO";
+    case Variant::MacroModels: return std::string(kPrefix) + "MODELS";
     case Variant::SoundFont: return std::string(kPrefix) + "SF2";
     case Variant::WaveStacks: return std::string(kPrefix) + "WAVE";
     case Variant::Vocal: return std::string(kPrefix) + "VOCAL";
@@ -359,6 +361,17 @@ synth::ProjectData MakeProject(Variant variant)
       bpm = 120;
       break;
     }
+    case Variant::MacroModels:
+    {
+      // One MACRO track holding a chord of four for each bar, every model in turn (MacroModelStep):
+      // what a voice of each costs on the board (`stress: X` lines), for what goes to IRAM. The other
+      // tracks are silent.
+      tracks[0] = TrackSpec{SynthEngineKind::Plaits, "plaits.vcf", "", 4, 16, 90, 48};
+      tracks[0].chorus = 0;
+      for (std::size_t track = 1; track < tracks.size(); ++track) tracks[track].notesPerStep = 0;
+      bpm = 120;
+      break;
+    }
     case Variant::SoundFont:
     {
       // Four SoundFont tracks of the stress font (two regions a note, the pad's filter moving): a chord
@@ -532,8 +545,15 @@ std::vector<Scenario> BuildScenarios()
   add("chop", Kind::Generated, Variant::Chop, 30);
   add("macro", Kind::Generated, Variant::Macro, 30);
   if (!list.empty() && list.back().name == "macro") list.back().overload = true;
+  add("macro-models", Kind::Generated, Variant::MacroModels, 38);
+  if (!list.empty() && list.back().name == "macro-models") list.back().overload = true;
+  // The vocal and SoundFont scenarios are more voices than the audio core renders too (four choirs of
+  // four, 16 voices at some 0.36 ms a block on the board; four tracks of eight voices of two layers, at
+  // some 0.24 ms), as the macro one: the budget fades the busiest track's voices, the timing must hold.
   add("vocal", Kind::Generated, Variant::Vocal, 30);
+  if (!list.empty() && list.back().name == "vocal") list.back().overload = true;
   add("sf2", Kind::Generated, Variant::SoundFont, 30);
+  if (!list.empty() && list.back().name == "sf2") list.back().overload = true;
   add("wave-stacks", Kind::Generated, Variant::WaveStacks, 30);
   add("fx-max", Kind::Generated, Variant::FxMax, 25);
   add("max-patterns", Kind::Generated, Variant::MaxPatterns, 25);
@@ -620,7 +640,7 @@ void WatchTask(void*)
     last = now;
     if (still != 3) continue;
     std::printf("stress: UI stopped for 3 s, internal %u psram %u\n", static_cast<unsigned>(memory::FastFree()), static_cast<unsigned>(memory::SlowFree()));
-    static TaskStatus_t tasks[32];
+    EXT_RAM_BSS_ATTR static TaskStatus_t tasks[32];
     const UBaseType_t count = uxTaskGetSystemState(tasks, 32, nullptr);
     for (UBaseType_t index = 0; index < count; ++index)
     {
@@ -636,7 +656,7 @@ void WatchTask(void*)
 void PrintTaskLoad(const char* label)
 {
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-  static TaskStatus_t tasks[32];
+  EXT_RAM_BSS_ATTR static TaskStatus_t tasks[32];
   static TaskHandle_t lastHandles[32];
   static configRUN_TIME_COUNTER_TYPE lastCounters[32];
   static UBaseType_t lastCount = 0;
@@ -672,7 +692,7 @@ void PrintTaskLoad(const char* label)
 // writes into the heap block below it and something else breaks later. Returns the least of them.
 std::uint32_t PrintStackLeft(const char* label)
 {
-  static TaskStatus_t tasks[32];
+  EXT_RAM_BSS_ATTR static TaskStatus_t tasks[32];
   const UBaseType_t count = uxTaskGetSystemState(tasks, 32, nullptr);
   char line[256];
   int length = std::snprintf(line, sizeof(line), "stress: stack left %s:", label);
@@ -713,9 +733,107 @@ void Operation(Work&& work)
   g_runner.window.lastTickMs = NowMs();  // the operation's own time is not a dropped frame
 }
 
+// Where the audio core's time went in each scenario (synth::audio::TakeRenderProfile), per block in us:
+// all of it / stalled on instruction fetches / stalled on data, by stage. Kept for the summary (not across
+// a restart).
+struct StageProfile {
+  std::uint32_t blocks = 0;
+  std::array<std::uint16_t, synth::audio::RenderProfile::kStages> micros{};
+  std::array<std::uint16_t, synth::audio::RenderProfile::kStages> instructionMicros{};
+  std::array<std::uint16_t, synth::audio::RenderProfile::kStages> dataMicros{};
+};
+EXT_RAM_BSS_ATTR std::array<StageProfile, kMaxScenarios> g_profiles;
+constexpr std::uint32_t kCyclesPerMicro = 240;
+
+void TakeProfile(std::size_t index)
+{
+  const synth::audio::RenderProfile profile = synth::audio::TakeRenderProfile();
+  if (index >= g_profiles.size()) return;
+  StageProfile& kept = g_profiles[index];
+  kept = StageProfile{};
+  kept.blocks = profile.blocks;
+  if (profile.blocks == 0) return;
+  const std::uint64_t per = static_cast<std::uint64_t>(profile.blocks) * kCyclesPerMicro;
+  for (std::size_t stage = 0; stage < synth::audio::RenderProfile::kStages; ++stage)
+  {
+    kept.micros[stage] = Cap16(profile.cycles[stage] / per);
+    kept.instructionMicros[stage] = Cap16(profile.instructionStalls[stage] / per);
+    kept.dataMicros[stage] = Cap16(profile.dataStalls[stage] / per);
+  }
+}
+
+// One line: `stress: P <n> <name> blocks <b> | ev 120/30/4 ...`, a stage with nothing left out.
+void PrintProfile(std::size_t index)
+{
+  if (index >= g_profiles.size() || g_profiles[index].blocks == 0) return;
+  const StageProfile& kept = g_profiles[index];
+  char line[384];
+  int length = std::snprintf(line, sizeof(line), "stress: P %2u %-14s blocks %u |", static_cast<unsigned>(index),
+                             index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?", static_cast<unsigned>(kept.blocks));
+  unsigned total = 0;
+  for (std::size_t stage = 0; stage < synth::audio::RenderProfile::kStages; ++stage)
+  {
+    total += kept.micros[stage];
+    if (kept.micros[stage] == 0 || length >= static_cast<int>(sizeof(line)) - 24) continue;
+    length += std::snprintf(line + length, sizeof(line) - static_cast<std::size_t>(length), " %s %u/%u/%u", synth::audio::RenderProfileStageName(stage),
+                            static_cast<unsigned>(kept.micros[stage]), static_cast<unsigned>(kept.instructionMicros[stage]),
+                            static_cast<unsigned>(kept.dataMicros[stage]));
+  }
+  std::printf("%s | sum %u\n", line, total);
+}
+
+// The macro-models scenario: each model's voice on the board, by the model's index (0: not measured).
+struct ModelCost {
+  std::uint16_t voiceMicros = 0;   // a voice a block (the budget's measure)
+  std::uint16_t ownMicros = 0;     // the MACRO track a block, all of it / stalled on instructions / on data
+  std::uint16_t ownInstructionMicros = 0;
+  std::uint16_t ownDataMicros = 0;
+};
+EXT_RAM_BSS_ATTR std::array<ModelCost, synth::kPlaitsModelCount> g_modelCosts;
+int g_model = -1;  // the model playing, -1 before the first
+
+void PrintModelCost(std::size_t model)
+{
+  const ModelCost& cost = g_modelCosts[model];
+  std::printf("stress: X %2u %-8s voice %u us | own %u/%u/%u us a block\n", static_cast<unsigned>(model), synth::kPlaitsModelNames[model],
+              static_cast<unsigned>(cost.voiceMicros), static_cast<unsigned>(cost.ownMicros), static_cast<unsigned>(cost.ownInstructionMicros),
+              static_cast<unsigned>(cost.ownDataMicros));
+}
+
+// The model that played is measured, the next one starts (track 1).
+void MacroModelStep(GrooveApp& app)
+{
+  const synth::audio::RenderProfile profile = synth::audio::TakeRenderProfile();
+  if (g_model >= 0 && g_model < static_cast<int>(g_modelCosts.size()))
+  {
+    ModelCost& cost = g_modelCosts[static_cast<std::size_t>(g_model)];
+    cost.voiceMicros = Cap16(static_cast<std::uint32_t>(synth::audio::CurrentRenderModel().plaitsMicros));
+    // RenderProfile's stage of the tracks the runtime renders itself.
+    std::size_t kOwn = 0;
+    while (kOwn + 1 < synth::audio::RenderProfile::kStages && std::strcmp(synth::audio::RenderProfileStageName(kOwn), "ow") != 0) ++kOwn;
+    if (profile.blocks != 0)
+    {
+      const std::uint64_t per = static_cast<std::uint64_t>(profile.blocks) * kCyclesPerMicro;
+      cost.ownMicros = Cap16(profile.cycles[kOwn] / per);
+      cost.ownInstructionMicros = Cap16(profile.instructionStalls[kOwn] / per);
+      cost.ownDataMicros = Cap16(profile.dataStalls[kOwn] / per);
+    }
+    PrintModelCost(static_cast<std::size_t>(g_model));
+  }
+  ++g_model;
+  if (g_model < static_cast<int>(synth::kPlaitsModelCount))
+    if (synth::ISynthEngine* engine = app.Engine(0)) (void)engine->SetParameterValue("osc.model", g_model);
+}
+
+std::size_t ModelLines()
+{
+  return g_model > 0 ? (std::min)(static_cast<std::size_t>(g_model), g_modelCosts.size()) : 0;
+}
+
 void StartWindow()
 {
   PrintTaskLoad("before");  // and the start of this window's
+  (void)synth::audio::TakeRenderProfile();
   Window& window = g_runner.window;
   window = Window{};
   window.audio = Device::Audio::Timing();
@@ -1020,7 +1138,9 @@ void FinishWindow(GrooveApp& app, std::size_t index)
                   ? 1
                   : 0;
   result.state = 2;
+  TakeProfile(index);
   PrintResult(index);
+  PrintProfile(index);
   PrintNet(index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?");
   PrintTaskLoad(g_runner.scenarios[index].name.c_str());
 }
@@ -1169,6 +1289,7 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
     case Kind::UiStorm:
     case Kind::Worst:
     {
+      if (scenario.variant == Variant::MacroModels) g_model = -1;
       // The font for the SoundFont tracks, and for the live operations' switch to a SoundFont track.
       if ((scenario.variant == Variant::SoundFont || scenario.kind == Kind::LiveOps) && !WriteStressFont())
       {
@@ -1238,7 +1359,14 @@ void Summary(std::uint32_t now)
   }
   if (g_runner.summaryLine < g_runner.scenarios.size())
   {
-    PrintShortResult(g_runner.summaryLine++);
+    PrintShortResult(g_runner.summaryLine);
+    PrintProfile(g_runner.summaryLine++);
+    g_runner.summaryMs = now + 40;
+    return;
+  }
+  if (g_runner.summaryLine < g_runner.scenarios.size() + ModelLines())
+  {
+    PrintModelCost(g_runner.summaryLine++ - g_runner.scenarios.size());
     g_runner.summaryMs = now + 40;
     return;
   }
@@ -1246,7 +1374,7 @@ void Summary(std::uint32_t now)
   if (TraceKept())
   {
     // The kept report, a line a tick.
-    std::size_t start = 0, line = g_runner.summaryLine - g_runner.scenarios.size();
+    std::size_t start = 0, line = g_runner.summaryLine - g_runner.scenarios.size() - ModelLines();
     while (line > 0 && start < g_traceKeep.length)
     {
       if (g_traceKeep.text[start++] == '\n') --line;
@@ -1397,6 +1525,11 @@ void StressTestTick(GrooveApp& app)
       if (synth::ISynthEngine* engine = app.Engine(0)) (void)engine->LoadPreset((runner.op++ & 1) == 0 ? "sf.0.0" : "sf.0.1");
     });
     runner.nextOpMs = NowMs() + 2000;
+  }
+  if (scenario.variant == Variant::MacroModels && now >= runner.nextOpMs)
+  {
+    MacroModelStep(app);
+    runner.nextOpMs = now + 1500;
   }
   if (scenario.variant == Variant::MaxPatterns && now >= runner.nextOpMs)
   {

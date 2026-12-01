@@ -4937,7 +4937,7 @@ void TestMacro(Harness& h)
   h.Tap(Grid(4));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
   assert(app.EngineKind(track) == Kind::Plaits && h.Modal() == nullptr);
-  // A new MACRO track starts on the pair of analog waves, with four voices once the audio side set it up.
+  // A new MACRO track starts on the pair of analog waves, with its voices (two) once the audio side set it up.
   assert(app.Engine(track)->CurrentPresetId() == "plaits.analog" && app.Engine(track)->DescribeParameterValue("osc.model") == "ANALOG");
   (void)loudest(2);
   assert(app.PlaitsVoices(track) == static_cast<int>(synth::audio::PlaitsTrack::kMaxVoices) && app.PlaitsVoices(0) == 0);

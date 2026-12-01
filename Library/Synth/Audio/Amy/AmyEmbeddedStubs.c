@@ -101,3 +101,43 @@ void *cardenza_amy_pool_malloc(uint32_t size) {
     return malloc(size);
 #endif
 }
+
+// ---------------------------------------------------------------------------------------------------
+// The runtime's end of an AMY block (FinishAmyBlockNoLock, SynthAudioRuntimeAmy.cpp): it reads AMY's mix
+// buses (fbl) into its own float mix itself, so amy_fill_buffer's pass over the block to int16 (with
+// the sum of the two cores' buses, the volume and the soft clip, about 0.2 ms a block on the board, the
+// stress test's `fi`, 2026-12-01) is left out while nothing of AMY's own bus processing is on.
+
+#include "amy.h"
+
+void amy_block_processed(void);  // amy.c
+
+// What amy_fill_buffer makes of a sample of bus 0 before its soft clip: int16 output per SAMPLE unit,
+// through AMY's own fixed-point steps (the volume times 0.1, then S2L).
+float cardenza_amy_output_ratio(void) {
+    const SAMPLE volume = MUL4_SS(F2S(0.1f), F2S(amy_global.volume[0]));
+    const SAMPLE probe = F2S(0.5f);
+    return (float)S2L(MUL8_SS(volume, probe)) / (float)probe;
+}
+
+// The rest of what amy_fill_buffer does after a block, without its pass over the samples: AMY's clock
+// moves on a block. 0, and nothing done, when amy_fill_buffer has to run instead: a timebase reset is
+// pending (it rebases the queued events there), a bus has processing of AMY's own on (distortion, EQ,
+// chorus, echo, reverb, a postprocess hook), or a sample transfer reads its output.
+int cardenza_amy_finish_block(void) {
+    if (amy_global.reset_timebase_pending) return 0;
+    if (amy_global.transfer_flag != AMY_TRANSFER_TYPE_NONE) return 0;
+    if (amy_global.config.amy_external_bus_postprocess_hook != NULL) return 0;
+    for (int bus = 0; bus <= amy_global.highest_bus; ++bus) {
+        if (amy_global.bus[bus]->dist.stages) return 0;
+        if (amy_global.bus[bus]->eq.eq[0] != F2S(1.0f) || amy_global.bus[bus]->eq.eq[1] != F2S(1.0f) || amy_global.bus[bus]->eq.eq[2] != F2S(1.0f)) return 0;
+        if (AMY_HAS_CHORUS && amy_global.bus[bus]->chorus.level > 0 && amy_global.bus[bus]->chorus.chorus_delay_lines[0] != NULL) return 0;
+        if (AMY_HAS_ECHO && amy_global.bus[bus]->echo.level > 0 && amy_global.bus[bus]->echo.echo_delay_lines[0] != NULL) return 0;
+        if (AMY_HAS_REVERB && amy_global.bus[bus]->reverb.level > 0 && amy_global.bus[bus]->reverb.rev != NULL) return 0;
+    }
+    amy_block_processed();
+    amy_global.total_blocks++;
+    amy_global.total_samples = amy_global.total_blocks * AMY_BLOCK_SIZE;
+    amy_global.time = amy_global.total_samples * (1.0f / AMY_SAMPLE_RATE);
+    return 1;
+}

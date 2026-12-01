@@ -8,7 +8,7 @@
 
 namespace synth::audio {
 
-// One track of the Plaits engine: up to four voices of Emilie Gillet's Plaits macro oscillator
+// One track of the Plaits engine: up to two voices (kMaxVoices) of Emilie Gillet's Plaits macro oscillator
 // (Library/third_party/eurorack, unchanged), all on the model the track's settings choose, played
 // from note events. The audio runtime owns one per Plaits track and calls it from the render thread
 // only (under its render lock): nothing here locks.
@@ -30,7 +30,10 @@ namespace synth::audio {
 // track that got fewer voices than kMaxVoices (memory short) plays with those; with none it is silent.
 class PlaitsTrack {
 public:
-  static constexpr std::size_t kMaxVoices = 4;
+  // Two: Plaits is one voice of a module, and a voice of its dearer models takes up to 2.5 ms of the
+  // audio core's 5.8 ms block on the board (the stress test's macro-models, 2026-12-01); four a track
+  // only gave the budget more to fade.
+  static constexpr std::size_t kMaxVoices = 2;
 
   // Null when not even the track itself could be allocated.
   static std::unique_ptr<PlaitsTrack> Create();
