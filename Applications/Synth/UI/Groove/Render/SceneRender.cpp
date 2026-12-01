@@ -602,8 +602,8 @@ void DrawPlaitsOsc(Gfx& g, const Controller& controller, Animator& animator, con
   struct Row { const char* tag; const char* meaning; const char* id; };
   const std::array<Row, 3> rows{{{"HARM", text.harmonics, "osc.harmonics"}, {"TIMBRE", text.timbre, "osc.timbre"}, {"MORPH", text.morph, "osc.morph"}}};
   const Color live = host.TrackActivity(track) > 0.02f ? kTab : kInk;
-  constexpr int kMeaningX = 40;
-  constexpr int kBarX = 92;
+  constexpr int kMeaningX = 44;
+  constexpr int kBarX = 98;
   for (std::size_t index = 0; index < rows.size(); ++index)
   {
     const int y = area.y + 11 + static_cast<int>(index) * 10;
