@@ -803,6 +803,15 @@ int main()
         SetTrackPan(0, kTrackPanLeft);
         level = sides();
         assert(level[0] > 100.0 && level[3] <= 2.0);
+        // OUTPUT MONO: both sides carry the mean, a track panned to one side is heard on both.
+        if (drive == 0)
+        {
+          SetMonoOutput(true);
+          level = sides();
+          assert(level[0] > 50.0 && std::abs(level[0] - level[1]) <= 1.0 && std::abs(level[2] - level[3]) <= 1.0);
+          SetMonoOutput(false);
+          assert(!MonoOutput());
+        }
         // The mono fold of a centred track is its level on each channel.
         SetTrackPan(0, kTrackPanCenter);
         settle(2);

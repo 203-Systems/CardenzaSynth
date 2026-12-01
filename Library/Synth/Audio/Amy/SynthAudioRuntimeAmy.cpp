@@ -2807,6 +2807,7 @@ void RenderFxSamplerTracksNoLock(StereoMix mix, float* delaySend, float* reverbS
 // clipping and reacting afterwards: polyphony gets a little quieter rather than distorted, for one
 // pass over the block.
 std::atomic<LineInput> g_lineInput{nullptr};
+std::atomic<bool> g_monoOutput{false};
 
 // The level rider in front of the limiter. When the limiter has to hold a dense mix well below the
 // output gain block after block, every drum hit pumps everything else down and the sustained tracks
@@ -2882,6 +2883,15 @@ void WriteOutputNoLock(StereoMix mix, std::int16_t* out, std::size_t frames)
     {
       mix.left[frame] += static_cast<float>(stereo[2 * frame]) * kLineToMix;
       mix.right[frame] += static_cast<float>(stereo[2 * frame + 1]) * kLineToMix;
+    }
+  }
+  if (g_monoOutput.load(std::memory_order_relaxed))
+  {
+    for (std::size_t frame = 0; frame < frames; ++frame)
+    {
+      const float both = 0.5f * (mix.left[frame] + mix.right[frame]);
+      mix.left[frame] = both;
+      mix.right[frame] = both;
     }
   }
   LimitOutputNoLock(mix, out, frames);
@@ -3533,6 +3543,16 @@ void ReleaseOutput()
 #if defined(ESP_PLATFORM)
   g_holdRequests.fetch_sub(1, std::memory_order_acq_rel);
 #endif
+}
+
+void SetMonoOutput(bool mono)
+{
+  g_monoOutput.store(mono, std::memory_order_relaxed);
+}
+
+bool MonoOutput()
+{
+  return g_monoOutput.load(std::memory_order_relaxed);
 }
 
 void SetLineInput(LineInput input)

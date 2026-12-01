@@ -1060,7 +1060,7 @@ void TestProject(Harness& h)
   assert(std::count(h.State().projects.begin(), h.State().projects.end(), "GROOVE 2") == 0);
   assert(h.State().projects[h.State().fileCursor] == "OTHER");
 
-  // SETUP SYSTEM page (CTRL steps the pages): the log and the theme. The volume, the key lights and the
+  // SETUP SYSTEM page (CTRL steps the pages): the log, the theme and the output. The volume, the key lights and the
   // screen are the board's (the HOME menu's): not here.
   while (h.App().Ui().CurrentPage() != groove::kSetupSystem) h.Tap(kCtrl);
   assert(std::string(h.App().Ui().SettingsPageShown()->tab) == "SYSTEM");
@@ -1092,6 +1092,15 @@ void TestProject(Harness& h)
   assert(app.ScreenTheme() == os::storage::Theme::Retro && fieldShown() == groove::theme::kRetroPalette.field);
   h.Chord(kFn, kEnter);  // the default
   assert(app.ScreenTheme() == os::storage::Theme::Dark && fieldShown() == groove::theme::kDarkPalette.field);
+  // OUTPUT: STEREO unless picked; MONO puts the mean of the two sides on both (sys.output).
+  assert(app.OutputChannels() == os::storage::AudioOutput::Stereo && !synth::audio::MonoOutput());
+  h.Tap(Grid(2));
+  h.Tap(kAdd);
+  assert(app.OutputChannels() == os::storage::AudioOutput::Mono && synth::audio::MonoOutput());
+  h.Tap(kAdd);  // MONO is the last
+  assert(app.OutputChannels() == os::storage::AudioOutput::Mono);
+  h.Chord(kFn, kEnter);
+  assert(app.OutputChannels() == os::storage::AudioOutput::Stereo && !synth::audio::MonoOutput());
   h.Tap(kEsc);
   assert(h.State().scene != Scene::Setup);
 }

@@ -103,6 +103,9 @@ public:
   // The screen's palette (a device setting, sys.theme); the renderer applies it every frame.
   virtual void SetScreenTheme(os::storage::Theme theme) = 0;
   virtual os::storage::Theme ScreenTheme() const = 0;
+  // STEREO or MONO on the jack and USB (a device setting, sys.output).
+  virtual void SetOutputChannels(os::storage::AudioOutput output) = 0;
+  virtual os::storage::AudioOutput OutputChannels() const = 0;
   virtual SystemInfo QuerySystem() const = 0;
 };
 

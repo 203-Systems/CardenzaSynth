@@ -276,6 +276,27 @@ void TestDeviceSettings()
   std::cout << "device settings passed\n";
 }
 
+void TestAudioOutput()
+{
+  // sys.output: a device setting stored by name, STEREO unless someone picks MONO; anything else is STEREO.
+  ResetCard();
+  ApplyDeviceSettings();
+  assert(AudioOutputMode() == AudioOutput::Stereo && kDefaultAudioOutput == AudioOutput::Stereo && !SystemSettings().Has("sys.output"));
+  SetAudioOutput(AudioOutput::Mono);
+  assert(AudioOutputMode() == AudioOutput::Mono);
+  assert(FlushAllSettings() && ReadText(SystemSettingsPath()).find("sys.output=mono\n") != std::string::npos);
+  ReloadAllSettings();
+  ApplyDeviceSettings();
+  assert(AudioOutputMode() == AudioOutput::Mono);
+  SystemSettings().SetString("sys.output", "Quad");
+  ApplyDeviceSettings();
+  assert(AudioOutputMode() == AudioOutput::Stereo);
+  SystemSettings().SetString("sys.output", "MONO");
+  ApplyDeviceSettings();
+  assert(AudioOutputMode() == AudioOutput::Mono);
+  SetAudioOutput(AudioOutput::Stereo);
+}
+
 void TestScreenTheme()
 {
   // sys.theme: a device setting stored by name, DARK unless someone picks another.
@@ -449,6 +470,7 @@ int main()
   TestMissingCardRamOnly();
   TestDeviceSettings();
   TestScreenTheme();
+  TestAudioOutput();
   TestLegacyLayoutsRemainUntouched();
   TestMovesTheOldFolder();
   TestRunWithoutCard();

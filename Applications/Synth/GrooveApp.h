@@ -97,6 +97,8 @@ public:
   bool Logging() const override;
   void SetScreenTheme(os::storage::Theme theme) override;
   os::storage::Theme ScreenTheme() const override;
+  void SetOutputChannels(os::storage::AudioOutput output) override;
+  os::storage::AudioOutput OutputChannels() const override;
   groove::SystemInfo QuerySystem() const override;
 
   static constexpr std::array<synth::SynthEngineKind, synth::kSynthTrackCount> kDefaultKinds{{

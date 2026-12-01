@@ -174,6 +174,8 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   // device drops what nobody reads; synth::audio::SetLineInput(&Device::Audio::ReadComputerAudio)
   // would mix it in at unity.
   synth::audio::SetLineInput(nullptr);
+  // SETUP > SYSTEM > OUTPUT, a device setting the system read at boot.
+  synth::audio::SetMonoOutput(os::storage::AudioOutputMode() == os::storage::AudioOutput::Mono);
   sequencer_.SetMidiSink(&GrooveApp::SendSequencerMidi, this);
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
@@ -1613,6 +1615,18 @@ void GrooveApp::SetScreenTheme(os::storage::Theme theme)
 os::storage::Theme GrooveApp::ScreenTheme() const
 {
   return os::storage::ScreenTheme();
+}
+
+void GrooveApp::SetOutputChannels(os::storage::AudioOutput output)
+{
+  os::storage::SetAudioOutput(output);
+  synth::audio::SetMonoOutput(os::storage::AudioOutputMode() == os::storage::AudioOutput::Mono);
+  std::printf("output: %s\n", synth::audio::MonoOutput() ? "mono" : "stereo");
+}
+
+os::storage::AudioOutput GrooveApp::OutputChannels() const
+{
+  return os::storage::AudioOutputMode();
 }
 
 groove::SystemInfo GrooveApp::QuerySystem() const

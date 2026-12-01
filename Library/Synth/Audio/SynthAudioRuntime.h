@@ -75,6 +75,10 @@ void WarmUp();
 std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount);
 // The same folded to mono ((L + R) / 2), one sample per frame: tests and hosts with one channel.
 std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount);
+// The output as one channel on both sides (SETUP > SYSTEM > OUTPUT MONO): the mean of the two before the
+// limiter, so a centred track keeps its level and a panned one is heard whatever plays it.
+void SetMonoOutput(bool mono);
+bool MonoOutput();
 
 inline constexpr int kTrackPanLeft = 0;
 inline constexpr int kTrackPanCenter = 64;

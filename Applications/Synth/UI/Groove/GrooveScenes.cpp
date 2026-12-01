@@ -171,6 +171,13 @@ bool Controller::SettingValue(const char* id, synth::SynthParameterInfo& info, s
     const auto theme = std::min(static_cast<std::size_t>(host_.ScreenTheme()), os::storage::kThemeCount - 1);
     choice(static_cast<int>(theme), static_cast<int>(os::storage::kThemeCount), static_cast<int>(os::storage::kDefaultTheme), kThemeNames[theme]);
   }
+  else if (Is(id, "sys.output"))
+  {
+    static constexpr std::array<const char*, os::storage::kAudioOutputCount> kOutputNames{{"STEREO", "MONO"}};
+    const auto output = std::min(static_cast<std::size_t>(host_.OutputChannels()), os::storage::kAudioOutputCount - 1);
+    choice(static_cast<int>(output), static_cast<int>(os::storage::kAudioOutputCount), static_cast<int>(os::storage::kDefaultAudioOutput),
+           kOutputNames[output]);
+  }
   else return false;
   return true;
 }
@@ -214,6 +221,7 @@ void Controller::AdjustSetting(const char* id, int delta)
   else if (Is(id, "sys.volume")) host_.SetMasterVolume(static_cast<std::uint8_t>(value));
   else if (Is(id, "sys.log")) host_.SetLogging(value != 0);
   else if (Is(id, "sys.theme")) host_.SetScreenTheme(static_cast<os::storage::Theme>(value));
+  else if (Is(id, "sys.output")) host_.SetOutputChannels(static_cast<os::storage::AudioOutput>(value));
   // The key range moves under held pads: let them go before they map to other notes.
   if (Is(id, "keys.layout") || Is(id, "keys.octave")) ReleaseAllPads();
   // Only project data makes the project unsaved: the keyboard, the tracks' chords and arpeggiators,
