@@ -7,10 +7,15 @@
 #include <string_view>
 
 #include "Library/Synth/Audio/SynthFx.h"
+#include "Library/Synth/Audio/SynthVocal.h"
 #include "Library/Synth/Core/SynthTypes.h"
 
 namespace synth::audio::sf2 {
 class Program;
+}
+
+namespace synth::vocal {
+class Pack;
 }
 
 namespace synth::audio {
@@ -39,6 +44,12 @@ void SetSamplerFrames(std::size_t engineIndex, SharedSampleBuffer frames, std::u
 void SetSoundFontProgram(std::size_t engineIndex, std::shared_ptr<const sf2::Program> program);
 // Frees the patches the render thread let go of. The UI thread, every frame (SynthRack does).
 void CollectSoundFontPrograms();
+// A vocal track's voice pack (Library/Synth/Core/Engines/Vocal/VocalPack.h); the notes it sings stop.
+// Queued like every other call; ignored when the track is not a vocal one by then.
+void SetVocalPack(std::size_t engineIndex, std::shared_ptr<const vocal::Pack> pack);
+// A vocal track as of the last rendered block: the word a held note sings (-1 for none) and a count of
+// the words started (its low 16 bits). None and zero for any other track.
+vocal::Status VocalStatus(std::size_t engineIndex);
 // Sound from outside the synth (a computer playing over USB), mixed in before the output stage at
 // unity gain: interleaved stereo int16 frames, the number given back. Null for none.
 using LineInput = std::size_t (*)(std::int16_t* stereoFrames, std::size_t frameCount);
@@ -73,6 +84,8 @@ struct RenderModel {
   float plaitsMicros = 0.0f;
   // A voice of the dearest SoundFont track (each track learns its own: its patch decides it); 0 with none.
   float soundFontMicros = 0.0f;
+  // A voice of the dearest vocal track (its pack's waves and how far they are pitched); 0 with none.
+  float vocalMicros = 0.0f;
   float overheadMicros = 0.0f;
   float budgetScale = 1.0f;
 };

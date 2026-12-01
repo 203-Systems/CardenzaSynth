@@ -26,12 +26,14 @@
 #include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Applications/Synth/Runtime/SoundFont/SoundFonts.h"
 #include "Applications/Synth/Runtime/SynthStorage.h"
+#include "Applications/Synth/Runtime/Vocal/VoicePacks.h"
 #include "Applications/Synth/UI/Groove/Render/Gfx.h"
 #include "Applications/Synth/UI/Groove/Render/GrooveRenderer.h"
 #include "Devices/Device.h"
 #include "Devices/LedLight.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Library/Synth/Audio/Plaits/PlaitsTrack.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "OS/MIDI/MIDI.h"
@@ -103,6 +105,8 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
     // The engine's parameters and its list of the file's patches; a patch's regions and samples are
     // in PSRAM, within the track's budget (SoundFontSynthEngine), the voices are the runtime's.
     case synth::SynthEngineKind::SoundFont: return 6 * 1024;
+    // 33 parameters (the lyric's sixteen places among them) and seven presets; its pack is shared.
+    case synth::SynthEngineKind::Vocal: return 6 * 1024;
     case synth::SynthEngineKind::None:
     default: return 0;
   }
@@ -196,6 +200,7 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
     rack_.AttachEngine(track, kDefaultKinds[track]);
     sampler_.OnTrackEngineChanged(track, kDefaultKinds[track]);
   }
+  SyncTrackKeys();
   storageReady_ = synth::storage::EnsureLayout();
   ApplyMix();
   ApplyMasterFx(synth::ProjectData::DefaultMasterFx());
@@ -422,6 +427,21 @@ void GrooveApp::ApplyPendingSamples()
         if (!file) continue;
         font->SetFont(std::move(file), name);
         if (!font->RetryPatch() && !font->PatchWaits()) (void)font->LoadFirstPatch();
+      }
+      name.clear();
+      continue;
+    }
+    if (auto* vocal = synth::VocalSynthEngine::From(rack_.Slot(track).engine.get()))
+    {
+      // The singer the track had: its words are places in that pack's list. Not over another singer
+      // chosen in the meantime.
+      if (vocal->BuiltinPack())
+      {
+        synth::vocal::PackRef pack = synth::LoadVoicePack(name);
+        if (!pack) continue;
+        std::printf("Groove: track %u sings with %s again\n", static_cast<unsigned>(track + 1), name.c_str());
+        vocal->SetPack(std::move(pack), name);
+        SyncTrackKeys();
       }
       name.clear();
       continue;
@@ -939,6 +959,10 @@ bool GrooveApp::SwitchEngine(std::size_t track, synth::SynthEngineKind kind, std
   engine->ReplaceBinding(*slot.engine);
   std::swap(slot.engine, engine);
   DropEngine(engine, slot.kind);
+  // The words go with the singer: the word keys in the track's steps would be very low notes to any
+  // other engine.
+  if (slot.kind == synth::SynthEngineKind::Vocal && sequencer_.ClearWords(track))
+    std::printf("Groove: track %u is no vocal track any more: its steps lost their words\n", static_cast<unsigned>(track + 1));
   slot.kind = kind;
   // A file the track waited for was its old engine's.
   pendingSamples_[track].clear();
@@ -952,7 +976,18 @@ bool GrooveApp::SwitchEngine(std::size_t track, synth::SynthEngineKind kind, std
     if (!fonts.empty() && !SetSoundFont(track, fonts.front(), message))
       std::printf("Groove: track %u: %s: %s\n", static_cast<unsigned>(track + 1), fonts.front().c_str(), message.c_str());
   }
+  SyncTrackKeys();
   return true;
+}
+
+void GrooveApp::SyncTrackKeys()
+{
+  // A vocal track's steps carry words, as many as its singer has.
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    const auto* vocal = synth::VocalSynthEngine::From(rack_.Slot(track).engine.get());
+    sequencer_.SetTrackWords(track, vocal != nullptr ? static_cast<std::uint16_t>(vocal->Pack().EntryCount()) : std::uint16_t{0});
+  }
 }
 
 void GrooveApp::NoteOn(std::size_t track, std::uint8_t note, std::uint8_t velocity)
@@ -1126,6 +1161,55 @@ std::vector<std::string> GrooveApp::ListSamples() const
 }
 
 // ---------------------------------------------------------------------------------------------
+// Vocal tracks
+
+std::vector<std::string> GrooveApp::ListVoicePacks() const
+{
+  return synth::ListVoicePacks();
+}
+
+bool GrooveApp::SetVoicePack(std::size_t track, const std::string& fileName, std::string& message)
+{
+  auto* vocal = track < synth::kSynthTrackCount ? synth::VocalSynthEngine::From(rack_.Slot(track).engine.get()) : nullptr;
+  if (vocal == nullptr)
+  {
+    message = "NOT A VOCAL TRACK";
+    return false;
+  }
+  synth::vocal::PackRef pack;
+  if (fileName.empty())
+  {
+    pack = synth::vocal::Pack::Builtin();
+  }
+  else
+  {
+    // Another track that sings from the same file shares its pack.
+    for (std::size_t other = 0; other < synth::kSynthTrackCount && !pack; ++other)
+      if (const auto* sharing = synth::VocalSynthEngine::From(rack_.Slot(other).engine.get());
+          sharing != nullptr && sharing != vocal && sharing->PackFileName() == fileName)
+        pack = sharing->SharedPack();
+    if (!pack) pack = synth::LoadVoicePack(fileName);
+  }
+  if (!pack)
+  {
+    message = os::storage::CardPresent() ? "BAD VOICE FILE" : "NO SD CARD";
+    return false;
+  }
+  std::printf("Groove: track %u sings with %s\n", static_cast<unsigned>(track + 1), fileName.empty() ? "the built-in voice" : fileName.c_str());
+  // The steps' words are places in the singer's list: they stay, and name what the new singer has
+  // there.
+  vocal->SetPack(std::move(pack), fileName);
+  pendingSamples_[track].clear();
+  SyncTrackKeys();
+  return true;
+}
+
+synth::vocal::Status GrooveApp::VocalStatus(std::size_t track) const
+{
+  return synth::audio::VocalStatus(track);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Mixer
 
 void GrooveApp::ApplyMix()
@@ -1286,9 +1370,11 @@ bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth:
     // changes only: the rest is its preset's) is what the autosave and a project keep.
     if (const synth::SynthEngineState* kept = controller_.PresetPreviewKept(track)) project.engines[track] = *kept;
     else project.engines[track] = forSession ? slot.engine->CaptureChanges() : slot.engine->CaptureState();
-    // The track's file: a sample, or a SoundFont track's .sf2.
+    // The track's file: a sample, a SoundFont track's .sf2, or a vocal track's voice pack (none: the
+    // built-in voice). A .sf2 and a pack are only ever in the engine file (ProjectStorage.h).
     const auto* font = synth::SoundFontSynthEngine::From(slot.engine.get());
-    project.samples[track] = font != nullptr ? font->FontFileName() : sample.sampleFileName;
+    const auto* vocal = synth::VocalSynthEngine::From(slot.engine.get());
+    project.samples[track] = font != nullptr ? font->FontFileName() : vocal != nullptr ? vocal->PackFileName() : sample.sampleFileName;
     // A file not there (yet): an autosave and a saved project both keep its name until it comes back
     // or the track gets another (MISSING FILES).
     if (project.samples[track].empty() && synth::EngineNamesFile(slot.kind)) project.samples[track] = pendingSamples_[track];
@@ -1562,8 +1648,9 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     {
       if (names[track].empty() || !synth::EngineNamesFile(project.kinds[track])) continue;
       const bool font = project.kinds[track] == synth::SynthEngineKind::SoundFont;
-      const std::string file = font ? names[track] : synth::SamplerManager::SampleFileName(names[track]);
-      const std::string folder = font ? synth::storage::SoundFontDirectory() : synth::storage::SampleDirectory();
+      const bool voice = project.kinds[track] == synth::SynthEngineKind::Vocal;
+      const std::string file = font || voice ? names[track] : synth::SamplerManager::SampleFileName(names[track]);
+      const std::string folder = font ? synth::storage::SoundFontDirectory() : voice ? synth::storage::VoiceDirectory() : synth::storage::SampleDirectory();
       if (!file.empty() && !os::storage::IsFile(os::storage::JoinPath(folder, file))) (*missing)[track] = file;
     }
   };
@@ -1571,7 +1658,8 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   std::array<std::string, synth::kSynthTrackCount> pending;
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
   {
-    // A sampler's or a chop's sample (a SoundFont track's file is its font, below).
+    // A sampler's or a chop's sample (a SoundFont track's file is its font, a vocal track's its voice
+    // pack: below).
     if (project.samples[track].empty() || !synth::EnginePlaysSample(project.kinds[track])) continue;
     bool shared = false;
     for (std::size_t previous = 0; previous < track; ++previous)
@@ -1617,6 +1705,31 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     message = why == "FONT MISSING" || why.empty() ? std::string("FONT MISSING") : why;
     return false;
   }
+  // The voice packs of the vocal tracks: one a file, shared by the tracks (and the ones playing now)
+  // that name it.
+  std::array<synth::vocal::PackRef, synth::kSynthTrackCount> voices;
+  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
+  {
+    if (project.kinds[track] != synth::SynthEngineKind::Vocal || project.samples[track].empty()) continue;
+    for (std::size_t previous = 0; previous < track && !voices[track]; ++previous)
+      if (project.kinds[previous] == synth::SynthEngineKind::Vocal && project.samples[previous] == project.samples[track]) voices[track] = voices[previous];
+    for (std::size_t other = 0; other < synth::kSynthTrackCount && !voices[track]; ++other)
+      if (const auto* playing = synth::VocalSynthEngine::From(rack_.Slot(other).engine.get());
+          playing != nullptr && playing->PackFileName() == project.samples[track])
+        voices[track] = playing->SharedPack();
+    if (!voices[track]) voices[track] = synth::LoadVoicePack(project.samples[track]);
+    if (voices[track]) continue;
+    // The working state does not fall over a file that is not there (the card may just not be in): the
+    // track sings with the built-in voice until its own comes back.
+    if (workingState)
+    {
+      pending[track] = project.samples[track];
+      continue;
+    }
+    listMissing(project.samples);
+    message = "VOICE MISSING";
+    return false;
+  }
 
   // Nothing that can fail for a reason other than memory remains, and memory was checked: swap the
   // engines track by track. The arpeggiator goes first so no arp note fires while they change.
@@ -1655,6 +1768,9 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
       std::printf("Groove: track %u lost its sound while loading\n", static_cast<unsigned>(track + 1));
     // Its values are in the engine now: they go back to the heap before the next track is built.
     project.engines[track].values.clear();
+    // A vocal track's singer, before the engine takes the track (it hands the pack to the audio then).
+    if (auto* vocal = synth::VocalSynthEngine::From(engine.get()); vocal != nullptr && voices[track])
+      vocal->SetPack(voices[track], project.samples[track]);
     if (!engine || !engine->CanReplace(*slot.engine))
     {
       std::printf("Groove: track %u kept its engine while loading\n", static_cast<unsigned>(track + 1));
@@ -1675,6 +1791,7 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     // The engine already carries the project's saved trim.
     (void)sampler_.ConsumeTrimReset(track);
   }
+  SyncTrackKeys();
   sequencer_.RestoreState(*project.sequence);
   // Mixer levels, pans, mute, solo and the master bus belong to the project (the play settings too, applied
   // by ApplyPlaySettings); volume, key LEDs and screen do not.

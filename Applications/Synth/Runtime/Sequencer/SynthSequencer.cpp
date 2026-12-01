@@ -1,6 +1,7 @@
 #include "Applications/Synth/Runtime/Sequencer/SynthSequencer.h"
 
 #include "Library/Memory/Memory.h"
+#include "Library/Synth/Audio/SynthVocal.h"
 
 #include <algorithm>
 #include <chrono>
@@ -103,18 +104,53 @@ std::array<bool, 128> PastePitches(const std::uint8_t* only, std::size_t count)
   return keep;
 }
 
-// Takes the notes `keep` refuses out of a step, counting what stays and what goes.
-void KeepPitches(SynthSequencer::StepData& step, const std::array<bool, 128>& keep, std::size_t& kept, std::size_t& leftOut)
+// The word a step's key names (notes below `keys` are word keys), -1 when the step holds none.
+int StepWordOf(const SynthSequencer::StepData& step, std::uint8_t keys)
+{
+  for (const SynthSequencer::NoteEvent& event : step.notes)
+    if (event.active && event.note < keys) return vocal::WordOfKey(event.note, event.velocity);
+  return -1;
+}
+
+// Takes the notes `keep` refuses out of a step, counting what stays and what goes. A vocal track's
+// word keys (below `sourceKeys`) go only to another vocal track (`destinationKeys`), where they are
+// words again, not notes; a note so low it would be a word key there stays out. Neither is a note the
+// paste counts (`dropped`, `words`).
+struct PasteTally {
+  std::size_t kept = 0;
+  std::size_t leftOut = 0;
+  std::size_t dropped = 0;
+  std::size_t words = 0;
+};
+void KeepPitches(SynthSequencer::StepData& step, const std::array<bool, 128>& keep, std::uint8_t sourceKeys, std::uint8_t destinationKeys,
+                 PasteTally& tally)
 {
   for (auto& note : step.notes)
   {
     if (!note.active) continue;
-    if (note.note < keep.size() && keep[note.note])
+    if (note.note < sourceKeys)
     {
-      ++kept;
+      if (destinationKeys != 0)
+      {
+        ++tally.words;
+        continue;
+      }
+      ++tally.dropped;
+      note = SynthSequencer::NoteEvent{};
       continue;
     }
-    ++leftOut;
+    if (note.note < destinationKeys)
+    {
+      ++tally.dropped;
+      note = SynthSequencer::NoteEvent{};
+      continue;
+    }
+    if (note.note < keep.size() && keep[note.note])
+    {
+      ++tally.kept;
+      continue;
+    }
+    ++tally.leftOut;
     note = SynthSequencer::NoteEvent{};
   }
 }
@@ -808,10 +844,13 @@ SynthSequencer::PasteReport SynthSequencer::PastePatternCountLocked(std::size_t 
   for (std::size_t step = steps.NextInUse(0); step < steps.size(); step = steps.NextInUse(step + 1))
   {
     StepData data = steps[step];
-    std::size_t kept = 0;
-    KeepPitches(data, keep, kept, report.leftOut);
-    report.notes += kept;
-    report.steps += kept > 0 ? 1 : 0;
+    PasteTally tally;
+    KeepPitches(data, keep, KeyNotesLocked(sourceTrack), KeyNotesLocked(activeTrack_), tally);
+    report.notes += tally.kept;
+    report.leftOut += tally.leftOut;
+    report.dropped += tally.dropped;
+    report.words += tally.words;
+    report.steps += tally.kept > 0 ? 1 : 0;
   }
   // Nothing of it is for this track (a melody onto drums): no paste. An empty pattern is one.
   report.pasted = report.notes > 0 || report.leftOut == 0;
@@ -844,15 +883,14 @@ SynthSequencer::PasteReport SynthSequencer::PastePattern(std::size_t sourceTrack
 
   // The source's steps, sharing its pages; only a page that loses notes to `keep` gets a copy of its own.
   StepStore steps = from.patterns[sourcePattern].steps;
-  if (report.leftOut > 0)
+  if (report.leftOut > 0 || report.dropped > 0)
   {
     for (std::size_t step = steps.NextInUse(0); step < steps.size(); step = steps.NextInUse(step + 1))
     {
       StepData data = steps[step];
-      std::size_t kept = 0;
-      std::size_t leftOut = 0;
-      KeepPitches(data, keep, kept, leftOut);
-      if (leftOut == 0) continue;
+      PasteTally tally;
+      KeepPitches(data, keep, KeyNotesLocked(sourceTrack), KeyNotesLocked(activeTrack_), tally);
+      if (tally.leftOut == 0 && tally.dropped == 0) continue;
       StepData* edit = steps.TryEdit(step);
       if (edit == nullptr) return noMemory();
       *edit = data;
@@ -884,9 +922,15 @@ SynthSequencer::PasteReport SynthSequencer::PasteStep(std::size_t sourceTrack, s
   const TrackData& from = tracks_[sourceTrack];
   if (sourcePattern >= ClampedPatternCount(from)) return report;
   StepData source = from.patterns[sourcePattern].steps[sourceStep];
-  KeepPitches(source, keep, report.notes, report.leftOut);
-  // An empty step, or none of it for this track: nothing changes.
-  if (report.notes == 0) return report;
+  PasteTally tally;
+  KeepPitches(source, keep, KeyNotesLocked(sourceTrack), KeyNotesLocked(activeTrack_), tally);
+  report.notes = tally.kept;
+  report.leftOut = tally.leftOut;
+  report.dropped = tally.dropped;
+  report.words = tally.words;
+  // An empty step, or none of it for this track (a vocal step's word alone goes to a vocal track):
+  // nothing changes.
+  if (report.notes == 0 && report.words == 0) return report;
 
   TrackData& to = tracks_[activeTrack_];
   const std::size_t destinationPattern = std::min(to.activePattern, ClampedPatternCount(to) - 1);
@@ -1107,11 +1151,138 @@ std::size_t SynthSequencer::StepNoteEvents(std::size_t trackIndex, std::size_t s
   if (trackIndex >= kSynthTrackCount || stepIndex >= kSequencerMaxSteps) return 0;
   std::lock_guard<std::mutex> lock(mutex_);
   std::size_t count = 0;
+  const std::uint8_t keys = KeyNotesLocked(trackIndex);
   for (const NoteEvent& event : ActivePatternLocked(tracks_[trackIndex]).steps[stepIndex].notes)
   {
-    if (!event.active || count >= notes.size()) continue;
+    // A vocal track's word key is no note of the step (StepWord has it).
+    if (!event.active || count >= notes.size() || event.note < keys) continue;
     notes[count++] = StepNoteView{event.note, event.velocity, event.lengthPulses, event.microstep, event.Hits()};
   }
+  return count;
+}
+
+void SynthSequencer::SetTrackWords(std::size_t track, std::uint16_t count)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (track >= keyNotes_.size()) return;
+  wordCount_[track] = count;
+  keyNotes_[track] = count != 0 ? vocal::kWordKeyCount : std::uint8_t{0};
+  // The WORD lane is only there for a track whose steps carry words.
+  if (editLane_ == SequencerEditLane::Word && KeyNotesLocked(activeTrack_) == 0) editLane_ = SequencerEditLane::Note;
+}
+
+std::uint16_t SynthSequencer::TrackWords(std::size_t track) const
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  return track < wordCount_.size() ? wordCount_[track] : std::uint16_t{0};
+}
+
+bool SynthSequencer::ClearWords(std::size_t trackIndex)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (trackIndex >= tracks_.size() || KeyNotesLocked(trackIndex) == 0) return false;
+  const std::uint8_t keys = KeyNotesLocked(trackIndex);
+  TrackData& track = tracks_[trackIndex];
+  const auto isKey = [&](const NoteEvent& event) { return event.active && event.note < keys; };
+  bool changed = false;
+  for (std::size_t pattern = 0; pattern < ClampedPatternCount(track); ++pattern)
+  {
+    if (!track.patterns.Allocated(pattern)) continue;
+    StepStore& steps = track.patterns[pattern].steps;
+    for (std::size_t step = steps.NextInUse(0); step < steps.size(); step = steps.NextInUse(step + 1))
+    {
+      const auto& notes = std::as_const(steps)[step].notes;
+      if (std::none_of(notes.begin(), notes.end(), isKey)) continue;
+      // Taking a note out never needs a page more than the one it is on, unless that page is shared
+      // with a snapshot: then the word stays (the pattern is played by no vocal track any more, and
+      // the next ClearWords takes it).
+      StepData* edit = steps.TryEdit(step);
+      if (edit == nullptr) continue;
+      for (NoteEvent& event : edit->notes)
+        if (isKey(event)) event = NoteEvent{};
+      changed = true;
+    }
+    steps.ReleaseEmptyPages();
+  }
+  ReleaseEmptyPagesLocked();
+  return changed;
+}
+
+int SynthSequencer::StepWord(std::size_t trackIndex, std::size_t stepIndex) const
+{
+  if (trackIndex >= kSynthTrackCount || stepIndex >= kSequencerMaxSteps) return -1;
+  std::lock_guard<std::mutex> lock(mutex_);
+  return StepWordOf(ActivePatternLocked(tracks_[trackIndex]).steps[stepIndex], KeyNotesLocked(trackIndex));
+}
+
+bool SynthSequencer::SetWordOnSelectedSteps(int word)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  const std::uint8_t keys = KeyNotesLocked(activeTrack_);
+  if (activeTrack_ >= tracks_.size() || keys == 0 || word >= static_cast<int>(wordCount_[activeTrack_])) return false;
+  PatternData& pattern = ActivePatternLocked(tracks_[activeTrack_]);
+  bool changed = false;
+  for (std::size_t stepIndex = 0; stepIndex < heldSteps_.size(); ++stepIndex)
+  {
+    if (!heldSteps_[stepIndex] || (word < 0 && StepWordOf(pattern.steps[stepIndex], keys) < 0)) continue;
+    StepData* step = pattern.steps.TryEdit(stepIndex);
+    if (step == nullptr)
+    {
+      patternMemoryFull.store(true, std::memory_order_relaxed);  // MEMORY FULL
+      continue;
+    }
+    changed = SetStepWordLocked(*step, keys, word < 0 ? -1 : word) || changed;
+  }
+  ReleaseEmptyPagesLocked();
+  return changed;
+}
+
+bool SynthSequencer::SetStepWordLocked(StepData& step, std::uint8_t keys, int word)
+{
+  // The step's word key, and where a new one would start: with the step's first note.
+  NoteEvent* key = nullptr;
+  NoteEvent* free = nullptr;
+  std::uint8_t microstep = 0;
+  bool anyNote = false;
+  for (NoteEvent& event : step.notes)
+  {
+    if (!event.active)
+    {
+      if (free == nullptr) free = &event;
+      continue;
+    }
+    if (event.note < keys)
+    {
+      if (key == nullptr) key = &event;
+      continue;
+    }
+    if (!anyNote || event.microstep < microstep) microstep = event.microstep;
+    anyNote = true;
+  }
+  if (word < 0)
+  {
+    if (key == nullptr) return false;
+    *key = NoteEvent{};
+    return true;
+  }
+  const std::uint8_t note = vocal::KeyNoteOfWord(word);
+  const std::uint8_t velocity = vocal::KeyVelocityOfWord(word);
+  if (key != nullptr)
+  {
+    if (key->note == note && key->velocity == velocity) return false;
+    key->note = note;
+    key->velocity = velocity;
+    return true;
+  }
+  if (free == nullptr) return false;  // the step is full of notes
+  *free = NoteEvent(note, velocity, kSequencerPulsesPerMicrostep, microstep, true);
+  return true;
+}
+
+std::size_t SynthSequencer::PitchCount(const StepData& step, std::uint8_t keys)
+{
+  std::size_t count = 0;
+  for (const NoteEvent& note : step.notes) count += note.active && note.note >= keys ? 1 : 0;
   return count;
 }
 
@@ -1130,11 +1301,15 @@ bool SynthSequencer::SetStepNotes(std::size_t trackIndex, std::size_t stepIndex,
     return true;
   }
   StepData& step = steps.Edit(stepIndex);
+  // A vocal track's step keeps its word: the notes are its pitches (a pitch among the word keys none).
+  const std::uint8_t keys = KeyNotesLocked(trackIndex);
+  const int word = StepWordOf(step, keys);
   ClearStepLocked(step);
   std::size_t slot = 0;
+  if (word >= 0) step.notes[slot++] = NoteEvent(vocal::KeyNoteOfWord(word), vocal::KeyVelocityOfWord(word), kSequencerPulsesPerMicrostep, 0, true);
   for (std::size_t index = 0; index < count && slot < step.notes.size(); ++index)
   {
-    if (notes[index] > 127) continue;
+    if (notes[index] > 127 || notes[index] < keys) continue;
     NoteEvent& event = step.notes[slot++];
     event.active = true;
     event.note = notes[index];
@@ -1291,8 +1466,9 @@ std::size_t SynthSequencer::StepNotes(std::size_t stepIndex, std::array<std::uin
 
   // A 128-entry presence table orders the pitches without sorting a fixed buffer.
   std::array<bool, 128> present{};
+  const std::uint8_t keys = KeyNotesLocked(activeTrack_);
   for (const NoteEvent& note : ActivePatternLocked(tracks_[activeTrack_]).steps[stepIndex].notes)
-    if (note.active && note.note < present.size()) present[note.note] = true;
+    if (note.active && note.note < present.size() && note.note >= keys) present[note.note] = true;
   std::size_t count = 0;
   for (std::size_t pitch = 0; pitch < present.size() && count < notes.size(); ++pitch)
     if (present[pitch]) notes[count++] = static_cast<std::uint8_t>(pitch);
@@ -1581,6 +1757,8 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
     }
   }
   const StepData* primaryHeldStep = nullptr;
+  // Notes below this are the track's keys (a vocal track's words), not pitches.
+  const std::uint8_t keys = KeyNotesLocked(activeTrack);
   if (track != nullptr)
   {
     state.viewPage = ViewPageLocked(activeTrack);
@@ -1595,7 +1773,7 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
     state.primaryHeldStep = stepIndex;
     if (primaryHeldStep != nullptr)
       for (const NoteEvent& note : primaryHeldStep->notes)
-        if (note.active && (state.primaryLowestNote < 0 || note.note < state.primaryLowestNote)) state.primaryLowestNote = note.note;
+        if (note.active && note.note >= keys && (state.primaryLowestNote < 0 || note.note < state.primaryLowestNote)) state.primaryLowestNote = note.note;
     break;
   }
   for (std::size_t cellIndex = 0; cellIndex < state.steps.size(); ++cellIndex)
@@ -1603,10 +1781,20 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
     const std::size_t stepIndex = state.firstViewStep + cellIndex;
     const StepData* step = track != nullptr ? &ActivePatternLocked(*track).steps[stepIndex] : nullptr;
     auto& cell = state.steps[cellIndex];
+    bool holdsKey = false;
     if (step != nullptr)
       for (const NoteEvent& note : step->notes)
         if (note.active)
         {
+          if (note.note < keys)
+          {
+            // The step's word: it counts as content (and as a change), not as a note of the step.
+            holdsKey = true;
+            cell.contentFingerprint = cell.contentFingerprint * 16777619u ^
+                (0x4B000000u | static_cast<std::uint32_t>(note.note) << 8 | static_cast<std::uint32_t>(note.velocity));
+            if (cell.word < 0) cell.word = static_cast<std::int16_t>(vocal::WordOfKey(note.note, note.velocity));
+            continue;
+          }
           ++cell.noteCount;
           // Includes every editable value so UI feedback also catches chord,
           // length and timing changes without retaining a second pattern copy.
@@ -1618,17 +1806,17 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
           cell.velocity = std::max(cell.velocity, note.velocity);
           cell.hits = std::max(cell.hits, note.Hits());
         }
-    cell.hasEvents = cell.noteCount > 0;
+    cell.hasEvents = cell.noteCount > 0 || holdsKey;
     cell.held = heldSteps_[stepIndex];
     cell.playing = playing_ && state.currentStep == stepIndex;
   }
   if (primaryHeldStep != nullptr)
   {
-    state.noteCount = ActiveNoteCount(*primaryHeldStep);
+    state.noteCount = PitchCount(*primaryHeldStep, keys);
     // A 128-note presence table gives stable pitch order without allocating a chord copy.
     std::array<bool, 128> pitches{};
     for (const NoteEvent& note : primaryHeldStep->notes)
-      if (note.active && note.note < pitches.size()) pitches[note.note] = true;
+      if (note.active && note.note < pitches.size() && note.note >= keys) pitches[note.note] = true;
     static constexpr std::array<const char*, 12> names{{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}};
     for (std::size_t pitch = 0; pitch < pitches.size(); ++pitch)
     {
@@ -1640,7 +1828,7 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
   }
   state.valueLabel = ValueLabelLocked(primaryHeldStep);
   PopulateEditValueStateLocked(state, primaryHeldStep);
-  if (track != nullptr && editLane_ != SequencerEditLane::Note)
+  if (track != nullptr && editLane_ != SequencerEditLane::Note && editLane_ != SequencerEditLane::Word)
   {
     int firstValue = -1;
     for (std::size_t index = 0; index < heldSteps_.size(); ++index)
@@ -1650,7 +1838,7 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
       for (std::size_t slot = 0; slot < step.notes.size(); ++slot)
       {
         const NoteEvent& note = step.notes[slot];
-        if (!note.active) continue;
+        if (!note.active || note.note < keys) continue;
         const int value = editLane_ == SequencerEditLane::Length ? note.lengthPulses :
             editLane_ == SequencerEditLane::Velocity ? note.velocity : editLane_ == SequencerEditLane::Hits ? note.Hits() : note.microstep;
         if (firstValue < 0) firstValue = value;
@@ -2228,6 +2416,10 @@ bool SynthSequencer::MoveNotesOnSelectedSteps(const std::uint8_t* from, const st
 
   std::lock_guard<std::mutex> lock(mutex_);
   if (activeTrack_ >= tracks_.size()) return false;
+  // On a vocal track no note moves among the word keys (nor is one of them moved).
+  const std::uint8_t keys = KeyNotesLocked(activeTrack_);
+  for (std::size_t index = 0; index < count; ++index)
+    if (from[index] < keys || to[index] < keys) return false;
   StepStore& steps = ActivePatternLocked(tracks_[activeTrack_]).steps;
   // All or nothing: no step may end up with the same pitch twice.
   bool any = false;
@@ -2263,12 +2455,14 @@ bool SynthSequencer::MoveNotesOnSelectedSteps(const std::uint8_t* from, const st
 
 void SynthSequencer::SetEditLane(SequencerEditLane lane)
 {
-  if (lane > SequencerEditLane::Hits)
+  if (lane > SequencerEditLane::Word)
   {
     return;
   }
 
   std::lock_guard<std::mutex> lock(mutex_);
+  // WORD only where there are words to edit.
+  if (lane == SequencerEditLane::Word && KeyNotesLocked(activeTrack_) == 0) return;
   editLane_ = lane;
   ReleaseEmptyPagesLocked();
 }
@@ -2278,7 +2472,12 @@ void SynthSequencer::CycleEditLane()
   std::lock_guard<std::mutex> lock(mutex_);
   switch (editLane_)
   {
-    case SequencerEditLane::Note: editLane_ = SequencerEditLane::Length; break;
+    case SequencerEditLane::Note:
+      // A track with words (a vocal track) has one lane more, right after the notes: what a step sings
+      // is set as often as its pitch.
+      editLane_ = KeyNotesLocked(activeTrack_) != 0 ? SequencerEditLane::Word : SequencerEditLane::Length;
+      break;
+    case SequencerEditLane::Word: editLane_ = SequencerEditLane::Length; break;
     case SequencerEditLane::Length: editLane_ = SequencerEditLane::Velocity; break;
     case SequencerEditLane::Velocity: editLane_ = SequencerEditLane::Micro; break;
     case SequencerEditLane::Micro: editLane_ = SequencerEditLane::Hits; break;
@@ -2302,10 +2501,48 @@ bool SynthSequencer::AdjustSelectedSteps(int delta, bool coarse)
   }
 
   TrackData& track = tracks_[activeTrack_];
+  const std::uint8_t keys = KeyNotesLocked(activeTrack_);
+  if (editLane_ == SequencerEditLane::Word)
+  {
+    // The word each selected step sings, on a step with notes or without (a word that changes under
+    // a note still held): none is the place below the singer's first word. Coarse goes a page of the
+    // word table (32) at a time.
+    const int last = static_cast<int>(wordCount_[activeTrack_]) - 1;
+    if (keys == 0 || last < 0) return false;
+    PatternData& pattern = ActivePatternLocked(track);
+    bool changed = false;
+    for (std::size_t stepIndex = 0; stepIndex < heldSteps_.size(); ++stepIndex)
+    {
+      if (!heldSteps_[stepIndex]) continue;
+      const int current = std::min(StepWordOf(pattern.steps[stepIndex], keys), last);
+      const int target = std::clamp(current + delta * (coarse ? static_cast<int>(vocal::kWordTablePage) : 1), -1, last);
+      if (target == current) continue;
+      StepData* step = pattern.steps.TryEdit(stepIndex);
+      if (step == nullptr)
+      {
+        patternMemoryFull.store(true, std::memory_order_relaxed);
+        continue;
+      }
+      changed = SetStepWordLocked(*step, keys, target) || changed;
+    }
+    ReleaseEmptyPagesLocked();
+    return changed;
+  }
+  // The steps' notes are what the lanes edit: a vocal step's word (a word key) is no note, except that
+  // TIME moves the word of a step that holds nothing else (it changes the word of a note still held, at
+  // that time).
+  const auto edits = [&](const NoteEvent& event, bool alone) {
+    return event.active && (event.note >= keys || (alone && editLane_ == SequencerEditLane::Micro));
+  };
   bool selectionHasNotes = false;
   const PatternData& readPattern = ActivePatternLocked(std::as_const(track));
   for (std::size_t stepIndex = 0; stepIndex < heldSteps_.size(); ++stepIndex)
-    if (heldSteps_[stepIndex] && ActiveNoteCount(readPattern.steps[stepIndex]) != 0) selectionHasNotes = true;
+  {
+    if (!heldSteps_[stepIndex]) continue;
+    const StepData& step = readPattern.steps[stepIndex];
+    const bool alone = PitchCount(step, keys) == 0;
+    if (std::any_of(step.notes.begin(), step.notes.end(), [&](const NoteEvent& event) { return edits(event, alone); })) selectionHasNotes = true;
+  }
 
   if (!selectionHasNotes)
   {
@@ -2340,12 +2577,14 @@ bool SynthSequencer::AdjustSelectedSteps(int delta, bool coarse)
   for (std::size_t stepIndex = 0; stepIndex < heldSteps_.size(); ++stepIndex)
   {
     if (!heldSteps_[stepIndex] || ActiveNoteCount(pattern.steps[stepIndex]) == 0) continue;
+    const bool alone = PitchCount(pattern.steps[stepIndex], keys) == 0;
     StepData& step = pattern.steps.Edit(stepIndex);
     // Every note of the step (a held pad edits its own notes alone: AdjustNotesOnSelectedSteps).
     std::array<std::size_t, 8> slots{};
     std::size_t slotCount = 0;
     for (std::size_t slot = 0; slot < step.notes.size(); ++slot)
-      if (step.notes[slot].active) slots[slotCount++] = slot;
+      if (edits(step.notes[slot], alone)) slots[slotCount++] = slot;
+    if (slotCount == 0) continue;
     changed = AdjustLaneLocked(step, stepIndex, slots, slotCount, delta, coarse) || changed;
   }
   ReleaseEmptyPagesLocked();
@@ -2448,11 +2687,14 @@ bool SynthSequencer::AdjustLaneLocked(StepData& step, std::size_t stepIndex, std
     case SequencerEditLane::Note:
     {
       const int amount = delta * (coarse ? 12 : 1);
+      // A vocal track's word keys are no pitches: no note moves among them.
+      const int lowest = KeyNotesLocked(activeTrack_);
       for (std::size_t order = 0; order < slotCount; ++order)
       {
         // Raise from the top and lower from the bottom.
         NoteEvent& event = step.notes[slots[amount > 0 ? slotCount - 1 - order : order]];
-        const auto target = static_cast<std::uint8_t>(std::clamp(static_cast<int>(event.note) + amount, 0, 127));
+        if (event.note < lowest) continue;
+        const auto target = static_cast<std::uint8_t>(std::clamp(static_cast<int>(event.note) + amount, lowest, 127));
         if (target == event.note) continue;
         const bool collides = std::any_of(step.notes.begin(), step.notes.end(),
                                           [&](const NoteEvent& other) { return other.active && other.note == target; });
@@ -2476,6 +2718,7 @@ bool SynthSequencer::AdjustLaneLocked(StepData& step, std::size_t stepIndex, std
       for (std::size_t order = 0; order < slotCount; ++order)
       {
         NoteEvent& event = step.notes[slots[order]];
+        if (event.note < KeyNotesLocked(activeTrack_)) continue;  // a word key's velocity is its word
         const auto target = static_cast<std::uint8_t>(std::clamp(static_cast<int>(event.velocity) + delta * (coarse ? 10 : 1), 1, 127));
         if (target == event.velocity) continue;
         event.velocity = target;
@@ -3286,11 +3529,12 @@ std::size_t SynthSequencer::ActiveNoteCount(const StepData& step) const
 void SynthSequencer::PopulateEditValueStateLocked(SequencerUiState& state, const StepData* step) const
 {
   const NoteEvent* note = nullptr;
+  const std::uint8_t keys = KeyNotesLocked(activeTrack_);
   if (step != nullptr)
   {
     for (const NoteEvent& event : step->notes)
     {
-      if (event.active)
+      if (event.active && event.note >= keys)
       {
         note = &event;
         break;
@@ -3374,7 +3618,14 @@ std::uint16_t SynthSequencer::ClampLengthInPattern(std::size_t patternSteps, std
 
 std::string SynthSequencer::ValueLabelLocked(const StepData* step) const
 {
-  if (step == nullptr || ActiveNoteCount(*step) == 0)
+  const std::uint8_t keys = KeyNotesLocked(activeTrack_);
+  if (step != nullptr && editLane_ == SequencerEditLane::Word)
+  {
+    // The step's word by number; the UI, which knows the singer, shows its name.
+    const int word = StepWordOf(*step, keys);
+    return word < 0 ? "WORD --" : "WORD " + std::to_string(word + 1);
+  }
+  if (step == nullptr || PitchCount(*step, keys) == 0)
   {
     if (step != nullptr && activeTrack_ < tracks_.size())
     {
@@ -3391,7 +3642,7 @@ std::string SynthSequencer::ValueLabelLocked(const StepData* step) const
   const NoteEvent* note = nullptr;
   for (const NoteEvent& event : step->notes)
   {
-    if (event.active)
+    if (event.active && event.note >= keys)
     {
       note = &event;
       break;
@@ -3402,7 +3653,7 @@ std::string SynthSequencer::ValueLabelLocked(const StepData* step) const
     return SequencerEditLaneLabel(editLane_);
   }
 
-  if (editLane_ == SequencerEditLane::Note) return std::to_string(ActiveNoteCount(*step)) + " notes";
+  if (editLane_ == SequencerEditLane::Note) return std::to_string(PitchCount(*step, keys)) + " notes";
   return std::string(SequencerEditLaneLabel(editLane_)) + " " + LaneValueLocked(*note);
 }
 
@@ -3451,9 +3702,28 @@ void SynthSequencer::FireStepNotesLocked(std::size_t trackIndex,
                                          std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
                                          std::size_t& count)
 {
+  // A vocal track's step says its word with a word key (SetTrackWords). The key goes out right before
+  // the notes of the step that start, each time any does (a note's TIME and its later hits are the
+  // note's own, and every one of them sings the step's word), and by its own timing only on a step
+  // that holds no note: there it changes the word of a note still held.
+  const std::uint8_t keys = KeyNotesLocked(trackIndex);
+  const NoteEvent* key = nullptr;
+  bool pitched = false;
+  if (keys != 0)
+  {
+    for (const NoteEvent& note : step.notes)
+    {
+      if (!note.active) continue;
+      if (note.note >= keys) pitched = true;
+      else if (key == nullptr) key = &note;
+    }
+  }
+  bool keySent = false;
   for (const NoteEvent& note : step.notes)
   {
     if (!note.active || note.microstep >= kSequencerMicrostepCount) continue;
+    const bool isKey = note.note < keys;
+    if (isKey && (pitched || &note != key)) continue;
     // The note's first hit is on its own offset (TIME and swing included); HITS adds more, a spacing
     // apart (whole pulses), each ended before the next one starts: a note-off due on this pulse was
     // sent before these note-ons.
@@ -3469,8 +3739,16 @@ void SynthSequencer::FireStepNotesLocked(std::size_t trackIndex,
       continue;
     }
 
-    if (ScheduleNoteOffLocked(trackIndex, note.note, pulse + SequencerHitGatePulses(hits, hit, std::max<std::uint16_t>(1, note.lengthPulses))))
-      AddPendingMidi(events, count, trackIndex, midi::MidiPacket::NoteOn(0, note.note, note.velocity));
+    if (!ScheduleNoteOffLocked(trackIndex, note.note, pulse + SequencerHitGatePulses(hits, hit, std::max<std::uint16_t>(1, note.lengthPulses))))
+      continue;
+    if (!isKey && key != nullptr && !keySent)
+    {
+      // A key sounds nothing and is never held: its note-off goes with it.
+      AddPendingMidi(events, count, trackIndex, midi::MidiPacket::NoteOn(0, key->note, key->velocity));
+      AddPendingMidi(events, count, trackIndex, midi::MidiPacket::NoteOff(0, key->note, 0));
+      keySent = true;
+    }
+    AddPendingMidi(events, count, trackIndex, midi::MidiPacket::NoteOn(0, note.note, note.velocity));
   }
 }
 

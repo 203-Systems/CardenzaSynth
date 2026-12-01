@@ -78,6 +78,9 @@ public:
   std::vector<std::string> ListSamples() const override;
   std::vector<std::string> ListSoundFonts() const override;
   bool SetSoundFont(std::size_t track, const std::string& fileName, std::string& message) override;
+  std::vector<std::string> ListVoicePacks() const override;
+  bool SetVoicePack(std::size_t track, const std::string& fileName, std::string& message) override;
+  synth::vocal::Status VocalStatus(std::size_t track) const override;
   void SetTrackLevel(std::size_t track, std::uint8_t level) override;
   std::uint8_t TrackLevel(std::size_t track) const override;
   void SetTrackPan(std::size_t track, int pan) override;
@@ -193,6 +196,9 @@ private:
   void ApplyPendingSamples();
   // A patch read in the background that did not load: its track went back, the screen says why.
   void CheckSoundFontLoads(std::uint32_t now);
+  // Tells the sequencer which tracks' steps carry words (the vocal ones) and how many their singers
+  // have, after an engine or a singer changed.
+  void SyncTrackKeys();
   static void SendSequencerMidi(void* context, std::size_t trackIndex, const midi::MidiPacket& packet);
 
   bool initialized_ = false;
@@ -214,6 +220,8 @@ private:
   bool autosaveFailureShown_ = false;
   bool cardWasMounted_ = false;
   int keysHeld_ = 0;
+  // The file each track's autosave names that could not be read yet (the card was out): a sampler or
+  // chop track's sample, a vocal track's voice pack.
   std::array<std::string, synth::kSynthTrackCount> pendingSamples_;
   // The MISSING FILES notice at the start shows a set of missing files once (the user, 2026-12):
   // missingSeen_ is the set last seen (synth::MissingFilesKey, kept in the autosave's text), and while

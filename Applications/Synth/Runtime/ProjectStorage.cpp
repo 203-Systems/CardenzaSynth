@@ -92,9 +92,13 @@ struct StoredTrack {
 
 // What older firmware plays in place of an engine it does not have: a chop's file on the sampler (the
 // whole file, a key a pitch), any other engine a HERA pad (a SoundFont track too: its .sf2 is no sample
-// a sampler could play, so its file name stays in the engine file). The sound keeps its name (at most
-// 48 characters, what older engines accept), nothing else: older engines refuse parameters they do not
-// have.
+// a sampler could play, so its file name stays in the engine file; a vocal track's voice pack the same).
+// The sound keeps its name (at most 48 characters, what older engines accept), nothing else: older
+// engines refuse parameters they do not have. A vocal track's steps keep their words (word keys: notes
+// 0..2, SynthVocal.h), which the HERA pad takes for notes: note 0 (a pack's first 127 words) is no note
+// to any firmware since 0.2.0 (AMY has none: silence); notes 1 and 2 (the words after those, packs of
+// more than 127 pronunciations only) are a pad at 9 Hz, heard some 30 dB below a note but as strong as
+// one at 9 Hz (SynthRegression measures it).
 StoredTrack FallbackTrack(SynthEngineKind kind, const SynthEngineState& state, const std::string& sample) {
   StoredTrack fallback;
   const bool samples = EnginePlaysSample(kind);
@@ -179,8 +183,9 @@ bool ValidMetadata(const ProjectData& project) {
     if (!IsProjectEngineKind(static_cast<int>(project.kinds[track])) ||
         state.basePresetId.empty() || !ValidText(state.basePresetId, 128) || !ValidText(state.presetId, 128) ||
         !ValidText(state.presetName, 64) || state.values.size() > 128) return false;
-    // The track's file: a sample (sampler, chop) or a SoundFont track's .sf2 (only ever in the engine
-    // file: the .ccproj's fallback for it, a HERA pad, has none).
+    // The track's file: a sample (sampler, chop), a SoundFont track's .sf2 or a vocal track's voice pack
+    // (Voices/; none is the built-in voice). A .sf2 and a pack are only ever in the engine file: the
+    // .ccproj's fallback for them, a HERA pad, has none.
     const auto& sample = project.samples[track];
     if (!sample.empty() && (!EngineNamesFile(project.kinds[track]) || !ValidText(sample, 96) ||
         sample == "." || sample == ".." || sample.find_first_of("/\\:\r\n") != std::string::npos)) return false;

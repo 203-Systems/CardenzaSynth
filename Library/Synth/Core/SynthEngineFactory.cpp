@@ -8,6 +8,7 @@
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 
 namespace synth {
 
@@ -25,6 +26,8 @@ std::unique_ptr<ISynthEngine> CreateSynthEngine(SynthEngineKind kind)
       return std::make_unique<DrumsSynthEngine>();
     case SynthEngineKind::Plaits:
       return std::make_unique<PlaitsSynthEngine>();
+    case SynthEngineKind::Vocal:
+      return std::make_unique<VocalSynthEngine>();
     case SynthEngineKind::Wave:
       return std::make_unique<WaveSynthEngine>();
     case SynthEngineKind::Chop:
@@ -51,6 +54,8 @@ std::string ToString(SynthEngineKind kind)
       return "Drums";
     case SynthEngineKind::Plaits:
       return "Plaits";
+    case SynthEngineKind::Vocal:
+      return "Vocal";
     case SynthEngineKind::Wave:
       return "Wave";
     case SynthEngineKind::Chop:

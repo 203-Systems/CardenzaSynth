@@ -24,6 +24,8 @@
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Core/Engines/Wave/WaveSynthEngine.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalBuiltinPack.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "tests/sf2_font_builder.h"
 #include "Applications/Synth/StressSoundFont.h"
@@ -54,7 +56,7 @@ namespace synth::storage {
 std::string PresetDirectory(std::string_view instrument) { return (storageRoot / std::string(instrument)).string(); }
 bool EnsureLayout()
 {
-  for (const char* engine : {"DX7", "Juno", "Sampler", "Drums", "Plaits", "Wave", "Chop"}) std::filesystem::create_directories(storageRoot / engine);
+  for (const char* engine : {"DX7", "Juno", "Sampler", "Drums", "Plaits", "Vocal", "Wave", "Chop"}) std::filesystem::create_directories(storageRoot / engine);
   return true;
 }
 }
@@ -2824,5 +2826,374 @@ int main()
     assert(CurrentRenderModel().plaitsMicros == 0.0f && CurrentRenderModel().soundFontMicros == 0.0f);
   }
 
-  std::cout << "Synth regression passed: wave (voice, routing, levels, DC, pan, stuck notes), MACRO (presets of every model, pitch, voices, release, budget and shedding, pan, inserts, mute, no memory), one budget for MACRO and soundfont, soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
+  // The Vocal engine in the runtime: a track sings once it has its pack, a note sings the track's own
+  // word or the one its word key names, word keys never sound, the track's level, mute, pan and effects
+  // act on it like on a sampler track, and nothing of it is left when the track becomes another engine.
+  {
+    constexpr int kA = 0, kI = 1, kO = 4, kMi = 8, kKu = 9, kMa = 10, kSa = 12;  // the built-in pack's words
+    const auto wordKey = [](std::size_t track, int word) {
+      NoteOn(track, vocal::KeyNoteOfWord(word), vocal::KeyVelocityOfWord(word));
+      NoteOff(track, vocal::KeyNoteOfWord(word));
+    };
+    const auto settle = [&](int buffers) { for (int i = 0; i < buffers; ++i) RenderFrames(pcm.data(), pcm.size()); };
+    const auto silentHeld = [](std::size_t track) {
+      const NoteSet held = HeldNotes(track);
+      return std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; });
+    };
+    for (std::size_t track = 0; track < kSynthTrackCount; ++track) EnsureEngine(track, SynthEngineKind::None);
+    resetMasterFx();
+    settle(4);
+    EnsureEngine(0, SynthEngineKind::Vocal);
+    NoteOn(0, 60, 110);
+    settle(2);
+    assert(energy() == 0 && g_engines[0].vocal && !g_engines[0].vocal->Active());  // no pack yet: silence
+    NoteOff(0, 60);
+    const vocal::PackRef pack = vocal::Pack::Builtin();
+    SetVocalPack(0, pack);
+    for (const char* id : {"amp.level", "env.attack", "env.release", "voice.glide", "vib.depth", "vib.rate", "vib.delay", "voice.tune", "voice.mode"})
+      SetEngineParameter(0, id, std::string_view(id) == "amp.level" ? 96 : std::string_view(id) == "env.release" ? 22 : std::string_view(id) == "env.attack" ? 8 : 0);
+    SetEngineParameter(0, "voice.word", kMi);
+    settle(1);
+    assert(VocalStatus(0).singing == -1 && VocalStatus(1).singing == -1);
+    // A word key alone: nothing sounds, nothing is held, and it does not wait for a note that comes
+    // later (the next one sings the track's word).
+    wordKey(0, kKu);
+    settle(2);
+    assert(energy() == 0 && VocalStatus(0).singing == -1 && silentHeld(0));
+    NoteOn(0, 60, 110);
+    settle(2);
+    assert(energy() > 0 && VocalStatus(0).singing == kMi && TrackActivity(0) > 0.0f);
+    NoteSet held = HeldNotes(0);
+    assert(held[1] == 1u << (60 - 32) && held[0] == 0);
+    const std::uint64_t loud = energy();
+    // The track's fader and mute act on the voice; a muted track still takes its word keys, and a key
+    // under a held note changes its word.
+    SetTrackGain(0, 0.5f);
+    settle(8);
+    assert(energy() > loud / 4 && energy() < loud * 3 / 4);
+    SetTrackMuted(0, true);
+    settle(8);
+    assert(energy() == 0);
+    const std::uint32_t onsets = VocalStatus(0).onsets;
+    wordKey(0, kKu);
+    settle(1);
+    assert(VocalStatus(0).singing == kKu && VocalStatus(0).onsets == onsets + 1);
+    SetTrackMuted(0, false);
+    SetTrackGain(0, 1.0f);
+    settle(8);
+    assert(energy() > loud / 2);
+    // Let go, the release fades and the track falls silent.
+    NoteOff(0, 60);
+    settle(8);
+    assert(energy() == 0 && VocalStatus(0).singing == -1 && silentHeld(0));
+    // A key and a note of the same instant (a step holds both): the note sings the key's word, in
+    // either order, and the note after it the track's again.
+    wordKey(0, kSa);
+    NoteOn(0, 62, 110);
+    settle(1);
+    assert(VocalStatus(0).singing == kSa);
+    NoteOff(0, 62);
+    settle(8);
+    NoteOn(0, 62, 110);
+    wordKey(0, kKu);
+    settle(1);
+    assert(VocalStatus(0).singing == kKu);
+    NoteOff(0, 62);
+    settle(8);
+    NoteOn(0, 62, 110);
+    settle(1);
+    assert(VocalStatus(0).singing == kMi);
+    NoteOff(0, 62);
+    settle(8);
+    // A key for a word the singer does not have is no key: the note sings the track's word.
+    NoteOn(0, 2, 127);
+    NoteOff(0, 2);
+    NoteOn(0, 62, 110);
+    settle(1);
+    assert(VocalStatus(0).singing == kMi);
+    NoteOff(0, 62);
+    settle(8);
+    assert(energy() == 0);
+    // Placed by the track's pan, on the plain path and through its inserts (its bus), like a sampler.
+    {
+      std::array<std::int16_t, 2 * 512> stereo{};
+      const auto sides = [&]() {
+        (void)RenderStereoFrames(stereo.data(), 512);
+        std::array<int, 2> peaks{};
+        for (std::size_t index = 0; index < stereo.size(); ++index) peaks[index % 2] = (std::max)(peaks[index % 2], std::abs(int(stereo[index])));
+        return peaks;
+      };
+      for (const int drive : {0, 40})
+      {
+        SetEngineParameter(0, "fx.drive", drive);
+        SetTrackPan(0, kTrackPanRight);
+        NoteOn(0, 60, 110);
+        for (int pass = 0; pass < 6; ++pass) (void)sides();  // past the pan ramp
+        assert(g_fx.insertRouted[0] == (drive != 0));
+        std::array<int, 2> peaks = sides();
+        assert(peaks[1] > 1000 && peaks[0] <= 2);
+        SetTrackPan(0, kTrackPanLeft);
+        for (int pass = 0; pass < 6; ++pass) (void)sides();
+        peaks = sides();
+        assert(peaks[0] > 1000 && peaks[1] <= 2);
+        NoteOff(0, 60);
+        SetTrackPan(0, kTrackPanCenter);
+        settle(8);
+      }
+      SetEngineParameter(0, "fx.drive", 0);
+      drainFx(400);
+    }
+    // Through the track's effects: the insert path renders it (a closed filter takes the highs), and a
+    // delay send echoes it after the note has ended.
+    NoteOn(0, 72, 110);
+    settle(6);
+    const std::uint64_t dry = energy();
+    SetEngineParameter(0, "fx.filter", 8);
+    settle(12);
+    assert(g_fx.core && g_fx.insertRouted[0] && energy() > 0 && energy() < dry / 2);
+    SetEngineParameter(0, "fx.filter", fx::kFilterCenter);
+    SetEngineParameter(0, "fx.delay", 100);
+    settle(12);
+    NoteOff(0, 72);
+    settle(6);
+    assert(!g_engines[0].vocal->Active());
+    bool echo = false;
+    for (int block = 0; block < 12 && !echo; ++block)
+    {
+      settle(1);
+      echo = energy() > 0;
+    }
+    assert(echo);
+    SetEngineParameter(0, "fx.delay", 0);
+    drainFx(400);
+    // More notes than voices at once (POLY), then all notes off: nothing held, nothing stuck.
+    SetEngineParameter(0, "voice.mode", 1);
+    for (std::uint8_t note = 60; note < 70; ++note) NoteOn(0, note, 100);
+    settle(2);
+    assert(energy() > 0 && g_engines[0].vocal->Held());
+    AllNotesOff(0);
+    settle(8);
+    assert(energy() == 0 && silentHeld(0));
+    // Another engine on the track: the singer goes with it, and a pack sent late is dropped.
+    NoteOn(0, 60, 100);
+    settle(1);
+    EnsureEngine(0, SynthEngineKind::Sampler);
+    SetVocalPack(0, pack);
+    settle(4);
+    assert(!g_engines[0].vocal && energy() == 0 && VocalStatus(0).singing == -1 && VocalStatus(0).onsets == 0 && pack.use_count() >= 2);
+    // Without the memory for its voices a vocal track is silent, and nothing else breaks.
+    failAllocationsFrom = 1;
+    EnsureEngine(0, SynthEngineKind::Vocal);
+    settle(1);
+    failAllocationsFrom = 0;
+    SetVocalPack(0, pack);
+    NoteOn(0, 60, 100);
+    settle(2);
+    assert(!g_engines[0].vocal && energy() == 0 && silentHeld(0));
+    NoteOff(0, 60);
+    for (std::size_t track = 0; track < kSynthTrackCount; ++track) EnsureEngine(track, SynthEngineKind::None);
+    settle(2);
+
+    // The built-in voice at the engine's defaults is as loud as a factory preset of the other engines
+    // (PresetLevels.inc evens those out at -18 dB, their peaks under -6 dB): vocal::kVoiceGain.
+    EnsureEngine(0, SynthEngineKind::Vocal);
+    SetVocalPack(0, pack);
+    for (const auto& [id, value] : std::initializer_list<std::pair<const char*, int>>{{"amp.level", 96}, {"env.attack", 8}, {"env.release", 22}})
+      SetEngineParameter(0, id, value);
+    double loudestWord = -100.0, quietestWord = 0.0, highestPeak = -100.0;
+    for (const int word : {kA, kI, kO, kMi, kMa})
+    {
+      SetEngineParameter(0, "voice.word", word);
+      settle(2);
+      double peak = 0.0, loudness = 0.0;
+      MeasurePresetNote(0, peak, loudness);
+      if (std::getenv("PRINT_VOCAL_LEVEL") != nullptr) std::printf("vocal word %d: %.1f dB, peak %.1f dB\n", word, loudness, peak);
+      loudestWord = (std::max)(loudestWord, loudness);
+      quietestWord = (std::min)(quietestWord, loudness);
+      highestPeak = (std::max)(highestPeak, peak);
+    }
+    assert(loudestWord < -14.0 && quietestWord > -22.0 && highestPeak < -6.0);
+    EnsureEngine(0, SynthEngineKind::None);
+    settle(2);
+  }
+
+  // What an older firmware makes of a vocal track's words: its fallback is the HERA pad juno.a11
+  // (ProjectStorage's FallbackTrack), the words are notes 0..2 of the steps. Note 0 (a pack's first 127
+  // words) is no note: AMY has none. Notes 1 and 2 (the words after those, packs of more than 127
+  // pronunciations only) sound: a pad at 9 Hz, at the word's place among its 127 as the velocity. At
+  // full velocity what a listener hears of it (above 150 Hz) is some 30 dB below the pad's middle C,
+  // but its 9 Hz itself is as strong as a note (measured 2026-12-01: -18 dB, middle C -15 dB).
+  {
+    EnsureEngine(1, SynthEngineKind::Juno);
+    SetEnginePreset(1, "juno.a11");
+    std::array<std::int16_t, 256> block{};
+    for (int i = 0; i < 8; ++i) RenderFrames(block.data(), block.size());
+    double peak = 0.0, middle = 0.0, word = -200.0;
+    MeasurePresetNote(1, peak, middle);
+    const auto quiet = [&]() {
+      // The pad's release dies out first.
+      for (int i = 0; i < 4000; ++i)
+      {
+        RenderFrames(block.data(), block.size());
+        if (std::all_of(block.begin(), block.end(), [](std::int16_t sample) { return sample == 0; })) return true;
+      }
+      return false;
+    };
+    for (const std::uint8_t key : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{2}})
+    {
+      assert(quiet());
+      double rms = 0.0, keyPeak = 0.0, audible = 0.0;
+      // What a listener hears of it: above 150 Hz (two one-pole high-passes; the device's speaker
+      // gives nothing much lower).
+      double x1 = 0.0, y1 = 0.0, z1 = 0.0;
+      const double a = 1.0 / (1.0 + 2.0 * 3.14159265 * 150.0 / 44100.0);
+      NoteOn(1, key, 127);
+      for (int i = 0; i < 200; ++i)
+      {
+        RenderFrames(block.data(), block.size());
+        for (const std::int16_t sample : block)
+        {
+          rms += static_cast<double>(sample) * sample;
+          keyPeak = (std::max)(keyPeak, std::abs(static_cast<double>(sample)));
+          const double y = a * (y1 + sample - x1);
+          x1 = sample;
+          const double z = a * (z1 + y - y1);
+          y1 = y;
+          z1 = z;
+          audible += z * z;
+        }
+      }
+      const double heard = 20.0 * std::log10((std::max)(std::sqrt(audible / (200.0 * block.size())), 1.0) / 32767.0);
+      NoteOff(1, key);
+      for (int i = 0; i < 60; ++i) RenderFrames(block.data(), block.size());
+      const double level = 20.0 * std::log10((std::max)(std::sqrt(rms / (200.0 * block.size())), 1.0) / 32767.0);
+      if (std::getenv("PRINT_VOCAL_LEVEL") != nullptr)
+        std::printf("HERA pad, word key %d at 127: %.1f dB, above 150 Hz %.1f dB (middle C %.1f dB)\n", key, level, heard, middle);
+      if (key == 0) assert(keyPeak == 0.0);
+      word = (std::max)(word, heard);
+    }
+    assert(word < middle - 25.0);
+    EnsureEngine(1, SynthEngineKind::None);
+    RenderFrames(block.data(), block.size());
+  }
+
+  // The Vocal engine's own parameters and presets: presets are how the voice sounds, the track's word
+  // and lyric stay with the track.
+  {
+    auto engine = CreateSynthEngine(SynthEngineKind::Vocal);
+    auto* vocal = VocalSynthEngine::From(engine.get());
+    assert(vocal != nullptr && engine->Descriptor().id == "vocal" && ToString(SynthEngineKind::Vocal) == "Vocal");
+    assert(VocalSynthEngine::From(CreateSynthEngine(SynthEngineKind::Juno).get()) == nullptr);
+    assert(vocal->BuiltinPack() && vocal->Word() == 0 && vocal->WordName(0) == "A" && vocal->WordName(8) == "MI" && vocal->WordName(12) == "SA" &&
+           vocal->WordName(13) == "?" && vocal->WordName(-1) == "?");
+    assert(engine->CurrentPresetId() == "vocal.plain" && !engine->HasEdits());
+    assert(engine->DescribeParameterValue("env.attack") == "4MS" && engine->DescribeParameterValue("env.release") == "30MS" &&
+           engine->DescribeParameterValue("voice.mode") == "MONO" && engine->DescribeParameterValue("voice.word") == "A" &&
+           engine->DescribeParameterValue("vib.depth") == "OFF");
+    // The word steps through the pack's pronunciations and stops at its ends (the parameter's own range
+    // is the largest a pack may have).
+    assert(engine->AdjustParameterValue("voice.word", 1) && vocal->Word() == 1);
+    assert(engine->AdjustParameterValue("voice.word", 100) && vocal->Word() == 12 && engine->DescribeParameterValue("voice.word") == "SA");
+    assert(engine->AdjustParameterValue("voice.word", -100) && vocal->Word() == 0);
+    vocal->SetWord(99);
+    assert(vocal->Word() == 12);
+    vocal->SetWord(8);
+    // Loading a preset keeps the word; it is no edit of the preset, and a saved state has it.
+    assert(!engine->HasEdits());
+    assert(engine->LoadPreset("vocal.choir") && vocal->Word() == 8 && engine->DescribeParameterValue("voice.mode") == "POLY");
+    assert(engine->SetParameterValue("vib.depth", 99) && engine->HasEdits());
+    // The lyric: packed, only its methods change it; with a word in it the WORD cell says LYRIC.
+    assert(vocal->LyricLength() == 0 && vocal->LyricWord(0) == -1 && !vocal->RemoveLyricWord(0) && !vocal->ClearLyric());
+    assert(vocal->AppendLyricWord(9) && vocal->AppendLyricWord(12) && vocal->AppendLyricWord(0) && vocal->LyricLength() == 3);
+    assert(engine->DescribeParameterValue("voice.word") == "LYRIC" && engine->DescribeParameterValue("lyric.02") == "SA" &&
+           engine->DescribeParameterValue("lyric.04") == "-");
+    assert(vocal->SetLyricWord(1, 4) && !vocal->SetLyricWord(1, 4) && !vocal->SetLyricWord(3, 4) && vocal->LyricWord(1) == 4);
+    assert(vocal->RemoveLyricWord(0) && vocal->LyricLength() == 2 && vocal->LyricWord(0) == 4 && vocal->LyricWord(1) == 0 && vocal->LyricWord(2) == -1);
+    assert(VocalSynthEngine::LyricSlotOf("lyric.16") == 15 && VocalSynthEngine::LyricSlotOf("lyric.17") == -1 &&
+           VocalSynthEngine::LyricSlotOf("lyric.1") == -1 && VocalSynthEngine::LyricSlotId(0) == "lyric.01");
+    for (int word = 0; vocal->LyricLength() < kLyricLength; ++word) assert(vocal->AppendLyricWord(word % 13));
+    assert(!vocal->AppendLyricWord(1) && vocal->LyricLength() == kLyricLength);
+    // A word of the lyric steps within the pack, never to empty (that would cut it there).
+    assert(engine->AdjustParameterValue("lyric.03", -100) && vocal->LyricWord(2) == 0 && vocal->LyricLength() == kLyricLength);
+    const SynthEngineState changes = engine->CaptureChanges();
+    assert(changes.values.count("voice.word") == 1 && changes.values.at("voice.word") == 8 && changes.values.at("vib.depth") == 99 &&
+           changes.values.at("lyric.16") >= 0);
+    auto other = CreateSynthEngine(SynthEngineKind::Vocal);
+    assert(other->CanRestore(changes) && other->RestoreState(changes));
+    assert(VocalSynthEngine::From(other.get())->Word() == 8 && other->CurrentPresetId() == "vocal.choir" &&
+           VocalSynthEngine::From(other.get())->LyricLength() == kLyricLength);
+    // Presets leave the word and the lyric alone, and a saved preset holds neither.
+    assert(engine->LoadPreset("vocal.plain") && vocal->Word() == 8 && vocal->LyricLength() == kLyricLength && !engine->HasEdits());
+    assert(engine->SavePreset("", "Mine"));
+    assert(vocal->ClearLyric() && vocal->LyricLength() == 0);
+    vocal->SetWord(2);
+    assert(engine->LoadPreset(engine->CurrentPresetId()) && vocal->Word() == 2 && vocal->LyricLength() == 0);
+    // Another singer: a word is a place in the singer's list, so it stays where it is when the new
+    // pack has that many, and goes to the pack's default when it has not.
+    vocal->SetWord(8);
+    vocal->SetPack(vocal::Pack::Load(vocal::kBuiltinPack.data(), vocal::kBuiltinPack.size()), "Copy.vocal");
+    assert(!vocal->BuiltinPack() && vocal->PackFileName() == "Copy.vocal" && vocal->Word() == 8 && vocal->WordName(8) == "MI");
+    assert(engine->SetParameterValue("voice.word", 200) && vocal->Word() == 200 && vocal->WordName(vocal->Word()) == "?");
+    vocal->SetPack({}, "ignored");
+    assert(vocal->BuiltinPack() && vocal->PackFileName().empty() && vocal->Word() == 0);
+  }
+
+
+  // A vocal track's voices are in the shared budget of the tracks the runtime renders itself (with
+  // MACRO and the SoundFont): measured per track, the track with the most voices gives one of its own
+  // (a let-go tail before a held note), never the last voice, and its cost is in the render model.
+  {
+    for (std::size_t track = 0; track < kSynthTrackCount; ++track) EnsureEngine(track, SynthEngineKind::None);
+    for (int block = 0; block < 8; ++block) RenderFrames(pcm.data(), 256);
+    assert(CurrentRenderModel().vocalMicros == 0.0f);
+    PlaitsSynthEngine macro;
+    assert(macro.Init({0, 0x4108, "regression-vocal-budget"}) && macro.LoadPreset("plaits.ensemble"));
+    EnsureEngine(1, SynthEngineKind::Vocal);
+    SetVocalPack(1, vocal::Pack::Builtin());
+    SetEngineParameter(1, "env.release", 60);
+    SetEngineParameter(1, "voice.mode", 1);  // a choir: a voice a note
+    for (int block = 0; block < 2; ++block) RenderFrames(pcm.data(), 256);
+    const auto voices = [](std::size_t track) {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      return OwnVoicesNoLock(track, false);
+    };
+    const auto fit = [](float allowed) {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      g_ownVoiceMicros[0] = 1000.0f;
+      g_ownVoiceMicros[1] = 1000.0f;
+      return FitOwnVoicesNoLock(allowed);
+    };
+    // Three held notes and one let go: the singer has the most, and gives its tail first.
+    for (const int note : {60, 64, 67, 71}) NoteOn(1, static_cast<std::uint8_t>(note), 100);
+    NoteOn(0, 57, 100);
+    for (int block = 0; block < 4; ++block) RenderFrames(pcm.data(), 256);
+    NoteOff(1, 71);
+    RenderFrames(pcm.data(), 256);
+    assert(voices(1) == 4 && voices(0) == 1);
+    assert(CurrentRenderModel().vocalMicros > 0.0f && CurrentRenderModel().plaitsMicros > 0.0f);
+    const GivenUpVoices before = GivenUpVoiceCounts();
+    assert(fit(4500.0f) == 1 && voices(1) == 3 && voices(0) == 1);
+    GivenUpVoices after = GivenUpVoiceCounts();
+    assert(after.tails == before.tails + 1 && after.held == before.held);
+    // Then a held one, the quietest: the MACRO note stays while the singer has more.
+    assert(fit(3500.0f) == 1 && voices(1) == 2 && voices(0) == 1);
+    after = GivenUpVoiceCounts();
+    assert(after.held == before.held + 1);
+    // A faded voice is gone after its block, and nothing clicks: the last one stays.
+    RenderFrames(pcm.data(), 256);
+    {
+      std::lock_guard<std::mutex> lock(g_renderMutex);
+      assert(g_engines[1].vocal->SoundingVoices() == 2 && g_engines[1].vocal->FadingVoices() == 0);
+    }
+    assert(fit(0.0f) == 2 && voices(0) + voices(1) == 1);
+    RenderFrames(pcm.data(), 256);
+    AllNotesOff(0);
+    AllNotesOff(1);
+    EnsureEngine(0, SynthEngineKind::None);
+    EnsureEngine(1, SynthEngineKind::None);
+    for (int block = 0; block < 4; ++block) RenderFrames(pcm.data(), 256);
+    assert(CurrentRenderModel().vocalMicros == 0.0f && CurrentRenderModel().plaitsMicros == 0.0f);
+  }
+
+  std::cout << "Synth regression passed: wave (voice, routing, levels, DC, pan, stuck notes), MACRO (presets of every model, pitch, voices, release, budget and shedding, pan, inserts, mute, no memory), one budget for MACRO, soundfont and vocal, soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters, the Vocal engine (words, word keys, mute, pan, inserts, sends, levels, presets, lyric, the shared budget).\n";
 }
