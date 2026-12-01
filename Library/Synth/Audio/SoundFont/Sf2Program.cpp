@@ -1,9 +1,11 @@
 #include "Library/Synth/Audio/SoundFont/Sf2Program.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 #include "Library/Memory/Memory.h"
+#include "Library/Synth/Audio/SoundFont/Sf2Tables.h"
 
 namespace synth::audio::sf2 {
 
@@ -469,8 +471,69 @@ Program::Result Program::Build(File& file, std::size_t position, std::size_t bud
     region.loopStart -= base;
     region.loopEnd -= base;
   }
+  program->MeasureLevel();
   result.program = std::move(program);
   return result;
+}
+
+void Program::MeasureLevel()
+{
+  // C4, else the nearest key an octave or more away that sounds, else the first region.
+  constexpr std::size_t kLayers = 2;  // what a key sounds at most (Track::kMaxLayers)
+  const Region* layers[kLayers] = {};
+  std::size_t count = 0;
+  unsigned key = kLevelKey;
+  for (const unsigned tried : {60u, 72u, 48u, 84u, 36u, 96u, 24u})
+  {
+    count = Find(tried, kLevelVelocity, layers, kLayers);
+    key = tried;
+    if (count != 0) break;
+  }
+  if (count == 0 && regionCount_ != 0)
+  {
+    layers[0] = &regions_[0];
+    count = 1;
+    key = regions_[0].keyLow;
+  }
+  // Read at most this many frames of a sample: a note pitched far up reads up to 64 a frame, and the
+  // start of a sound says enough about its level.
+  constexpr std::size_t kMostFrames = 32768;
+  double power = 0.0;
+  double peak = 0.0;
+  for (std::size_t layer = 0; layer < count; ++layer)
+  {
+    const Region& region = *layers[layer];
+    const std::int16_t* data = slots_[region.slot].data.get();
+    if (data == nullptr || region.end <= region.start) continue;
+    const int soundingKey = region.fixedKey >= 0 ? region.fixedKey : static_cast<int>(key);
+    const unsigned velocity = region.fixedVelocity >= 0 ? static_cast<unsigned>(region.fixedVelocity) : kLevelVelocity;
+    const std::int32_t cents = region.scaleTuning * (soundingKey - region.rootKey) + region.tuneCents;
+    // Sample frames the window reads at that pitch (16.16 steps, as the voice moves).
+    const std::uint64_t wanted = (static_cast<std::uint64_t>(PositionStep(cents * 256, region.rateRatioQ24)) * kLevelWindowFrames) >> 16;
+    const std::size_t window = static_cast<std::size_t>((std::max)(std::uint64_t{1}, (std::min)(wanted, std::uint64_t{kMostFrames})));
+    const bool looping = (region.mode == 1 || region.mode == 3) && region.loopEnd > region.loopStart;
+    const std::uint32_t stop = looping ? region.loopEnd : region.end;
+    std::uint64_t squares = 0;
+    std::int32_t highest = 0;
+    std::uint32_t position = region.start;
+    // A sound shorter than the window is quiet for the rest of it: what the window hears.
+    for (std::size_t frame = 0; frame < window; ++frame)
+    {
+      if (position >= stop)
+      {
+        if (!looping) break;
+        position = region.loopStart;
+      }
+      const std::int32_t sample = data[position++];
+      squares += static_cast<std::uint64_t>(static_cast<std::int64_t>(sample) * sample);
+      highest = (std::max)(highest, sample < 0 ? -sample : sample);
+    }
+    const double gain = static_cast<double>(GainQ15(region.attenuationCb * 4096 + VelocityAttenuationQ12(velocity))) / 32768.0;
+    power += static_cast<double>(squares) / static_cast<double>(window) * gain * gain;
+    peak += static_cast<double>(highest) * gain;
+  }
+  levelRms_ = static_cast<float>(std::sqrt(power) / 32768.0);
+  levelPeak_ = static_cast<float>(peak / 32768.0);
 }
 
 std::size_t Program::Find(unsigned key, unsigned velocity, const Region** regions, std::size_t capacity) const

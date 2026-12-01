@@ -86,6 +86,19 @@ public:
   // The regions a key at a velocity sounds, in the file's order; how many were written.
   std::size_t Find(unsigned key, unsigned velocity, const Region** regions, std::size_t capacity) const;
 
+  // How loud the patch plays, for the runtime to even its level out with the other engines' presets
+  // (as PresetLevels.inc does for theirs): a held middle C at velocity 110 (kLevelKey, kLevelVelocity;
+  // the regions of the nearest key that sounds when C4 does not), the first 12800 output frames (the
+  // window MeasurePresetNote takes) of each region's sample at that pitch, looped as it plays, times its
+  // attenuation and the velocity's, the layers' powers added. LevelRms is that RMS and LevelPeak the sum
+  // of the layers' highest samples, as fractions of a voice at full scale; both 0 for a silent patch.
+  // Worked out once, when the patch is built (on the loading thread), from the samples in memory.
+  static constexpr unsigned kLevelKey = 60;
+  static constexpr unsigned kLevelVelocity = 110;
+  static constexpr std::size_t kLevelWindowFrames = 12800;
+  float LevelRms() const { return levelRms_; }
+  float LevelPeak() const { return levelPeak_; }
+
 private:
   struct Slot {
     std::uint32_t frames = 0;
@@ -97,6 +110,10 @@ private:
   std::unique_ptr<Slot[]> slots_;
   std::size_t slotCount_ = 0;
   std::size_t bytes_ = 0;
+  float levelRms_ = 0.0f;
+  float levelPeak_ = 0.0f;
+
+  void MeasureLevel();
 };
 
 }  // namespace synth::audio::sf2

@@ -861,6 +861,41 @@ void TestStressFont()
   CHECK(Rms(held, 80000, 88200) > 1000.0, "a held note sustains: rms %g", Rms(held, 80000, 88200));
 }
 
+// How loud a patch plays (Program::LevelRms / LevelPeak), for the runtime to even it out: a held C4 at
+// velocity 110 over the window the factory presets are measured in, looped as it plays.
+void TestLevel()
+{
+  const double velocity110 = std::pow(10.0, -400.0 * std::log10(127.0 / 110.0) / 200.0);  // the velocity curve
+  // A looped sine of amplitude 12000 at its root: its RMS.
+  SampleSpec sine;
+  sine.frames = Sine(100.0, 1000, 12000.0);
+  sine.loopStart = 200;
+  sine.loopEnd = 1000;
+  auto looped = Open(SingleFont(sine, {G(sf2::kSampleModes, 1)}));
+  auto program = BuildPreset(*looped, 0, 0);
+  const double expected = 12000.0 / std::sqrt(2.0) / 32768.0 * velocity110;
+  CHECK(program && std::abs(program->LevelRms() - expected) < 0.01 * expected, "a looped sine: %g, expected %g", program ? program->LevelRms() : 0.0, expected);
+  CHECK(program && std::abs(program->LevelPeak() - 12000.0 / 32768.0 * velocity110) < 0.01, "its peak: %g", program ? program->LevelPeak() : 0.0);
+  // A short hit (2000 frames of 8000, played once): quiet for the rest of the window.
+  SampleSpec hit;
+  hit.frames = Constant(8000, 2000);
+  auto once = Open(SingleFont(hit, {}));
+  program = BuildPreset(*once, 0, 0);
+  const double short_ = 8000.0 * std::sqrt(2000.0 / sf2::Program::kLevelWindowFrames) / 32768.0 * velocity110;
+  CHECK(program && std::abs(program->LevelRms() - short_) < 0.01 * short_, "a short hit: %g, expected %g", program ? program->LevelRms() : 0.0, short_);
+  // Its attenuation counts (0.4 of 250 cB: 10 dB), and a key range away from C4 still has a level.
+  auto quiet = Open(SingleFont(sine, {G(sf2::kSampleModes, 1), G(sf2::kInitialAttenuation, 250)}));
+  program = BuildPreset(*quiet, 0, 0);
+  CHECK(program && std::abs(program->LevelRms() - expected * std::pow(10.0, -0.5)) < 0.02 * expected, "attenuated 10 dB: %g", program ? program->LevelRms() : 0.0);
+  auto high = Open(SingleFont(sine, {Range(sf2::kKeyRange, 80, 100), G(sf2::kSampleModes, 1)}));
+  program = BuildPreset(*high, 0, 0);
+  CHECK(program && std::abs(program->LevelRms() - expected) < 0.01 * expected, "played only above C4: %g", program ? program->LevelRms() : 0.0);
+  // Silence is 0, not a level to raise.
+  auto silent = Open(SingleFont(SampleSpec{"zero", Constant(0, 1000)}, {}));
+  program = BuildPreset(*silent, 0, 0);
+  CHECK(program && program->LevelRms() == 0.0f && program->LevelPeak() == 0.0f, "a silent patch");
+}
+
 }  // namespace
 
 int main()
@@ -876,6 +911,7 @@ int main()
   TestLoopModes();
   TestTrack();
   TestStressFont();
+  TestLevel();
   TestDamagedFiles();
   std::printf("sf2: %d checks, %d failed\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

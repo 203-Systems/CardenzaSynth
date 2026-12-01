@@ -187,7 +187,7 @@ SF2 是"自己渲染音"的引擎，和采样器、Plaits、Vocal 同一类：�
 | 工程 | 今天：`.ccproj` 里是旧固件能开的 HERA 音色，SoundFont 轨（文件名、`sf.<bank>.<program>`、TONE）在引擎文件 `<名字>.ccx` 里（第 13 节） |
 | 文件不在 | 和采样一样：自动保存恢复时记下名字、轨道不出声、继续；按名字载入工程时失败并提示 `FONT MISSING` |
 | 存放 | 卡上新增 `Apps/CardenzaSynth/SoundFonts/*.sf2`，经 `synth::storage` 取得；`docs/app-storage-protocol.md` 同步更新 |
-| 电平 | 引擎一个固定增益，按"GM 钢琴、力度 100 约等于 Juno 的电平"校一次；不做每个音色的电平表（字体是用户的） |
+| 电平 | 每个音色读进来时按它的采样估一次响度，和出厂音色拉平（第 13 节）；不做每个音色的电平表（字体是用户的） |
 
 界面（INSTR，按信号顺序）：
 - VOICE：字体名和音色名。ADD / SUB 按 bank 和 program 的顺序换音色；ENTER 打开音色浏览（可搜索）；FN 菜单里 FONT 选 `.sf2` 文件。
@@ -340,12 +340,14 @@ SF2 和 Plaits 一样只在音频核上渲染、开销不按模型估：每条�
 |---|---|
 | 引擎种类 | `SynthEngineKind::SoundFont = 9`，屏幕上叫 SFONT、代码 SF2（`EngineShortName` / `EngineCode`）；引擎选择第二排第二格（FM7 HERA SAMPLE DRUMS / CHOP SFONT） |
 | 工程 | `.ccproj` 的 `TRACK` 行是旧固件能开的 HERA 音色（`juno.a11`，音色名是 patch 的名字，没有文件：`.sf2` 不是采样器能播的采样）；SoundFont 轨本身在引擎文件 `<名字>.ccx` 里，文件名在它的文件名字段（`EngineNamesFile`，只在引擎文件里出现）。0.2.1 / 0.2.2 打开就是一个 HERA 音色，打开再存回来还是 SoundFont 轨。没有引擎文件时是 HERA |
-| 渲染 | 和采样器、CHOP 走同一条路（`RenderSamplerVoicesNoLock`：增益斜坡、PAN、插入效果、发送、静音、电平表），`RendersOwnVoices` 包括它；8 个音加进一条整数总线，一块转一次 float，电平是采样器的（`kSamplerVoiceGain`，没校） |
+| 渲染 | 和采样器、CHOP 走同一条路（`RenderSamplerVoicesNoLock`：增益斜坡、PAN、插入效果、发送、静音、电平表），`RendersOwnVoices` 包括它；8 个音加进一条整数总线，一块转一次 float（乘上这个音色的电平增益，见下） |
 | 预算 | 今天没有 Plaits，"实测的轨道"只有 SoundFont：`g_soundFontVoiceMicros`、`KeepSoundFontWithinBudgetNoLock`（至少块长的 35%）、`FadeSoundFontVoiceNoLock`，`RenderLoad` 在 AMY 轨和 SoundFont 轨里挑声部最多的。SoundFont 轨的音色载入不算重事件（`HeavyEvent`） |
 | 后台读 | 和第 12 节一样（`Font::LoadLater`、票号、一个轨一个请求），另外：后台任务不挂卡、不报卡错（只看 `CardMounted`，卡错由界面线程在 `TakeLoaded` 里报，AGENT.md 的规则）；一次只建一个音色（`buildMutex`）；在一个正在响的引擎上恢复状态（音色浏览按 ESC 回到轨道自己的音色）也在后台读，新引擎（载入工程、自动保存）当场读 |
 | 共用 | 同一个文件再打开就是同一个字体对象（`OpenSoundFont` 记着打开的），刚读过的音色按位置记 4 个（弱引用）：几条轨同一个音色只占一份内存；同一个工程再载入一次时新引擎直接用旧引擎正在用的那份，不读卡、不多占内存。载入别的工程时，新工程不用的旧音色先放掉（`LetGoOfPatch`，输出静着，音频当场放手），再读新的：两份不用同时放得下 |
 | 试听 | 音色浏览滚动时试听：音色在后台读，试听的音等它读完再响（`PresetAudition::waitsForPatch`），读不到就不响；浏览的底行写 LOADING PATCH |
 | 文件不在 | 73b2d65 的 MISSING FILES 提示框（采样、CHOP 的采样、`.sf2` 一起）：按名字载入时不载入，列出缺的文件（NOT LOADED）；开机恢复自动保存时其它照常，列出（TRACKS WAIT），文件名留着，保存不丢，插回卡接上，换文件或换引擎就不等了；VOICE 红字 FONT MISSING |
+| 电平（2026-12，按 PresetLevels.inc 拉平） | 音色建好时（后台任务上）估一次它有多响（`Program::MeasureLevel`）：中央 C、力度 110 响的区域（没有就找最近的八度），按那个音高读 `MeasurePresetNote` 量的那段时间（12800 帧输出，循环的照循环读，最多读 32768 帧采样），乘上区域的衰减和力度的衰减，几层的功率相加，得到 RMS 和峰值。交给音频时（`SetSoundFontProgram`，调用的线程上）换成一个线性增益（`SoundFontLevelGain`）：按 TONE LEVEL 的默认值 96、采样器的路径增益和输出增益，让按住的中央 C 到 -18 dBFS、峰值不超过 -6 dBFS；压多少都行，抬最多 12 dB，最少 -40 dB。渲染时和转 float 那一次乘法合在一起，每个采样不多算。主机上测得：测试字体的正弦（原样、轻 8 dB、接近满幅）都是 -17.9 dB，压力测试字体的两个音色 -20.4 / -20.2 dB（滤波和包络没算进估计），出厂 HERA / FM7 音色的中位数 -17.9 dB；轻 36 dB 的只抬 12 dB |
+| 文件不在（2026-12） | 开机时同一组缺的文件只提示一次：关掉提示框记下（`MissingFilesKey`，`autosave.txt` 的 `missing.seen`），下次开机还是这几个就不弹，变了再弹；按名字载入每次都列 |
 | 内存 | 每条 SoundFont 轨的声部约 2 KB 内部内存（`SoundFontState`，成为 SoundFont 轨时分配）；渲染用一个 1 KB 的静态整数缓冲（`g_soundFontMix`）；音色在 PSRAM |
 | 压力测试 | `sf2` 场景（四条 SoundFont 轨弹 `StressSoundFont.h` 的字体，T1 每 2 秒换音色），播放中的操作也会切到 SoundFont 轨；结果多一项 `sf2`（最贵那条轨一个声部每块的微秒数） |
 
@@ -360,5 +362,5 @@ SF2 和 Plaits 一样只在音频核上渲染、开销不按模型估：每条�
 还没做、没核实的（要上板）：
 - 板上的开销：一个声部每块多少微秒（压力测试 `sf2` 一项）、四条轨一起时预算会不会过早收音；`Sf2Voice::RenderRun` 在 flash 里（没放进 IRAM），看指令缓存的命中。
 - 后台读一个音色要多久、和长采样的读卡流抢不抢卡；后台任务的栈（5 KB）够不够读音色（压力测试看栈的余量）。
-- 电平没和其它引擎对齐。
+- 电平只在主机上和出厂音色对过；估计没算滤波、包络和调制（压力测试的字体因此低了 2.4 dB），真的音色库要在板上听。
 - 没有流式（P3）；用户音色不记文件（P4）；bank 128 的鼓组当键盘弹。

@@ -220,6 +220,10 @@ struct SoundFontState {
   std::shared_ptr<const sf2::Program> next;
   bool swapPending = false;
   soundfont::ToneValues tone;
+  // What evens the patch's level out with the other engines' presets (SoundFontLevelGain), linear:
+  // the playing patch's, and the waiting one's.
+  float levelGain = 1.0f;
+  float nextLevelGain = 1.0f;
 };
 
 struct EngineState {
@@ -1679,10 +1683,36 @@ void SwapSoundFontProgramNoLock(SoundFontState& state, bool now = false)
 {
   if (!state.swapPending || (!now && state.track.Busy())) return;
   state.track.SetProgram(state.next.get());
+  state.levelGain = state.nextLevelGain;
   LetGoOfProgramNoLock(state.program);
   state.program = std::move(state.next);
   state.next.reset();
   state.swapPending = false;
+}
+
+// A SoundFont patch's level evened out with the factory presets of the other engines, as
+// PresetLevels.inc evens theirs: a held middle C at velocity 110 at -18 dBFS loudness at the output,
+// its peak no higher than -6 dBFS, at the track's default TONE LEVEL (which trims by hand on top). The
+// patch says how loud it plays (sf2::Program::LevelRms / LevelPeak, from its samples when it was read);
+// the gain is what takes that there through the runtime's path (a voice at full scale is
+// kSamplerVoiceGain of the mix, the output stage kOutputGain). Cut as much as it takes, raised at most
+// 12 dB: a quiet patch, or a silent one, is not made a loud one. Linear, no pow: worked out when the
+// patch is handed over (SetSoundFontProgram), never per block.
+constexpr float kSoundFontTargetLoudness = 0.125893f;  // -18 dBFS
+constexpr float kSoundFontHighestPeak = 0.501187f;     // -6 dBFS
+constexpr float kSoundFontMostBoost = 3.981072f;       // +12 dB
+constexpr float kSoundFontLeastGain = 0.01f;           // -40 dB
+float SoundFontLevelGain(const sf2::Program* program)
+{
+  if (program == nullptr) return 1.0f;
+  constexpr float kDefaultTone = static_cast<float>(soundfont::kDefaultLevel * soundfont::kDefaultLevel) / (127.0f * 127.0f);
+  constexpr float kPath = kSamplerVoiceGain * kOutputGain * kDefaultTone;
+  const float loudness = program->LevelRms() * kPath;
+  const float peak = program->LevelPeak() * kPath;
+  float gain = kSoundFontMostBoost;
+  if (loudness > 0.0f) gain = (std::min)(gain, kSoundFontTargetLoudness / loudness);
+  if (peak > 0.0f) gain = (std::min)(gain, kSoundFontHighestPeak / peak);
+  return (std::max)(gain, kSoundFontLeastGain);
 }
 
 // A SoundFont track's voices add themselves here in integers; the sum goes to float once.
@@ -1698,8 +1728,9 @@ void RenderSoundFontVoicesNoLock(EngineState& engine, float* voices, std::size_t
   std::int32_t* sum = g_soundFontMix.data();
   std::fill_n(sum, frames, 0);
   engine.soundFont->track.Render(sum, frames);
-  constexpr float kToMix = kSamplerVoiceGain / 32768.0f;
-  for (std::size_t frame = 0; frame < frames; ++frame) voices[frame] = static_cast<float>(sum[frame]) * kToMix;
+  // The patch's level evened out with the rest: one gain, the same multiply.
+  const float toMix = kSamplerVoiceGain / 32768.0f * engine.soundFont->levelGain;
+  for (std::size_t frame = 0; frame < frames; ++frame) voices[frame] = static_cast<float>(sum[frame]) * toMix;
   LearnSoundFontVoiceCostNoLock(static_cast<std::size_t>(&engine - g_engines.data()), VoiceClockMicros() - begin, sounding, frames);
 }
 
@@ -2248,6 +2279,7 @@ void ApplyPendingEvent(const PendingEvent& event)
         // One that waited for the voices to fade is not wanted any more.
         LetGoOfProgramNoLock(state.next);
         state.next = event.program;
+        state.nextLevelGain = event.gain;
         state.swapPending = true;
         state.track.Silence();
         SwapSoundFontProgramNoLock(state, g_outputHeld.load(std::memory_order_acquire));
@@ -3778,6 +3810,8 @@ void SetSoundFontProgram(std::size_t engineIndex, std::shared_ptr<const sf2::Pro
   PendingEvent event;
   event.type = PendingEventType::SetSoundFontProgram;
   event.engineIndex = engineIndex;
+  // Worked out here, on the caller's thread: the render thread only takes the number.
+  event.gain = SoundFontLevelGain(program.get());
   event.program = std::move(program);
   QueuePendingEvent(std::move(event));
 }

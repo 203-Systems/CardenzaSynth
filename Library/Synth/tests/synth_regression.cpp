@@ -24,6 +24,7 @@
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "tests/sf2_font_builder.h"
+#include "Applications/Synth/StressSoundFont.h"
 // Include the runtime once to check both rendered PCM and mapping state against AMY.
 #include "Library/Synth/Audio/Amy/SynthAudioRuntimeAmy.cpp"
 
@@ -2035,7 +2036,95 @@ int main()
     drain();
     CollectSoundFontPrograms();
     RenderFrames(pcm.data(), 256);
+    // A patch plays as loud as the other engines' factory presets (PresetLevels.inc): a held middle C
+    // within 3 dB of theirs (the middle of six HERA and FM7 presets, which sit at -18 dB), measured the
+    // same way, whatever level its samples are at.
+    {
+      EnsureEngine(2, SynthEngineKind::SoundFont);
+      drain();
+      std::vector<double> factory;
+      for (const char* id : {"juno.a12", "juno.a25", "juno.a68", "juno.b78", "dx7.rom1a.01", "dx7.rom1a.11"})
+      {
+        const bool juno = id[0] == 'j';
+        EnsureEngine(1, juno ? SynthEngineKind::Juno : SynthEngineKind::Dx7);
+        SetEnginePreset(1, id);
+        drain();
+        double presetPeak = 0.0, presetLoudness = 0.0;
+        MeasurePresetNote(1, presetPeak, presetLoudness);
+        factory.push_back(presetLoudness);
+      }
+      EnsureEngine(1, SynthEngineKind::None);
+      for (int block = 0; block < 400; ++block) RenderFrames(pcm.data(), 256);
+      std::sort(factory.begin(), factory.end());
+      const double reference = 0.5 * (factory[2] + factory[3]);
+      // The stress font (Applications/Synth/StressSoundFont.h): two patches of layered keys and a pad.
+      std::vector<std::uint8_t> stressBytes;
+      {
+        std::FILE* file = std::tmpfile();
+        assert(file != nullptr && synth::stress::WriteStressSoundFont(file));
+        std::fseek(file, 0, SEEK_END);
+        stressBytes.resize(static_cast<std::size_t>(std::ftell(file)));
+        std::rewind(file);
+        assert(std::fread(stressBytes.data(), 1, stressBytes.size(), file) == stressBytes.size());
+        std::fclose(file);
+      }
+      sf2::MemorySource stressSource(stressBytes.data(), stressBytes.size());
+      std::array<std::uint8_t, 1024> stressWindow{};
+      sf2::Reader stressReader(stressSource, stressWindow.data(), stressWindow.size());
+      sf2::File stressFile;
+      assert(stressFile.Open(stressReader) == sf2::Status::Ok);
+      // The test font's sine as written, 8 dB quieter (its region attenuated) and near full scale.
+      FontSpec quiet = spec;
+      quiet.instruments[0].zones[0].insert(quiet.instruments[0].zones[0].begin(), G(sf2::kInitialAttenuation, 200));  // 0.4 x 200 cB = 8 dB
+      FontSpec loud = spec;
+      loud.samples[0].frames = Sine(100.0, 1000, 30000.0);
+      const std::vector<std::uint8_t> loudBytes = loud.Build();
+      sf2::MemorySource loudSource(loudBytes.data(), loudBytes.size());
+      std::array<std::uint8_t, 1024> loudWindow{};
+      sf2::Reader loudReader(loudSource, loudWindow.data(), loudWindow.size());
+      sf2::File loudFile;
+      assert(loudFile.Open(loudReader) == sf2::Status::Ok);
+      const std::vector<std::uint8_t> quietBytes = quiet.Build();
+      sf2::MemorySource quietSource(quietBytes.data(), quietBytes.size());
+      std::array<std::uint8_t, 1024> quietWindow{};
+      sf2::Reader quietReader(quietSource, quietWindow.data(), quietWindow.size());
+      sf2::File quietFile;
+      assert(quietFile.Open(quietReader) == sf2::Status::Ok);
+      const auto level = [&](sf2::File& font, unsigned bank, unsigned program) {
+        sf2::Program::Result result = sf2::Program::Build(font, static_cast<std::size_t>(font.FindPreset(bank, program)), 1u << 20);
+        assert(result.program && result.program->LevelRms() > 0.0f);
+        SetSoundFontProgram(2, std::shared_ptr<const sf2::Program>(std::move(result.program)));
+        drain();
+        double peakDb = 0.0, loudness = 0.0;
+        MeasurePresetNote(2, peakDb, loudness);
+        for (int block = 0; block < 400 && sounding() != 0; ++block) RenderFrames(pcm.data(), 256);
+        CollectSoundFontPrograms();
+        return loudness;
+      };
+      const double sineLevel = level(file, 0, 0);
+      const double quietLevel = level(quietFile, 0, 0);
+      const double loudLevel = level(loudFile, 0, 0);
+      const double keysLevel = level(stressFile, 0, 0);
+      const double keysUpLevel = level(stressFile, 0, 1);
+      std::printf("soundfont levels against the factory presets' %.1f dB: sine %.1f, sine -8 dB %.1f, sine near full scale %.1f, stress keys %.1f / %.1f\n",
+                  reference, sineLevel, quietLevel, loudLevel, keysLevel, keysUpLevel);
+      for (const double sf2Level : {sineLevel, quietLevel, loudLevel, keysLevel, keysUpLevel}) assert(std::abs(sf2Level - reference) <= 3.0);
+      // A patch 36 dB too quiet is raised 12 dB at most (the rest is TONE LEVEL's to do).
+      FontSpec faint = spec;
+      faint.instruments[0].zones[0].insert(faint.instruments[0].zones[0].begin(), G(sf2::kInitialAttenuation, 900));  // 36 dB
+      const std::vector<std::uint8_t> faintBytes = faint.Build();
+      sf2::MemorySource faintSource(faintBytes.data(), faintBytes.size());
+      std::array<std::uint8_t, 1024> faintWindow{};
+      sf2::Reader faintReader(faintSource, faintWindow.data(), faintWindow.size());
+      sf2::File faintFile;
+      assert(faintFile.Open(faintReader) == sf2::Status::Ok);
+      const double faintLevel = level(faintFile, 0, 0);
+      assert(faintLevel < sineLevel - 15.0);
+      EnsureEngine(2, SynthEngineKind::None);
+      drain();
+      CollectSoundFontPrograms();
+    }
   }
 
-  std::cout << "Synth regression passed: soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
+  std::cout << "Synth regression passed: soundfont (patch hand-over, held notes, pan, inserts, mute, patch change without a click, levels evened with the factory presets), chop (points, presets, one-shots, voices, mute groups, fades, card waits, the sampler's routing), sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
 }
