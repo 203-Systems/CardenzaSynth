@@ -23,11 +23,11 @@ sidebar_position: 3
 | 场景 | 用途 | 包含页面 |
 |---|---|---|
 | <Scene name="SETUP" /> 设置 | 全局工程管理、文件浏览、四轨共用键盘设置与设备系统设置 | PROJECT、FILES、KEYS、SYSTEM |
-| <Scene name="INSTR" /> 乐器 | 当前轨的音色设计：音源、预设、和弦、琶音器、合成参数与轨道效果 | VOICE、CHORD、ARP、音源参数页、FX（鼓轨为 VOICE、KIT、FX） |
-| <Scene name="SEQ" /> 音序器 | 当前轨的音符编写、编辑、录音与 Pattern 管理 | ROLL / STEP（鼓轨为 DRUMS）、PATTERN、TRACK |
+| <Scene name="INSTR" /> 乐器 | 当前轨的音色设计：音源、预设、和弦、琶音器、合成参数与轨道效果 | VOICE、CHORD、ARP、音源自己的参数页、FX；DRUMS 和 CHOP 没有 CHORD、ARP（见[音源引擎](./engines.mdx)） |
+| <Scene name="SEQ" /> 音序器 | 当前轨的音符编写、编辑、录音与 Pattern 管理 | ROLL / STEP（鼓轨为 DRUMS，切片轨为 SLICES）、PATTERN、TRACK |
 | <Scene name="TAPE" /> 走带 | 四轨汇总视图：片段发射、整曲编排、混音、效果发送与总线效果 | SESSION、SONG、MIX、SENDS、FX |
 
-**单击 <Key k="ESC" />** 可在三个创作场景之间依次循环（`1 → 2 → 3 → 1`）。开机默认位于 <Scene name="INSTR" /> VOICE 页，当前轨道为 <Track n="1" />。
+**单击 <Key k="ESC" />** 可在三个创作场景之间依次循环（`1 → 2 → 3 → 1`）。开机位于 <Scene name="INSTR" /> VOICE 页，当前轨道为 <Track n="1" />，工作内容回到上次关机时的样子（自动保存）；新机器第一次开机则打开演示工程 LOFI RAIN（见[演示歌曲](./start.mdx#start-demo)）。
 
 <Strip>
   <Step keys="ESC" shot="seq-notes" at="scene"><Scene name="SEQ" />：编写与编辑音符。</Step>
@@ -84,7 +84,7 @@ sidebar_position: 3
 </Shot>
 
 - 按住 <Key k="TAB" /> 并按 <Key k="ADD" /> / <Key k="SUB" /> 可前后切换轨道。
-- 第 1 行显示各轨道的音源和当前音色；第 2 至 4 行与 MIX 页一样，点按立即生效。
+- 第 1 行显示各轨道的音源（屏幕上的名字：DRUMS、HERA、FM7、SAMPLE、MACRO、VOCAL、WAVE、CHOP、SFONT）和当前音色；第 2 至 4 行与 MIX 页一样，点按立即生效。
 - 按 <Key k="FN+TAB" /> 可切换到上一条轨道。
 
 <Keywords k="轨道, 切轨, 换轨, 第几轨, track, switch track, channel, 通道" />
@@ -150,7 +150,7 @@ sidebar_position: 3
 
 ## 场景与页面地图 {#nav-scene-map}
 
-以下汇总了所有场景与页面，点击任意缩略图即可跳转到对应说明：
+以下汇总了所有场景与页面（INSTR 下列出引擎选择和每个引擎自己的页面），点击任意缩略图即可跳转到对应说明：
 
 <SceneMap />
 

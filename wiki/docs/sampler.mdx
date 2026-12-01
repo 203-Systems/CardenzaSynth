@@ -1,10 +1,10 @@
 ---
-sidebar_position: 7
+sidebar_position: 8
 ---
 
 # Sampling
 
-<Icon name="sample" /> The **SAMPLER** engine (<Track n="4" /> by default) plays WAV files loaded from the SD card or recorded directly with the built-in microphone. All Cardenza apps share the `CardenzaSynth/Samples` folder on the SD card.
+<Icon name="sample" /> The **SAMPLE** engine, the sampler (<Track n="4" /> by default), plays WAV files loaded from the SD card or recorded directly with the built-in microphone. Its files are in the `Apps/CardenzaSynth/Samples` folder on the SD card, which [CHOP](./engines.mdx#engine-chop) uses too.
 
 **Supported format**: mono 16-bit PCM WAV, 8–96 kHz sample rate, up to 5 minutes long. Samples up to 2 seconds load into RAM; longer files stream directly from the SD card.
 
@@ -18,7 +18,7 @@ sidebar_position: 7
   <Step keys="OK" shot="instr-sampler-sample" at="cells:1,3-1,4">Select a file with <Key k="ADD" /> / <Key k="SUB" />, press <Key k="OK" /> to load, or <Key k="ESC" /> to go back.</Step>
 </Strip>
 
-On any page of a SAMPLER track, the FN menu also gives you quick access to **SAMPLES** (file browser), **RECORD** (mic recorder), and **PREVIEW** (audition the sample at its original pitch). Once loaded, the pads play the sample chromatically across the keyboard, with **ROOT** determining which note plays at original pitch.
+On any page of a SAMPLE track, the FN menu also gives you quick access to **SAMPLES** (file browser), **RECORD** (mic recorder), and **PREVIEW** (audition the sample at its original pitch). Once loaded, the pads play the sample chromatically across the keyboard, with **ROOT** determining which note plays at original pitch.
 
 :::tip
 
@@ -30,15 +30,27 @@ In the web simulator, click **Load WAV...** to import audio files from your comp
 
 ## Recording a sample {#sampler-record}
 
+<Shot name="sampler-rec">
+  <Mark at="cell:1,1">REC: start (STOP while recording)</Mark>
+  <Mark at="cell:1,2">GAIN: microphone level</Mark>
+  <Mark at="cells:1,3-1,4">Time recorded and the limit</Mark>
+  <Mark at="10,68,218,30">MIC READY; while recording, the input's waveform and level</Mark>
+  <KeyMark keys="G1 OK">Start / stop</KeyMark>
+  <KeyMark keys="ADD SUB">Microphone gain</KeyMark>
+  <Caption>The recorder on a SAMPLE track, ready, with a card inserted (60 s at most).</Caption>
+</Shot>
+
 <Strip>
-  <Step keys="G2" shot="sampler-rec" at="8,32,222,34">Tap REC on the SAMPLE page (or choose RECORD in the FN menu) to open the recorder. When it shows `READY`, you can record up to 60 seconds.</Step>
-  <Step keys="OK" shot="sampler-rec" at="8,72,222,12">Press <Key k="OK" /> to start recording and <Key k="OK" /> again to stop. The meter shows live input level.</Step>
+  <Step keys="G2" shot="sampler-rec" at="10,68,218,30">Tap REC on the SAMPLE page (or choose RECORD in the FN menu) to open the recorder. It shows `MIC READY`.</Step>
+  <Step keys="ADD" shot="sampler-rec" at="cell:1,2">Set the microphone **GAIN** with <Key k="ADD" /> / <Key k="SUB" />: 0 to +24 dB (+12 dB by default, <Key k="FN" /> for 6 dB steps). It works while recording too and is kept after a restart.</Step>
+  <Step keys="OK" shot="sampler-rec" at="cell:1,1">Press <Key k="OK" /> (or GRID 1) to start recording and again to stop. While recording, bars show the last 0.75 seconds (red where the input clips) beside a level meter.</Step>
 </Strip>
 
-- With an SD card inserted, recordings stream directly to `CardenzaSynth/Session/take-<track>.wav` and flush roughly once per second, so a sudden power loss loses at most the last second. If the card fills up, recording stops safely and preserves everything captured so far (`CARD FULL`). Without an SD card, recording uses available RAM and is limited to a few seconds.
-- Because the microphone and speaker share a hardware clock pin, the speaker mutes during recording while the sequencer continues running silently.
+- With an SD card inserted, a take can be 60 seconds long. It streams straight to `Apps/CardenzaSynth/Session/take-<track>.wav` and flushes roughly once per second, so a sudden power loss loses at most the last second. If the card fills up, recording stops safely and keeps everything captured so far (`CARD FULL`). Without an SD card, recording uses free RAM and is limited to about 5 seconds (less when memory is low).
+- Because the microphone and the audio output share a hardware clock pin, the output mutes during recording while the sequencer keeps running silently.
 - Leaving the recorder screen (switching scenes or tracks) or pressing <Key k="ESC" /> during recording cancels the take.
 - Unsaved takes survive power cycles and switching apps: the next time Cardenza Synth boots, it opens straight to the recorder with your take intact (`UNSAVED TAKE IS BACK`).
+- On a [CHOP](./engines.mdx#engine-chop) track, recording works the same way but the take stays whole: the recorder shows `WHOLE TAKE` instead of START and END, and after SAVE the take is cut at the track's slice points.
 
 :::warning
 
@@ -46,11 +58,11 @@ Unsaved takes are protected from accidental deletion: starting a new recording p
 
 :::
 
-<Keywords k="record sample, microphone, mic, record audio, vocals, take, unsaved take, power cut, 录采样" />
+<Keywords k="record sample, microphone, mic, mic gain, input level, gain, record audio, vocals, take, unsaved take, power cut, clipping, 录采样, 麦克风增益" />
 
 ## Trimming and previewing {#sampler-trim}
 
-Stopping a recording automatically opens the sample trimmer:
+Stopping a recording turns the recorder into the trimmer: its top row becomes START, END, PLAY, and SAVE, and the whole take is drawn below, dimmed outside START and END (shown in %).
 
 | Key | Function |
 |---|---|
@@ -78,7 +90,7 @@ The **TONE** page provides **CUTOFF**, **RESO**, **ATTACK**, **RELEASE**, and **
   <Mark at="cell:1,3">ATTACK</Mark>
   <Mark at="cell:1,4">RELEASE</Mark>
   <Mark at="cell:2,1">LEVEL</Mark>
-  <Caption>SAMPLER TONE page.</Caption>
+  <Caption>SAMPLE TONE page.</Caption>
 </Shot>
 
 <Keywords k="trim, cut, start, end, marker, loop, preview, 裁剪" />

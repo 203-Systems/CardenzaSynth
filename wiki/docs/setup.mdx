@@ -1,10 +1,10 @@
 ---
-sidebar_position: 10
+sidebar_position: 11
 ---
 
 # 0 SETUP
 
-**SETUP** (scene 0) sits outside the normal <Key k="ESC" /> scene cycle and houses project management, shared keyboard configuration, and device settings. Step through its four pages with <Key k="CTRL" /> (or hold <Key k="CTRL" /> for the page map):
+**SETUP** (scene 0) sits outside the normal <Key k="ESC" /> scene cycle and houses project management, shared keyboard configuration, and this firmware's device settings. Step through its four pages with <Key k="CTRL" /> (or hold <Key k="CTRL" /> for the page map):
 
 <Page name="PROJECT" /> <Page name="FILES" /> <Page name="KEYS" /> <Page name="SYSTEM" />
 
@@ -12,9 +12,9 @@ sidebar_position: 10
 |---|---|---|
 | PROJECT, FILES | Current project and saved project files | Project files on SD card (includes BPM and swing) |
 | KEYS | Shared keyboard settings for all four tracks | Saved per project (except `SELECT`, which is a global app preference) |
-| SYSTEM | Hardware and device settings | Shared across all Cardenza apps, independent of projects |
+| SYSTEM | Device settings: log, screen theme, stereo or mono output | `Settings/system.cfg` on the SD card, independent of projects |
 
-Chord and arpeggiator settings are per-track and live on the **CHORD** and **ARP** pages of <Scene name="INSTR" /> (see [Chord and arpeggiator](#setup-chord-arp)).
+Chord and arpeggiator settings are per-track and live on the **CHORD** and **ARP** pages of <Scene name="INSTR" /> (see [Chord and arpeggiator](#setup-chord-arp)). Volume, key-light brightness, and screen brightness are the board's own settings, in the HOME menu (see [SYSTEM](#setup-system)).
 
 <Keywords k="setup, settings, global, settings page, preferences, options, project, files, keys, chord, arp, system, scene 0, 设置, 全局" />
 
@@ -28,7 +28,7 @@ Chord and arpeggiator settings are per-track and live on the **CHORD** and **ARP
 
 - Tapping <Key k="ESC" /> only cycles through 1 INSTR, 2 SEQ, and 3 TAPE; it never enters SETUP (see [Scenes: ESC](./navigate.mdx#nav-scenes)).
 - You can also open SETUP from the bottom-right tile of any FN menu (see [Menus by screen](./fn.mdx#fn-menus)). Inside SETUP, that same tile changes to **BACK** and returns you to your previous scene.
-- The pads stay active inside SETUP so you can audition keyboard and volume changes immediately.
+- The pads stay active inside SETUP so you can hear keyboard and output changes immediately.
 
 <Keywords k="open setup, enter setup, leave setup, back, scene 0, column 1, 进入设置" />
 
@@ -51,22 +51,23 @@ Chord and arpeggiator settings are per-track and live on the **CHORD** and **ARP
 | GRID row | Controls |
 |---|---|
 | Row 1 | **SAVE** (save current project), **LOAD** (jump to FILES), **NEW** (start a fresh default project; prompts if there are unsaved changes) |
-| Row 2 | **BPM** (30–300) and **SWING** (50–75%): tap to focus and adjust with <Key k="ADD" /> / <Key k="SUB" />. **TAP**: tap repeatedly in time to set BPM. **PLAY**: toggle between LOOP and SONG playback (lights fully in SONG mode; see [SONG: arranging the song](./tape.mdx#tape-song)). |
+| Row 2 | **BPM** (30–300) and **SWING** (50–75%): tap to focus and adjust with <Key k="ADD" /> / <Key k="SUB" />. **TAP**: tap repeatedly in time to set BPM. **PLAY**: toggle between LOOP and SONG playback (lights fully in SONG mode; see [SONG: arranging the song](./tape.mdx#tape-song)). It is the same switch as **PLAY** in the bottom row of every FN menu and <Key k="FN+OK" /> on TAPE SONG; while the song has no rows it stays on LOOP (`SONG IS EMPTY`). |
 
 - Pressing <Key k="OK" /> saves the project unless **TAP** is focused, in which case <Key k="OK" /> taps tempo.
 - Hold <Key k="FN" /> with <Key k="ADD" /> / <Key k="SUB" /> for coarse steps (BPM ±10, swing ±5). Hold **BPM** or **SWING** on the GRID to map its full range across the 32 pads (lowest at top left, highest at bottom right) and tap any pad to jump directly.
 - Untitled projects auto-name to the next available slot (`SONG 01`, `SONG 02`, etc.) on SAVE. To enter a custom name (up to 24 characters using letters, digits, spaces, and `-`), choose **SAVE AS** in the FN menu (see [Typing text](./fn.mdx#fn-text)). Overwriting an existing project name prompts for confirmation (<Key k="OK" /> to overwrite, <Key k="ESC" /> to cancel).
-- **NEW** creates a blank project with the default four tracks, C major scale, no chords, and all arpeggiators off. Your `SELECT` preference is preserved.
+- **NEW** creates a blank project with the default four tracks (DRUMS, HERA, FM7, SAMPLE), C major scale, no chords, and all arpeggiators off. Your `SELECT` preference is preserved.
+- **RENAME** (FN menu) gives the open project a new name: the file on the card is renamed and nothing is copied. A name another project already uses is refused (`<name> IS TAKEN`). A project that was never saved is named and saved.
 - The **PLAY** (LOOP/SONG) toggle is a live performance control and is not stored in project files.
 
 The FN menu on PROJECT and FILES:
 
 | GRID row | Items |
 |---|---|
-| Row 1 | **NEW** PROJECT, **LOAD** PROJECT (opens FILES), **SAVE AS** PROJECT |
-| Row 4 | **SAVE** (<Key k="FN+S" />; displays `UNSAVED` when modified), **TAP** (<Key k="FN+T" />), **REC** (<Key k="FN+PLAY" />), **BACK** (return to previous scene) |
+| Row 1 | **NEW** PROJECT, **LOAD** PROJECT (opens FILES), **SAVE AS** PROJECT, **RENAME** PROJECT (on FILES: the project under the cursor) |
+| Row 4 | **SAVE** (<Key k="FN+S" />; displays `UNSAVED` when modified), **TAP** (<Key k="FN+T" />), **PLAY** (LOOP / SONG), **BACK** (return to previous scene) |
 
-<Keywords k="project, save, save as, load, new, bpm, swing, tap tempo, loop, song mode, project page, untitled, unsaved, overwrite, 工程, 保存" />
+<Keywords k="project, save, save as, load, new, rename, rename project, bpm, swing, tap tempo, loop, song mode, project page, untitled, unsaved, overwrite, 工程, 保存, 改名" />
 
 ## FILES {#setup-files}
 
@@ -75,13 +76,15 @@ Lists all projects stored on the SD card alphabetically, marking the currently l
 <Shot name="setup-files">
   <Mark at="content">Project file list</Mark>
   <Mark at="footer">FILES (page 2 of 4)</Mark>
-  <Caption>SETUP FILES page (displays NO PROJECTS ON THE CARD if empty).</Caption>
+  <Caption>SETUP FILES page: two projects on the card, SONG 01 open (displays NO PROJECTS ON THE CARD if empty).</Caption>
 </Shot>
 
 - Scroll with <Key k="ADD" /> / <Key k="SUB" /> (hold <Key k="FN" /> to jump 8 rows at a time) and press <Key k="OK" /> to load.
 - If the current project has unsaved edits, Cardenza asks for confirmation before loading (<Key k="OK" /> to discard and load, <Key k="ESC" /> to keep working).
 - Loaded projects open on T1 and restore their saved keyboard, chord, and arpeggiator settings (older project files that did not store those settings keep your current ones).
-- Projects saved by release 0.1.0 live in the same folder and appear here automatically (see [Folders on the SD card](./projects.mdx#storage-layout)). Re-saving a project updates it to format 7, which 0.1.0 cannot read.
+- **RENAME** in the FN menu renames the project under the cursor.
+- Projects saved by firmware 0.1.0 to 0.2.2 are moved into this firmware's folder at the first start and appear here (see [Folders on the SD card](./projects.mdx#storage-layout)). A project saved here is format 8: 0.2.1 and 0.2.2 open it, older firmware cannot (see [Project files and older firmware](./projects.mdx#project-formats)).
+- A project whose sample, SoundFont, or voice pack is not on the card does not load: `MISSING FILES` lists them (see [Missing files](./projects.mdx#project-missing)).
 - Without an SD card inserted, this list is empty (see [No card or card errors](./projects.mdx#storage-card)).
 
 <Keywords k="files, load project, open project, project list, load, open, 载入工程, 打开工程, 工程列表" />
@@ -129,45 +132,50 @@ Each settings page remembers your last focused cell.
 
 ## Chord and arpeggiator {#setup-chord-arp}
 
-Chord and arpeggiator controls are configured per track on the **CHORD** and **ARP** pages of <Scene name="INSTR" /> (right after VOICE on melodic tracks) and saved with your project. See [Chords](./play.mdx#play-chords) and [Arpeggiator](./play.mdx#play-arp).
+Chord and arpeggiator controls are configured per track on the **CHORD** and **ARP** pages of <Scene name="INSTR" /> (right after VOICE; DRUMS and CHOP tracks have none) and saved with your project. See [Chords](./play.mdx#play-chords) and [Arpeggiator](./play.mdx#play-arp).
 
 <Keywords k="chord page, arp page, chord settings, arpeggiator settings, where is the chord page, per track chord, 和弦设置, 琶音设置" />
 
 ## SYSTEM {#setup-system}
 
 <Shot name="setup-system">
-  <Mark at="cell:1,1">VOLUME (focused)</Mark>
-  <Mark at="cell:1,2">KEY LED</Mark>
-  <Mark at="cell:1,3">SCREEN</Mark>
-  <Mark at="cell:1,4">LOG</Mark>
+  <Mark at="cell:1,1">LOG (focused)</Mark>
+  <Mark at="cell:1,2">THEME</Mark>
+  <Mark at="cell:1,3">OUTPUT</Mark>
   <Mark at="8,71,224,44">Firmware version, SD card status, free memory, and build info</Mark>
   <KeyMark keys="G1">Focused: fully lit</KeyMark>
-  <KeyMark keys="G2 G3 G4">Settings: half lit</KeyMark>
-  <Caption>SETUP SYSTEM page: hardware settings and device status readout.</Caption>
+  <KeyMark keys="G2 G3">Settings: half lit</KeyMark>
+  <Caption>SETUP SYSTEM page: three device settings and the device status readout.</Caption>
 </Shot>
 
-| Setting | Range | Description |
+| Setting | Options | Description |
 |---|---|---|
-| VOLUME | 0–100 (default 70, steps of 2) | Perceptually scaled master output volume: 0 is silent, 1 ≈ −59 dB, 50 ≈ −21 dB, 70 ≈ −10 dB, 100 = full scale (coarser at quiet levels, finer near full volume). Linked with **MASTER** on [MIX](./tape.mdx#tape-mix) and <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> ([Quick controls](./fn.mdx#fn-quick)). |
-| KEY LED | 0–15 (default 15) | Master brightness for all key LEDs. Focusing this cell displays a brightness ramp across the pads ([Brightness and the light test](./lights.mdx#lights-ramp)). |
-| SCREEN | 3–100% (default 70%) | Display backlight brightness. |
 | LOG | ON / OFF (default ON) | Writes diagnostic and crash logs to the SD card ([Diagnostic logs](./projects.mdx#storage-log)). |
+| THEME | DARK / LIGHT / RETRO (default DARK) | The screen's colors: **DARK** (light on black), **LIGHT** (dark on paper white), **RETRO** (a backlit green LCD). The key lights do not change. |
+| OUTPUT | STEREO / MONO (default STEREO) | **MONO** puts the mix of both sides on both, on the headphone jack and USB recording alike. Use it with a mono cable or a single earbud so every track stays audible; centered tracks keep their level. See [Stereo, pan, and mono](./effects.mdx#fx-stereo). |
 
-Device settings are shared across all Cardenza apps, stored in `CardenzaSynth/Settings/system.cfg`, and never overwritten when loading projects.
+<Strip>
+  <Step keys="G3" shot="setup-output" at="cell:1,3">Tap **OUTPUT** to focus it.</Step>
+  <Step keys="G3" shot="setup-output" at="cell:1,3">Tap it again (or press <Key k="OK" />) to switch between STEREO and MONO.</Step>
+</Strip>
+
+These settings are stored in `Apps/CardenzaSynth/Settings/system.cfg` and never change when you load a project.
+
+**Volume, key lights, and screen brightness** are not on this page: they belong to the board and are shared by every firmware on it. Press the side <Key k="HOME" /> button and choose **Settings** (volume, volume limit, screen brightness, key lights, language). <Key k="FN" /> + <Key k="7" /> / <Key k="U" /> ([Quick controls](./fn.mdx#fn-quick)) and **MASTER** on [MIX](./tape.mdx#tape-mix) change that same volume. See [HOME side button](./keys.mdx#keys-home).
 
 The lower section displays live device diagnostics whenever you open SYSTEM: firmware **VERSION**, **SD CARD** status (`READY` or `NOT FOUND`; see [No card or card errors](./projects.mdx#storage-card)), free **MEMORY** (internal RAM, minimum watermark, and PSRAM), and **BUILD** commit/timestamp.
 
-<Keywords k="system, volume, master volume, key led, screen brightness, brightness, log, sd card, device info, version, firmware version, build, 屏幕亮度, 系统" />
+<Keywords k="system, theme, dark mode, light mode, retro, screen colors, output, mono, stereo, one earbud, mono cable, log, sd card, device info, version, firmware version, build, volume, screen brightness, key led, brightness, home menu, 系统, 主题, 单声道, 立体声, 屏幕亮度" />
 
 ## Every setting {#setup-ref}
 
-Complete list of SETUP KEYS and SETUP SYSTEM parameters with ranges and defaults (generated directly from firmware):
+Complete list of SETUP KEYS and SETUP SYSTEM settings with their ranges and defaults (generated directly from the firmware):
 
 <Ref kind="fn" />
 
 :::note
 
-Upgrading from older firmware with an FN settings panel? BPM, SWING, and PLAY now live on SETUP PROJECT, pattern STEPS on [SEQ TRACK](./seq.mdx#seq-track), chord and arpeggiator on [INSTR](./setup.mdx#setup-chord-arp), and REC in the FN menu, <Key k="FN+PLAY" />, and the RECORD panel.
+Coming from older firmware? BPM, SWING, and PLAY live on SETUP PROJECT, pattern STEPS on [SEQ TRACK](./seq.mdx#seq-track), chord and arpeggiator on [INSTR](./setup.mdx#setup-chord-arp), REC on <Key k="FN+PLAY" />, in the SEQ menu, and in the RECORD panel. Volume, key lights, and screen brightness moved from SYSTEM to the board's HOME menu.
 
 :::
 

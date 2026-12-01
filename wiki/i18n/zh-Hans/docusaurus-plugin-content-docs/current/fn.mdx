@@ -32,7 +32,8 @@ sidebar_position: 5
 
 - 按住超过 250 毫秒视为长按，更快松开则视为单击并常驻打开菜单。
 - **操作反馈**：按住 FN 执行菜单项时，对应格子会短暂高亮为黄色，底部状态栏同步提示执行结果（如 `COPIED P01`、`VIEW STEP`）。灰显项目表示当前页面不可用，点按会提示 `... NOT HERE`。
-- 第 1–3 行随当前页面动态变化，第 4 行在全界面保持一致：**SAVE**（保存工程）、**TAP**（敲击定速）、**REC**（录音待命）与 **SETUP**（身处 SETUP 内时变为 **BACK**）。
+- 第 1–3 行随当前页面动态变化，第 4 行在全界面保持一致：**SAVE**（保存工程）、**TAP**（敲击定速）、**PLAY**（SONG 或 LOOP，见[PLAY：SONG 还是 LOOP](#fn-play)）与 **SETUP**（身处 SETUP 内时变为 **BACK**）。
+- 录音待命在任何画面都是 <Key k="FN+PLAY" />（底栏列出）；SEQ 的菜单里 RECORD 旁边还有一个 **REC** 格。
 - 全局设置统一归入[0 SETUP 设置](./setup.mdx)，<Key k="FN" /> + <Key k="1" />–<Key k="5" /> 未分配功能。
 
 <Shot name="fn-menu-open">
@@ -50,7 +51,7 @@ sidebar_position: 5
 
 - **名称与快捷键**：顶部为功能名，右上角黄色标注对应的 FN 快捷键（如 `C` 代表 <Key k="FN+C" />，`OK` 代表 <Key k="FN+OK" />，`PLAY` 代表 <Key k="FN+PLAY" />）。
 - **对象或状态**：第二行注明作用对象（如 `PATTERN`、`STEPS`、`ROW 2` 或音源名）或当前状态（如 `ROLL`、`120 BPM`、`OFF`）。
-- **灯光状态**：<Led state="half">半亮</Led> 表示可用，<Led state="full">全亮</Led> 表示已开启的开关（屏幕反显，如 `VIEW STEP`、`REC ARMED`、`PLAY SONG`），<Led state="off">灭</Led> 且带虚线框表示当前不可用（如剪贴板为空时的 `PASTE` 或未选步时的 `SCOPE`）。
+- **灯光状态**：<Led state="half">半亮</Led> 表示可用，<Led state="full">全亮</Led> 表示已开启的开关（屏幕反显，如 `VIEW STEP`、`REC ARMED`、`PLAY SONG`），<Led state="off">灭</Led> 且带虚线框表示当前不可用（如剪贴板为空时的 `PASTE`、轨道只剩一个 Pattern 时的 `DELETE`）。按下不可用项时底部说明原因（`NOTHING TO PASTE`、`ONLY PATTERN`）。
 
 <Keywords k="fn 菜单, 菜单, fn 面板, 面板, 当前画面的菜单, 上下文菜单, 按住 fn, 单击 fn, 菜单项, fn menu, menu, fn panel, context menu" />
 
@@ -58,26 +59,42 @@ sidebar_position: 5
 
 | 页面 | 第 1–3 行菜单项 |
 |---|---|
-| INSTR（所有页） | **PRESETS**（浏览音色）、**SAVE** / **SAVE AS**（保存 / 另存音色）、**ENGINE**（选择音源）、**RESET** `OK`（将焦点参数恢复默认，适用于参数页及 CHORD / ARP）；SAMPLER 轨额外包含 **SAMPLES**（采样列表）、**RECORD**（录采样）与 **PREVIEW**（试听）。 |
-| SEQ（所有页） | **COPY** `C`、**PASTE** `V`、**CLEAR** `X`、**QUANT** `Q`（作用于选中步进，未选步时作用于整个 Pattern）、**DUP** `D`（复制 Pattern 至下一空槽，最多 16 个）、**VIEW**（切换 ROLL / STEP，鼓轨不可用）、**RECORD**（打开 RECORD 面板与无感录制 take）、**SCOPE** `OK`（选步时切换编辑全部和弦音或单音）、**PAGE −** / **PAGE +**（长 Pattern 切换 16 步页）、**LEN −** / **LEN +**（调整 Pattern 长度：1、2、4、8、16，此后按 16 步递增至 256）。 |
+| INSTR（所有页） | **PRESETS**（浏览音色）、**SAVE** / **SAVE AS**（保存 / 另存音色）、**ENGINE**（选择音源）、**RESET** `OK`（将焦点参数恢复默认，适用于参数页及 CHORD / ARP）。第 3 行随引擎而定：SAMPLE 有 **SAMPLES**（采样列表）、**RECORD**（录采样）与 **PREVIEW**（试听）；CHOP 有 **SAMPLES**、**EVEN**、**RECORD**；SFONT 有 **FONT**（`.sf2` 文件，格子里写着文件名）；VOCAL 有 **SINGER**（换歌手）和 **RESTART**（歌词回到第一个字），LYRIC 页还有 **DELETE**（删掉最后一个字）和 **CLEAR**（清空歌词，需确认）。 |
+| SEQ（所有页） | **COPY** `C`、**PASTE** `V`（写着来源，如 `T1 P02`）、**CLEAR** `X`（没有音符的 Pattern 上是 **DELETE**）、**QUANT** `Q`（作用于选中步进，未选步时作用于整个 Pattern）、**DUP** `D`（复制 Pattern 至下一空槽，最多 16 个）、**VIEW**（切换 ROLL / STEP）、**RECORD**（打开 RECORD 面板与无感录制 take）、**REC** `PLAY`（录音待命）、**PAGE −** / **PAGE +**（长 Pattern 切换 16 步页）、**LEN −** / **LEN +**（调整 Pattern 长度：1、2、4、8、16，此后按 16 步递增至 256）。 |
 | TAPE SESSION | **LAUNCH**（发射光标所在整行）、**ADD** TO SONG `OK`（将当前播放/排队的 Pattern 组合追加为 SONG 新段落）。 |
-| TAPE SONG | **COPY** `C`、**PASTE** `V`（插入到光标之后）、**DELETE** `X`、**DUP** `D`（作用于光标所在段落 `ROW n`）、**PLAY** `OK`（切换 SONG / LOOP 模式）。 |
-| TAPE MIX | **UNMUTE** ALL（全部取消静音）、**UNSOLO** ALL（全部取消独奏）。 |
+| TAPE SONG | **COPY** `C`、**PASTE** `V`（插入到光标之后）、**DELETE** `X`、**DUP** `D`（作用于光标所在段落 `ROW n`）。第 4 行的 **PLAY** 在这一页标 `OK`：<Key k="FN+OK" /> 也切换 SONG / LOOP。 |
+| TAPE MIX | **UNMUTE** ALL（全部取消静音）、**UNSOLO** ALL（全部取消独奏）、**RESET** `OK`（焦点轨的音量回到 100 %，ADD / SUB 在调声像时是声像回到居中）。 |
 | TAPE SENDS / FX | **RESET** `OK`（恢复焦点参数默认值）。 |
-| SETUP PROJECT / FILES | **NEW**、**LOAD**、**SAVE AS**（工程管理）。 |
+| SETUP PROJECT / FILES | **NEW**、**LOAD**、**SAVE AS**、**RENAME**（PROJECT 页改当前工程，FILES 页改光标所在的工程：卡上的文件直接改名；名字已被用了提示 `TAKEN`）。 |
 | SETUP KEYS / SYSTEM | **RESET** `OK`（恢复焦点设置默认值）。 |
-| **第 4 行（全部页面）** | **SAVE** `S`（保存工程，有未保存改动时显示 `UNSAVED`）、**TAP** `T`（敲击定速并显示 BPM）、**REC** `PLAY`（录音待命，开启时全亮）、**SETUP**（进入 0 SETUP；身处 SETUP 时显示 **BACK** 返回原场景）。 |
+| **第 4 行（全部页面）** | **SAVE** `S`（保存工程，有未保存改动时显示 `UNSAVED`）、**TAP** `T`（敲击定速并显示 BPM）、**PLAY**（SONG 或 LOOP，SONG 时全亮）、**SETUP**（进入 0 SETUP；身处 SETUP 时显示 **BACK** 返回原场景）。 |
 
 <Shot name="fn-menu-instr">
   <Mark at="cells:1,1-1,4">PRESETS、SAVE、SAVE AS、ENGINE</Mark>
   <Mark at="cell:2,1">RESET（仅参数页可用）</Mark>
-  <Mark at="cells:4,1-4,4">第 4 行：SAVE、TAP、REC、SETUP</Mark>
+  <Mark at="cells:4,1-4,4">第 4 行：SAVE、TAP、PLAY、SETUP</Mark>
   <KeyMark keys="G1-G4">可用项：半亮</KeyMark>
   <KeyMark keys="G5">不可用项：灭</KeyMark>
-  <Caption>在 INSTR VOICE（T2 Juno）按住 FN：VOICE 页没有可重置的参数，因此 RESET 显示为虚线不可用。</Caption>
+  <Caption>在 INSTR VOICE（T2 HERA）按住 FN：VOICE 页没有可重置的参数，因此 RESET 显示为虚线不可用。</Caption>
 </Shot>
 
-<Keywords k="菜单项, 每个画面, 复制, 粘贴, 发射, 全部取消静音, 取消独奏, 恢复默认, 新建, 载入, 另存, 返回, 翻页, 长度, Pattern 长度, 长 Pattern, 256 步, menu items, menus, per screen, launch, reset, back, length" />
+<Shot name="fn-menu-chop">
+  <Mark at="cell:2,1">RESET：焦点的切片参数</Mark>
+  <Mark at="cell:3,1">SAMPLES：采样列表</Mark>
+  <Mark at="cell:3,2">EVEN：重新等分切片</Mark>
+  <Mark at="cell:3,3">RECORD：录一段来切</Mark>
+  <Caption>在 CHOP 轨的 SLICE 页按住 FN：第 3 行是这个引擎自己的操作。</Caption>
+</Shot>
+
+**EVEN**（CHOP）先确认，再把第一片的起点到最后一片（在用的）的终点之间重新等分：把这两个点放在长文件里某一小节的两端，EVEN 就把这一小节切成 8 或 16 片。见 [CHOP](./engines.mdx#engine-chop)。
+
+<Keywords k="菜单项, 每个画面, 复制, 粘贴, 发射, 全部取消静音, 取消独奏, 恢复默认, 新建, 载入, 另存, 改名, 返回, 翻页, 长度, Pattern 长度, 长 Pattern, 256 步, 等分, 换歌手, menu items, menus, per screen, launch, reset, back, length, rename project, even, font, singer" />
+
+### PLAY：SONG 还是 LOOP {#fn-play}
+
+第 4 行第三格写着 <Key k="PLAY" /> 播的是什么，按一下切换：**LOOP**（各轨循环自己的当前 Pattern）或 **SONG**（[TAPE SONG](./tape.mdx#tape-song) 上的整首编排；这一格全亮，状态行写 `SONG`）。它和 TAPE SONG 的 <Key k="FN+OK" />、SETUP PROJECT 的 PLAY 是同一个开关。编排还没有一行时留在 LOOP，并提示 `SONG IS EMPTY: ADD ROWS IN TAPE`。
+
+<Keywords k="播放模式, 整首歌, 循环, 播什么, 编排播放, play mode, song mode, loop mode, song or loop" />
 
 ## 快捷调节：BPM、音量、八度 {#fn-quick}
 
@@ -93,13 +110,15 @@ sidebar_position: 5
 
 <Strip>
   <Step keys="hold FN + 6" shot="fn-quick" at="14,94,212,28">BPM +1（<Key k="Y" /> 为 −1），按住可连续增减。</Step>
-  <Step keys="hold FN + 7" shot="fn-volume" at="14,94,212,28">主音量：按 <Key k="7" /> 调大，按 <Key k="U" /> 调小。</Step>
+  <Step keys="hold FN + 7" shot="fn-volume" at="14,94,212,28">音量：按 <Key k="7" /> 调大，按 <Key k="U" /> 调小。</Step>
   <Step keys="hold FN + 8" shot="fn-octave" at="14,94,212,28">八度：按 <Key k="8" /> 升高，按 <Key k="I" /> 降低。</Step>
 </Strip>
 
 <Ref kind="fn-quick" />
 
 这六个按键在任意页面按住 FN 时均可生效，支持长按连发，并在屏幕底部弹出当前数值。按住 FN 时它们呈 <Led state="half">半亮</Led>，按下时变为 <Led state="full">全亮</Led>。
+
+这里的音量是板子自己的音量：和 HOME 菜单**设置**里的（见 [HOME 侧键](./keys.mdx#keys-home)）、[MIX](./tape.mdx#tape-mix) 的 MASTER 是同一个，机器上所有固件共用。
 
 <Keywords k="音量, bpm, 八度, 快捷键, 调速度, 调节拍, 调音量, 声音大小, 大声, 小声, 升八度, quick, shortcut, tempo, bpm, volume, louder, quieter, octave" />
 
@@ -128,16 +147,16 @@ sidebar_position: 5
 | <Key k="FN" /> + <Key k="ESC" /> | 全部停止：停止音序器、切断所有发声与全部 ARP（`ALL STOP`） |
 | <Key k="FN" /> + <Key k="TAB" /> | 上一条轨道 |
 | <Key k="FN" /> + <Key k="CTRL" /> | 上一页（单按 <Key k="CTRL" /> 为下一页） |
-| <Key k="FN" /> + <Key k="ADD" /> / <Key k="SUB" /> | 大步调节：宽范围参数 ×10（含 BPM ±10）、窄范围 ×3、SETUP 设置 ×5、VOICE 页跳 10 个音色、列表翻 8 行；在 SEQ 音符页与 PATTERN 页（未选步时）切换上/下一个 Pattern（播放中排队；若已选步则大步调整选中步参数）。 |
-| <Key k="FN" /> + <Key k="OK" /> | 当前页面的第二 OK 功能：INSTR / SENDS / 总线 FX / SETUP 设置页恢复焦点参数默认；SEQ 音符页切换和弦编辑范围（全部 / 单音）；SESSION 追加到 SONG；SONG 切换 SONG / LOOP；RECORD 面板将 take 合并至当前 Pattern；采样列表重命名或删除文件。 |
+| <Key k="FN" /> + <Key k="ADD" /> / <Key k="SUB" /> | 大步调节：宽范围参数 ×10（含 BPM ±10）、窄范围 ×3、SETUP 设置 ×5、VOICE 页跳 10 个音色、列表翻 8 行、MIX 声像一次 16；在 SEQ 音符页与 PATTERN 页（未选步时）切换上/下一个 Pattern（播放中排队；若已选步则大步调整选中步参数）；在 TAPE SONG 上左右走列。 |
+| <Key k="FN" /> + <Key k="OK" /> | 当前页面的第二 OK 功能：INSTR / SENDS / 总线 FX / SETUP 设置页恢复焦点参数默认；MIX 音量回到 100 % 或声像居中；SESSION 追加到 SONG；SONG 切换 SONG / LOOP；RECORD 面板将 take 合并至当前 Pattern；采样列表重命名或删除文件。 |
 | <Key k="FN" /> + <Key k="PLAY" /> | 开关实时录音待命（REC） |
-| <Key k="FN" /> + <Key k="C" /> / <Key k="V" /> | 复制 / 粘贴（选中的步、当前 Pattern 或 SONG 段落） |
-| <Key k="FN" /> + <Key k="X" /> | 清除选中步或整个 Pattern（整段清除需确认），或在 SONG 中删除当前段落 |
+| <Key k="FN" /> + <Key k="C" /> / <Key k="V" /> | 复制 / 粘贴（选中的步、当前 Pattern（也可以贴到别的轨道）或 SONG 段落） |
+| <Key k="FN" /> + <Key k="X" /> | 清除选中步或整个 Pattern（整段清除需确认），删除没有音符的 Pattern（需确认），或在 SONG 中删除当前段落 |
 | <Key k="FN" /> + <Key k="Q" /> | 将选中步或整个 Pattern 量化对齐至整步 |
 | <Key k="FN" /> + <Key k="D" /> | 将当前 Pattern 复制到下一空槽，或在 SONG 中复制当前段落 |
 | <Key k="FN" /> + <Key k="T" /> | 敲击定速（Tap tempo）：连续按两次以上按间隔设定 BPM |
 | <Key k="FN" /> + <Key k="S" /> | 保存工程（未命名工程自动保存为 SONG 01、SONG 02……） |
-| <Key k="FN" /> + <Key k="F" /> | 在音色与采样列表中打开名称搜索（见[输入画面里的 FN：黄色丝印](#fn-yellow)） |
+| <Key k="FN" /> + <Key k="F" /> | 在采样列表中打开搜索框（见[输入画面里的 FN：黄色丝印](#fn-yellow)） |
 | <Key k="FN" /> + <Key k="1" />–<Key k="5" /> | 未分配功能 |
 
 :::note
@@ -159,11 +178,12 @@ sidebar_position: 5
   <Group keys=",">左</Group>
   <Group keys="/">右</Group>
   <Group keys="ADD SUB">翻页</Group>
-  <Group keys="F">搜索（列表）</Group>
+  <Group keys="F">搜索（采样列表）</Group>
   <Caption>在输入界面按住 FN，GRID 右下角四个键切换为方向键。</Caption>
 </Keymap>
 
-- 在音色与采样列表中，演奏区不参与打字，按 <Key k="FN+F" /> 打开搜索框（最多 16 个字符），按 <Key k="OK" /> 筛选结果。按一次 <Key k="ESC" /> 清空筛选条件，再按一次关闭列表。
+- **音色列表**里直接按演奏区和 GRID 就是搜索（字母、数字、`-`；<Key k="PLAY" /> 在这里是空格，不启停播放）。有搜索词时 <Key k="ADD" />（del）退格，<Key k="SUB" /> 不起作用；搜索词为空时 <Key k="ADD" /> / <Key k="SUB" /> 才上下移动光标，<Key k="FN" /> + <Key k=";" /> / <Key k="." /> 任何时候都能移动。第一次按 <Key k="ESC" /> 清空搜索。见[音色浏览与保存](./instr.mdx#instr-presets)。
+- **采样列表**里演奏区不打字：按 <Key k="FN+F" /> 打开搜索框（最多 16 个字符），按 <Key k="OK" /> 筛选结果。按一次 <Key k="ESC" /> 清空筛选条件，再按一次关闭列表。
 - 除文字输入界面外（ESC 仅作取消），<Key k="FN+ESC" /> 在各弹窗中同样可执行全部停止。
 
 <Keywords k="方向键, 上下左右, 黄色, 丝印, 列表, 搜索, 查找, 筛选, arrows, cursor keys, up down left right, yellow legend, search, fn f" />
@@ -184,7 +204,7 @@ sidebar_position: 5
   <Caption>SAVE PROJECT AS 文本输入界面。</Caption>
 </Shot>
 
-- 支持字母、数字、空格（按 <Key k="PLAY" />，不可位于首位）和 `-`，最多 24 个字符（搜索框上限为 16 字符）。SAVE AS 默认预填当前工程名（未命名时为 `SONG`）。
+- 支持字母、数字、空格（按 <Key k="PLAY" />，不可位于首位）和 `-`，最多 24 个字符（搜索框上限为 16 字符）。SAVE AS 默认预填当前工程名（未命名时为 `SONG`）；RENAME 预填要改的名字。
 - 右上角键（`del`）用于退格删除，<Key k="OK" /> 确认保存，<Key k="ESC" /> 取消。
 - 按住 <Key k="FN" /> 配合 <Key k="," /> / <Key k="/" /> 左右移动光标，配合 <Key k=";" /> / <Key k="." /> 跳至行首或行尾，配合 `del` 向后删除。
 - 光标在字符间显示为竖线，位于末尾时显示为实心方块。

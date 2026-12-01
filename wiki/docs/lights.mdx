@@ -1,5 +1,5 @@
 ---
-sidebar_position: 12
+sidebar_position: 13
 ---
 
 # Key lights
@@ -42,7 +42,7 @@ Every key has a single-color LED showing its current role and state. There are t
 
 :::note
 
-Hardware keys support 16 gamma-corrected PWM brightness levels (scaled globally by the **KEY LED** setting). The UI intentionally sticks to three levels: off, "half lit" (lowest visible glow, 1/15 duty cycle), and "fully lit" (100%). Animations never illuminate keys that should be off. The eight outer edge keys cap at half lit physically, showing their full-brightness state on the screen's matching edge strips instead (see [Screen edges mirror the key lights](#lights-edges)).
+Hardware keys support 16 gamma-corrected PWM brightness levels (scaled globally by the board's key-light level, see [Brightness](#lights-ramp)). The UI intentionally sticks to three levels: off, "half lit" (lowest visible glow, 1/15 duty cycle), and "fully lit" (100%). Animations never illuminate keys that should be off. The eight outer edge keys cap at half lit physically, showing their full-brightness state on the screen's matching edge strips instead (see [Screen edges mirror the key lights](#lights-edges)).
 
 :::
 
@@ -53,7 +53,7 @@ Hardware keys support 16 gamma-corrected PWM brightness levels (scaled globally 
 <Strip>
   <Step shot="seq-notes">**SEQ note page**: empty steps off, populated steps half lit, selected steps and moving playhead fully lit.</Step>
   <Step shot="seq-pattern">**PATTERN**: existing patterns half lit, active pattern fully lit, queued pattern blinking.</Step>
-  <Step shot="instr-juno-vcf" at="cell:1,1">**INSTR parameter pages**: parameters half lit, focused parameter fully lit, unused cells off.</Step>
+  <Step shot="instr-hera-vcf" at="cell:1,1">**INSTR parameter pages**: parameters half lit, focused parameter fully lit, unused cells off.</Step>
   <Step shot="tape-session">**SESSION**: active pattern per track fully lit, other patterns half lit, queued patterns blinking.</Step>
   <Step shot="tape-mix">**MIX**: active track fully lit; mute, solo, and SEQ switches fully lit when enabled, half lit when off.</Step>
   <Step shot="map-esc">**Holding ESC / TAB / CTRL**: current item fully lit, other options half lit, pads off.</Step>
@@ -74,7 +74,8 @@ Hardware keys support 16 gamma-corrected PWM brightness levels (scaled globally 
 | TAPE SENDS / FX | Active sends half lit, off sends off, focused cell fully lit; on Master FX, parameters half lit and focus fully lit. |
 | SETUP PROJECT | Actions half lit, focused BPM/SWING fully lit, PLAY fully lit in SONG mode. |
 | SETUP FILES | Off (navigate with ADD/SUB). |
-| SETUP KEYS / SYSTEM | Settings half lit, focused setting fully lit (focusing KEY LED turns the pads into a brightness test ramp). |
+| SETUP KEYS / SYSTEM | Settings half lit, focused setting fully lit. |
+| Preset list | The keys that type (letters, digits, and `-` on the pads and GRID, PLAY as space) half lit, a key fully lit for a moment as it types; the bottom-left pad fully lit while the sound under the cursor plays its note. |
 | Holding ESC | Four columns for the four scenes: active scene fully lit, others half lit (column 1 = SETUP); pads off. |
 | Holding TAB / CTRL | Available map keys half lit, current item fully lit; pads off. |
 | Holding FN / FN menu | Available items half lit, active toggles fully lit, unavailable items and empty slots off. |
@@ -82,6 +83,8 @@ Hardware keys support 16 gamma-corrected PWM brightness levels (scaled globally 
 | Text entry | Typing keys, Backspace, OK, and Space half lit. |
 
 - **PADS**: reflect the active track's keyboard layout. Playable pads glow half lit; held keys, chord tones, arpeggiator notes, and sequencer notes glow fully lit; unplayable keys stay off (see [Keyboard layouts](./play.mdx#play-keyboard)). In SEQ, pads light up for the selected step's notes, or for the playing step's notes during playback.
+- **CHOP tracks**: slices you can play are half lit; a held or playing slice, and the slice selected for editing (SLICE page, SEQ), fully lit. No velocity spread as on drum tracks.
+- **VOCAL word table** (while picking a word): the word that would change fully lit, the singer's other words half lit, pads past the last word off.
 - **Drum tracks**: the one exception to the three-level rule. Idle drum pads are half lit, holding a pad lights its column from the bottom up to that row, and hits animate up the column higher for harder velocities. On screen, drum pads use four dither densities to show velocity.
 - **Left column**: ESC, TAB, and FN stay half lit (CTRL is half lit whenever a scene has multiple pages); held keys light fully; latching the FN menu keeps FN fully lit while turning TAB and CTRL off (as in all overlays). After switching tracks, only the key in the new track's row flashes briefly (T1 = ESC row through T4 = CTRL row).
 - **Right column**: ADD/SUB glow half lit when adjustable; OK glows half lit when active (fully lit in SEQ STEP view); PLAY is half lit when stopped, fully lit when playing, and blinking when record-armed.
@@ -129,31 +132,21 @@ When idle (no key pressed for 4 seconds), a subtle light sweep runs down both ed
 
 <Keywords k="edge, strips, sync, sweep, screen edges, 侧边, 色块" />
 
-## Brightness and the light test {#lights-ramp}
+## Brightness {#lights-ramp}
 
-**KEY LED** (0–15) on <Scene name="SETUP" /> <Page name="SYSTEM" /> sets the global LED brightness.
+How bright the key lights are is a setting of the board, not of Cardenza Synth: **Key lights** (0–15, default 15) in the system menu's **Settings**. Press <Key k="HOME" />, choose **Settings**, then **Key lights** (see [HOME side button](./keys.mdx#keys-home)). Every firmware and the Launcher share it, and the lit keys of the menu change as you adjust it.
 
-<Shot name="setup-keyled">
-  <Mark at="cell:1,2">KEY LED brightness</Mark>
-  <Mark at="cell:1,1">Master volume</Mark>
-  <Mark at="cell:1,3">Screen brightness</Mark>
-  <KeyMark keys="r0c1-r3c1">Off</KeyMark>
-  <KeyMark keys="r0c2-r3c2">Half lit (dimmest glow)</KeyMark>
-  <KeyMark keys="r0c3-r3c7">Stepped brightness levels</KeyMark>
-  <KeyMark keys="r0c8-r3c8">Fully lit</KeyMark>
-  <Caption>Focusing KEY LED turns the pads into an 8-column brightness ramp from off to full brightness.</Caption>
-</Shot>
+| What you see | Level |
+|---|---|
+| <Led state="half">half lit</Led> | The dimmest glow the keys can make (1/15 of the time on) |
+| <Led state="full">fully lit</Led> | Full on |
 
-<Strip>
-  <Step keys="hold ESC + G1" shot="setup-project" at="8,0,41,11">Hold <Key k="ESC" /> and press any key in GRID column 1 to open <Scene name="SETUP" />.</Step>
-  <Step keys="hold CTRL + G4" shot="setup-system" at="footer">Hold <Key k="CTRL" /> and press G4 to open SYSTEM.</Step>
-  <Step keys="G2" shot="setup-keyled" at="cell:1,2">Tap KEY LED to display the pad brightness ramp, then adjust overall brightness with <Key k="ADD" /> / <Key k="SUB" />.</Step>
-</Strip>
+The device works in perceived brightness: the levels it asks for are corrected (gamma 2.6) before they reach the keys, so half lit looks like a faint, even glow and fully lit clearly brighter at any master level. Screen brightness and the volume are in the same **Settings** page.
 
-:::warning
+:::note
 
-If all lit columns in the ramp appear equally bright, hardware PWM dimming is not functioning properly.
+Firmware 0.2.2 and earlier had **KEY LED** and its pad ramp on <Scene name="SETUP" /> <Page name="SYSTEM" />, and kept the value in `system.cfg`. That value is no longer read: the board's setting is used everywhere.
 
 :::
 
-<Keywords k="led brightness, dim lights, brighter, light test, test, ramp, 灯亮度" />
+<Keywords k="led brightness, key light brightness, key lights, dim lights, brighter, too bright, too dark, light test, key led, 灯亮度, 按键亮度, 按键灯" />

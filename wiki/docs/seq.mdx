@@ -1,16 +1,16 @@
 ---
-sidebar_position: 8
+sidebar_position: 9
 ---
 
 # 2 SEQ
 
-Each of the four tracks holds up to 16 patterns. Every pattern has its own length from 1 to 256 steps (16 by default), displayed on the GRID one 16-step page at a time. Each step can store up to 8 simultaneous notes, with independent length, velocity, and microtiming offset (6 microsteps per step).
+Each of the four tracks holds up to 16 patterns. Every pattern has its own length from 1 to 256 steps (16 by default), displayed on the GRID one 16-step page at a time. Each step can store up to 8 simultaneous notes, each with its own length, velocity, microtiming offset (6 microsteps per step), and number of hits (1–4).
 
 **SEQ** has three pages:
 
 | Page | Purpose |
 |---|---|
-| <Page name="ROLL" /> / <Page name="STEP" /> (note page) | Enter, edit, and record notes in either piano roll (ROLL) or step-grid (STEP) view; on drum tracks, STEP is the <Page name="DRUMS" /> drum machine |
+| <Page name="ROLL" /> / <Page name="STEP" /> (note page) | Enter, edit, and record notes in either piano roll (ROLL) or step-grid (STEP) view; on drum tracks, STEP is the <Page name="DRUMS" /> drum machine, on CHOP tracks it is <Page name="SLICES" /> |
 | <Page name="PATTERN" /> | Select, create, and queue patterns for the current track |
 | <Page name="TRACK" /> | Toggle the track sequencer on/off, set pattern length, and adjust global swing and BPM |
 
@@ -33,7 +33,8 @@ Both views edit the same underlying pattern and use identical controls; only the
 | Tap GRID | Select and latch that step so both hands are free for the pads. Tap it again to deselect, or tap another step to move the selection (with `SELECT MULTI`, each tap toggles steps in or out of the selection). |
 | Hold GRID | Temporarily select the step while held; hold multiple GRID keys to edit several steps together. When playback is stopped, holding a step previews its notes. |
 | Hold PADS + tap GRID | Toggle the held note(s) on that step (adds them if absent, or removes them if any are already on that step). |
-| Press PADS (with steps selected) | Toggle that pad's note (or full chord) on all selected steps. |
+| Press PADS (with steps selected) | A pad whose notes are not on the selected steps adds them (a chord as one group) as it goes down. A lit pad removes its notes when you let go of a plain tap. |
+| Hold a lit pad + <Key k="ADD" /> / <Key k="SUB" /> | Edit only that pad's notes on the current lane (see [One pad's notes](#seq-pad-notes)). |
 | Press PADS (no steps selected) | Play the track live (and record into the pattern if REC is armed). |
 | <Key k="ADD" /> / <Key k="SUB" /> | Adjust the active edit lane on selected steps; with no steps selected, switch to the next/previous 16-step page on long patterns. |
 | <Key k="FN+ADD" /> / <Key k="FN+SUB" /> | Coarse adjustments on selected steps; with no steps selected, switch to the next/previous pattern. |
@@ -98,7 +99,7 @@ STEP view gives melodic tracks the same layout as a drum machine: an overview of
   <Step keys="G2">Tap GRID 2 again to deselect it, or tap the next step you want to edit.</Step>
 </Strip>
 
-- Melodic notes entered from the pads default to one step in length at the SETUP KEYS velocity (`VELO`); drum hits use the velocity of the pad row you pressed. You can adjust note length, velocity, pitch, and microtiming afterward with the edit lanes (see [Selecting and editing](#seq-edit)).
+- Melodic notes entered from the pads default to one step in length at the SETUP KEYS velocity (`VELO`); drum hits use the velocity of the pad row you pressed. You can adjust pitch, length, velocity, microtiming, and hits afterward with the edit lanes (see [Selecting and editing](#seq-edit)).
 - During playback, the active step flashes green on entry and keeps a green outline until the next step.
 - You can also switch between ROLL and STEP using **VIEW** in the FN menu or RECORD panel.
 
@@ -124,21 +125,59 @@ When steps are selected, their notes light up at full brightness on the pads. Du
 
 <Strip>
   <Step keys="G5" shot="seq-selected" at="76,15,14,96">Tap GRID 5 to select step 5 and highlight its column.</Step>
-  <Step keys="OK, OK" shot="seq-lane" at="footer">Tap <Key k="OK" /> to cycle edit lanes: **NOTE → LEN → VEL → TIME**. The active lane and value appear in the footer.</Step>
+  <Step keys="OK, OK" shot="seq-lane" at="footer">Tap <Key k="OK" /> to cycle edit lanes: **NOTE → LEN → VEL → TIME → HITS**. The active lane and value appear in the footer.</Step>
   <Step keys="ADD" shot="seq-lane" at="footer">Use <Key k="ADD" /> / <Key k="SUB" /> to edit the value (hold to repeat), then press <Key k="ESC" /> to deselect.</Step>
 </Strip>
 
 | Key | Function with steps selected |
 |---|---|
-| PADS | Toggle that pad's note (or full chord) on the selected steps. If a step already contains any note of a chord, pressing the pad removes those notes. During playback, pads edit silently without triggering audio. |
-| <Key k="OK" /> | Cycle edit lanes: **NOTE** (pitch) → **LEN** (duration) → **VEL** (velocity) → **TIME** (microtiming offset) |
-| <Key k="ADD" /> / <Key k="SUB" /> | Adjust the current lane (hold to repeat; hold <Key k="FN" /> for coarse steps) |
-| <Key k="FN+OK" /> | Toggle chord editing scope between all notes on the step (`ALL`) and individual notes (shown by name in the footer) |
+| PADS | A pad's notes (a whole chord with CHORD on) are one group. A pad that no selected step holds adds its notes as it goes down; a lit pad removes them when you let go of a plain tap (a step that holds any of them loses them all). During playback, pads edit silently. |
+| <Key k="OK" /> | Cycle edit lanes: **NOTE** (pitch) → **LEN** (duration) → **VEL** (velocity) → **TIME** (microtiming offset) → **HITS** (repeats in the step). A VOCAL track has **WORD** after NOTE. |
+| <Key k="ADD" /> / <Key k="SUB" /> | Adjust the current lane for every note on the selected steps (hold to repeat; hold <Key k="FN" /> for coarse steps) |
+| Hold a lit pad + <Key k="ADD" /> / <Key k="SUB" /> | Adjust the current lane for that pad's notes only (see below) |
 | <Key k="ESC" /> | Clear step selection (press again to switch scenes) |
 
-On drum tracks, pads select which drum to place, so the NOTE lane does not transpose drum hits (pressing ADD/SUB displays `PADS PICK DRUMS`). LEN, VEL, and TIME work normally.
+On drum and CHOP tracks the pads pick drums and slices, so NOTE on whole steps does nothing (`PADS PICK DRUMS`, `PADS PICK SLICES`); move a single hit with a held pad instead. LEN, VEL, TIME, and HITS work normally.
 
-<Keywords k="edit notes, pitch, note length, velocity, timing, nudge, microtiming, select steps, hold step, tap step, 编辑音符" />
+On a VOCAL track, the **WORD** lane gives each step a word to sing: with steps selected on it, the pads become the singer's word table, and tapping a step and then a word writes a line of lyrics. See [Words on steps](./engines.mdx#vocal-words).
+
+<Keywords k="edit notes, pitch, note length, velocity, timing, nudge, microtiming, select steps, hold step, tap step, word lane, 编辑音符" />
+
+### One pad's notes {#seq-pad-notes}
+
+Hold a pad that is lit on the selected steps and press <Key k="ADD" /> / <Key k="SUB" />: only that pad's notes change, on the current lane, on every selected step that holds them. This is also how you edit one note of a chord.
+
+| Lane | Hold a lit pad + <Key k="ADD" /> / <Key k="SUB" /> |
+|---|---|
+| NOTE | Moves the notes one key of the keyboard (a semitone; the next scale note in SCALE layout or with LOCK on; <Key k="FN" /> for an octave), skipping notes the step already has. A chord pad's notes become the next key's chord. Keep the pad down to keep moving the same notes. |
+| NOTE (drum track) | Moves the hit to the next / previous drum in pad order (BD SD CH OH CP TM CB MA), keeping its velocity, length, and timing. |
+| NOTE (CHOP track) | Moves the hit to the next / previous slice in play (`SLICE S4`). |
+| LEN, VEL, TIME, HITS | Changes only those notes' value (the footer shows, for example, `VEL G3`). |
+
+A pad that was used with <Key k="ADD" /> / <Key k="SUB" /> (or any other key) keeps its notes when released. While a pad is held, <Key k="ADD" /> / <Key k="SUB" /> never edit whole steps or flip the page. A note outside the pads' reach: change the octave first (<Key k="FN" /> + <Key k="8" /> / <Key k="I" />).
+
+<Keywords k="edit one note of a chord, one note, held pad, hold pad add sub, move a note, move hit to next drum, transpose a note, change one drum, 改和弦里的一个音, 按住琴键改音, 移动音符" />
+
+## HITS: repeats in a step {#seq-hits}
+
+**HITS** is the fifth edit lane: a note can fire 1 to 4 times inside its own step, for rolls and stutters.
+
+<Shot name="seq-hits">
+  <Mark at="76,15,14,96">Selected step 5</Mark>
+  <Mark at="footer">HITS lane: 2 hits</Mark>
+  <KeyMark keys="G5">Selected step</KeyMark>
+  <KeyMark keys="OK">Next lane</KeyMark>
+  <KeyMark keys="ADD SUB">1–4 hits</KeyMark>
+  <Caption>Step 5 on the HITS lane with two hits.</Caption>
+</Shot>
+
+- Select steps, tap <Key k="OK" /> until the footer shows **HITS**, and press <Key k="ADD" /> / <Key k="SUB" /> (1–4, no wrap; <Key k="FN" /> jumps to the end). Hold a lit pad to change only its notes (`HITS E3`).
+- The hits are evenly spaced: 2 hits are 32nd notes apart, 3 are sixteenth triplets, 4 are 64th notes. The first hit is the note itself (with its TIME and swing); each hit sounds for the note's length up to the next hit, and the last one rings for the rest of a longer note.
+- On an empty selected step, the lane sets **NEW HITS**: what notes you write by hand on this track start with.
+- Recording (REC, takes, step input) writes one hit. Copy, paste, DUP, and quantize keep hits.
+- On screen, the piano roll cuts the note into its hits; drum marks stack one stroke per hit. Projects keep hits since format 8 (firmware 0.2.2-beta.1).
+
+<Keywords k="hits, repeat, ratchet, roll, stutter, retrigger, flam, drum roll, 32nd, triplet, 连击, 鼓点连击, 滚奏" />
 
 ## DRUMS: the drum machine {#seq-drums}
 
@@ -155,8 +194,8 @@ On drum tracks (<Track n="1" /> by default), STEP view is labeled <Page name="DR
 
 - **PADS**: each column selects and triggers one drum, and each row sets hit velocity (127 at top, then 100, 70, and 40 at bottom). Pressing a pad also focuses that drum in the 4×4 GRID panel on the right.
 - **Hold a pad and tap steps**: toggle that drum on the tapped steps at the held row's velocity. You can also select a step first and tap drum pads into it.
-- **Edit hits**: select a step (tap or hold), press <Key k="OK" /> to select VEL or TIME, and adjust with <Key k="ADD" /> / <Key k="SUB" />.
-- Hit velocity renders in four distinct dither levels (solid, half, quarter, eighth); microtimed off-grid hits appear as a thin bar positioned within the step.
+- **Edit hits**: select a step (tap or hold), press <Key k="OK" /> to select VEL, TIME, or HITS, and adjust with <Key k="ADD" /> / <Key k="SUB" />. Hold a drum's pad while you do it to change only that drum's hit; on the NOTE lane, a held pad + <Key k="ADD" /> / <Key k="SUB" /> moves the hit to the next or previous drum.
+- Hit velocity renders in four distinct dither levels (solid, half, quarter, eighth); microtimed off-grid hits appear as a thin bar positioned within the step, and a hit with HITS above 1 stacks one stroke per hit.
 - Holding a pad highlights its drum row across the grid at that row's velocity density and inverts the drum label.
 
 <Strip>
@@ -169,6 +208,24 @@ On drum tracks (<Track n="1" /> by default), STEP view is labeled <Page name="DR
 
 <Keywords k="drums, drum machine, beat, kick, snare, hi hat, drum sequencer, 鼓机" />
 
+## SLICES: CHOP tracks {#seq-slices}
+
+On a CHOP track the note page opens on STEP, labeled <Page name="SLICES" />: one row per slice in play (slice 1 on top), the GRID showing the steps of the slice you played last. <Key k="OK" /> switches to ROLL, which also has a row per slice.
+
+<Shot name="seq-chop">
+  <Mark at="10,14,96,108">A row per slice</Mark>
+  <Mark at="110,14,119,108">The last slice played (SLICE 3) on the GRID</Mark>
+  <Mark at="footer">SLICES tab</Mark>
+  <KeyMark keys="G3 G7 G11 G15">Steps with this slice</KeyMark>
+  <Caption>A CHOP track with slices 1, 3 and 5 on the steps.</Caption>
+</Shot>
+
+- Hold a slice's pad and tap steps to place it, exactly as with drums. The footer names slices as `S1`, `S5`.
+- To move a hit to another slice, hold its pad and press <Key k="ADD" /> / <Key k="SUB" /> on the NOTE lane (only slices in play, skipping those already on the step).
+- Pasting onto a CHOP track keeps only notes that are slices in play. See [CHOP](./engines.mdx#engine-chop) for the slices themselves.
+
+<Keywords k="slices, chop, sliced sample, slice sequencer, beat slicing, 切片" />
+
 ## Play and live recording {#seq-transport}
 
 <Strip>
@@ -177,7 +234,7 @@ On drum tracks (<Track n="1" /> by default), STEP view is labeled <Page name="DR
   <Step keys="r3c1~C" shot="seq-recording" at="0,13,240,110">Play the PADS while the sequencer runs to overdub notes directly into the pattern.</Step>
 </Strip>
 
-- You can also toggle REC in the RECORD panel or the FN menu. While armed, the right-edge PLAY strip turns red.
+- You can also toggle REC in the RECORD panel or with the **REC** tile beside RECORD in the SEQ FN menu. While armed, the right-edge PLAY strip turns red.
 - Live recording overdubs without erasing existing notes, snapping incoming notes to the nearest microstep. If the track's arpeggiator is active, its generated notes are recorded.
 - Live recording listens to the pads whenever no steps are selected (in ROLL, STEP, and DRUMS). If steps are selected, the pads edit those steps instead.
 - To fix a mistake, select the step and press <Key k="FN+X" /> to clear it, or press <Key k="FN+Q" /> to quantize timing to whole steps.
@@ -280,9 +337,11 @@ Patterns can be up to 256 steps long, viewed one 16-step page at a time on the G
 - Tap **NEW** to create an empty pattern (up to 16 patterns per track).
 - The active pattern cell displays how many steps contain notes.
 - Use <Key k="ADD" /> / <Key k="SUB" /> (with or without <Key k="FN" />) to step through patterns, and press <Key k="OK" /> to jump back to the note page.
-- Press <Key k="FN+D" /> to duplicate the current pattern into the next empty slot, <Key k="FN+C" /> / <Key k="FN+V" /> to copy and paste a pattern, and <Key k="FN+X" /> to clear it (with confirmation).
+- Press <Key k="FN+D" /> to duplicate the current pattern into the next empty slot, and <Key k="FN+C" /> / <Key k="FN+V" /> to copy and paste a pattern, also onto another track (see [Copy, paste, clear, quantize](#seq-tools)).
+- **Clear, then delete**: <Key k="FN+X" /> clears the current pattern's notes (`CLEAR P03?`). On a pattern with no notes, the same key deletes it (the tile reads `DELETE P03`, `DELETE P03?`). Both ask first (<Key k="OK" /> yes, <Key k="ESC" /> no).
+- Deleting leaves no gap: later patterns move down one, SONG rows that used the deleted pattern become `--`, and the pattern before it becomes current. A track's only pattern cannot be deleted (`ONLY PATTERN`).
 
-<Keywords k="pattern, new pattern, switch pattern, duplicate pattern, queue, next pattern, clip, delete pattern, clear pattern" />
+<Keywords k="pattern, new pattern, switch pattern, duplicate pattern, queue, next pattern, clip, delete pattern, remove pattern, clear pattern, 删除 pattern" />
 
 ## TRACK page {#seq-track}
 
@@ -308,7 +367,7 @@ Tap a cell to focus it, then adjust with <Key k="ADD" /> / <Key k="SUB" /> (hold
 
 ## Copy, paste, clear, quantize {#seq-tools}
 
-Hold <Key k="FN" /> with a letter shortcut, or choose **COPY**, **PASTE**, **CLEAR**, **QUANT**, or **DUP** from the FN menu (each tile's second line shows whether it targets `STEPS` or `PATTERN`). On the note page, these operate on selected steps if any are selected; otherwise (and on PATTERN/TRACK pages), they apply to the entire pattern.
+Hold <Key k="FN" /> with a letter shortcut, or choose **COPY**, **PASTE**, **CLEAR**, **QUANT**, or **DUP** from the FN menu (each tile's second line shows whether it targets `STEPS` or `PATTERN`; PASTE shows what it would paste). On the note page, these operate on selected steps if any are selected; otherwise (and on PATTERN/TRACK pages), they apply to the entire pattern.
 
 <Keymap>
   <Group keys="FN">Hold</Group>
@@ -323,27 +382,33 @@ Hold <Key k="FN" /> with a letter shortcut, or choose **COPY**, **PASTE**, **CLE
 
 | Shortcut | Action |
 |---|---|
-| <Key k="FN+C" /> / <Key k="FN+V" /> | Copy / paste (PASTE stays inactive until you copy something) |
-| <Key k="FN+X" /> | Clear (prompts for confirmation when clearing a whole pattern) |
+| <Key k="FN+C" /> / <Key k="FN+V" /> | Copy / paste, also to another track (see below) |
+| <Key k="FN+X" /> | Clear (asks first for a whole pattern); on an empty pattern, delete it |
 | <Key k="FN+Q" /> | Quantize notes to whole steps |
 | <Key k="FN+D" /> | Duplicate current pattern to the next available slot |
 | <Key k="FN+T" /> | Tap tempo |
+
+**Copy to another track**: <Key k="FN+C" /> copies the current pattern (or, with steps selected, the step you hold; `COPIED T2 P01 STEP 5`). Switch tracks and press <Key k="FN+V" />: the pattern goes over that track's current pattern with its length and every note's velocity, length, TIME, and HITS, so another instrument plays it. A step goes into the selected steps.
+
+- The PASTE tile names the source (`T2 P01`, a step `T2 S5`). Over a pattern that has notes, Cardenza asks first (`PASTE T2 P01 TO T3 P01?`); an empty one is pasted at once. The result shows as `T2 P01 > T3 P01`.
+- The clipboard remembers where it was copied, not a copy: PASTE takes what the source holds at that moment. Pasting a pattern onto itself is not possible (`SAME PATTERN`).
+- Notes keep their pitch. A drum track keeps only its kit's drums and counts the rest (`T2 P01 > T1 P01 - 3 NOT DRUMS`; nothing to paste: `HAS NO DRUMS`); a CHOP track keeps only its slices in play (`NOT SLICES`). Words go only to another VOCAL track.
 
 The SEQ FN menu is identical across all three SEQ pages:
 
 | Row | Menu items |
 |---|---|
-| 1 | COPY · PASTE · CLEAR · QUANT |
-| 2 | DUP · VIEW (ROLL / STEP) · RECORD (RECORD panel) · SCOPE (<Key k="FN+OK" />, when steps are selected) |
+| 1 | COPY · PASTE · CLEAR (DELETE on an empty pattern) · QUANT |
+| 2 | DUP · VIEW (ROLL / STEP) · RECORD (RECORD panel) · REC (<Key k="FN+PLAY" />) |
 | 3 | PAGE − · PAGE + (note page, patterns > 16 steps) · LEN − · LEN + |
-| 4 | SAVE · TAP · REC · SETUP (standard global row) |
+| 4 | SAVE · TAP · PLAY (SONG / LOOP) · SETUP (the same on every screen) |
 
 See [Menus by screen](./fn.mdx#fn-menus) for details.
 
 :::warning
 
-There is no undo, so clearing an entire pattern always prompts for confirmation first.
+There is no undo, so clearing or deleting a pattern and pasting over notes always ask first.
 
 :::
 
-<Keywords k="copy, paste, clear, delete notes, quantize, undo, tidy timing, 复制, 量化" />
+<Keywords k="copy, paste, paste to another track, copy pattern to another track, clear, delete notes, quantize, undo, tidy timing, 复制, 粘贴到别的轨道, 量化" />

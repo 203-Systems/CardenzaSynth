@@ -1,5 +1,5 @@
 ---
-sidebar_position: 15
+sidebar_position: 16
 ---
 
 # 常见问题
@@ -13,15 +13,19 @@ sidebar_position: 15
 <Strip>
   <Step keys="hold FN + 7" shot="fn-volume" at="14,94,212,28">主音量：按住 <Key k="FN" /> 并按 <Key k="7" /> 调大音量（底部弹出 `VOLUME` 提示）。</Step>
   <Step shot="tape-mix" at="cells:2,1-3,4">检查 <Scene name="TAPE" /> <Page name="MIX" />：确认当前轨未被静音（`MUTE` 亮）、没有其他轨处于独奏（`SOLO` 亮），且轨道推子未拉到最低。</Step>
-  <Step shot="instr-juno-fx" at="cells:1,1-1,3">检查 <Scene name="INSTR" /> <Page name="FX" />：确认 FILTER 没有拧到两端极限，且 CRUSH / DRIVE 未导致信号异常衰减。</Step>
+  <Step shot="instr-hera-fx" at="cells:1,1-1,3">检查 <Scene name="INSTR" /> <Page name="FX" />：确认 FILTER 没有拧到两端极限，且 CRUSH / DRIVE 未导致信号异常衰减。</Step>
 </Strip>
 
-- 若当前为 SAMPLER 轨，请确认已载入 WAV 采样（见[载入采样](./sampler.mdx#sampler-load)）。
+- 音量不会超过板子 HOME 菜单里设的**音量上限**（<Key k="HOME" /> 菜单的**设置**）。
+- 只戴一只耳机，或用的是单声道线？把 <Scene name="SETUP" /> <Page name="SYSTEM" /> 的 **OUTPUT** 设为 **MONO**，摆在一边的轨道也能听到（见[SYSTEM 系统](./setup.mdx#setup-system)）。
+- 若当前为 SAMPLE 或 CHOP 轨，请确认已载入 WAV 采样（显示 `NO SAMPLE` 就是还没有；见[载入采样](./sampler.mdx#sampler-load)）。
+- SFONT 轨不出声时，VOICE 页会写出原因：`FONT MISSING`（卡上没有这个 `.sf2`）、`PATCH TOO BIG 600K`（这个音色需要的内存超过一条轨道的上限），或 `PUT .SF2 IN SOUNDFONTS/`（卡上还没有 SoundFont，见[SFONT](./engines.mdx#engine-sfont)）。
+- 载入工程或开机时弹出 `MISSING FILES`，列出的轨道用到的采样、SoundFont 或声库不在卡上（见[缺少文件](./projects.mdx#project-missing)）。
 - 麦克风录采样期间因共享硬件时钟，扬声器会自动静音，退出录音界面后即恢复。
 - 使用网页模拟器时，需先点击页面任意位置解锁浏览器音频（见[声音](./web.mdx#web-audio)）。
 - 如仍无声音，按 <Key k="FN+ESC" />（全部停止）重置状态后再试。
 
-<Keywords k="没声音, 声音太小, 听不到, 静音了, 喇叭, no sound, silent, too quiet, cannot hear, mute" />
+<Keywords k="没声音, 声音太小, 听不到, 静音了, 喇叭, 一只耳机, 单声道, 缺少文件, no sound, silent, too quiet, cannot hear, mute, mono, font missing" />
 
 ## 有一个音一直响着停不下来 {#faq-stuck}
 
@@ -31,7 +35,7 @@ sidebar_position: 15
 
 ## 灯为什么这样亮 {#faq-lights}
 
-按键背光共有四种状态：<Led state="off">灭</Led>、<Led state="half">半亮</Led>、<Led state="full">全亮</Led>与<Led state="blink">闪烁</Led>（见[灭、半亮、全亮、闪烁](./lights.mdx#lights-states)）。按住 <Key k="FN" /> 时，仅亮起当前页具备 FN 功能的按键，其余按键保持熄灭且不响应。若发现所有亮起的按键亮度毫无区别，请在 <Scene name="SETUP" /> <Page name="SYSTEM" /> 中聚焦 **KEY LED** 查看演奏区的 8 列亮度测试梯（见[亮度设置与灯光测试](./lights.mdx#lights-ramp)），正常情况下从左到右每列应逐级变亮。
+按键背光共有四种状态：<Led state="off">灭</Led>、<Led state="half">半亮</Led>、<Led state="full">全亮</Led>与<Led state="blink">闪烁</Led>（见[灭、半亮、全亮、闪烁](./lights.mdx#lights-states)）。按住 <Key k="FN" /> 时，仅亮起当前页具备 FN 功能的按键，其余按键保持熄灭且不响应。按键灯的整体亮度是板子的设置：按一下 <Key k="HOME" />，选 **设置** 调节（见[HOME 侧键](./keys.mdx#keys-home)与[亮度](./lights.mdx#lights-ramp)）。
 
 <Keywords k="灯不对, 全亮, 灯太亮, 灯太暗, 键不亮, lights wrong, all lit, too bright, too dim" />
 
@@ -39,18 +43,19 @@ sidebar_position: 15
 
 <Key k="FN" /> 现已改为当前页面的快捷菜单（见[FN 菜单](./fn.mdx#fn-menu)），快捷调节（<Key k="FN" /> + <Key k="6" /> / <Key k="7" /> / <Key k="8" />）与字母快捷键照常保留。原 FN 面板中的设置已归类至以下页面：
 
-- **键盘与设备设置**（键盘排列、音阶、根音、八度、力度、锁定、SELECT 单选/多选，以及音量、按键灯与屏幕亮度）：位于 <Scene name="SETUP" /> 的 <Page name="KEYS" /> 与 <Page name="SYSTEM" /> 页。按住 <Key k="ESC" /> 并按 GRID 第 1 列，或点击任意 FN 菜单右下角的 **SETUP** 即可进入（见[0 SETUP 设置](./setup.mdx)）。
+- **键盘与设备设置**（键盘排列、音阶、根音、八度、力度、锁定、SELECT 单选/多选，以及日志、主题、输出）：位于 <Scene name="SETUP" /> 的 <Page name="KEYS" /> 与 <Page name="SYSTEM" /> 页。按住 <Key k="ESC" /> 并按 GRID 第 1 列，或点击任意 FN 菜单右下角的 **SETUP** 即可进入（见[0 SETUP 设置](./setup.mdx)）。
+- **音量、按键灯亮度与屏幕亮度**：板子自己的设置，所有固件共用。按一下侧面 <Key k="HOME" /> 键，选 **设置**（见[HOME 侧键](./keys.mdx#keys-home)）。<Key k="FN" /> + <Key k="7" /> / <Key k="U" /> 仍然可以调音量。
 - **BPM、Swing 与 PLAY（LOOP / SONG）**：位于 <Scene name="SETUP" /> <Page name="PROJECT" />。
 - **和弦与琶音器**：改为分轨设置，位于各旋律轨 <Scene name="INSTR" /> 中的 **CHORD** 与 **ARP** 页（见[和弦](./play.mdx#play-chords)）。
 - **Pattern 步数长度**：位于 <Scene name="SEQ" /> <Page name="TRACK" />（见[TRACK 页](./seq.mdx#seq-track)）。
 
-<Keywords k="fn 面板, 设置在哪, 设置去哪了, 找不到设置, 设置, 和弦, 琶音, setup, fn panel, where are the settings, swing" />
+<Keywords k="fn 面板, 设置在哪, 设置去哪了, 找不到设置, 设置, 和弦, 琶音, 亮度, 屏幕亮度, 按键灯亮度, 音量设置, home 菜单, setup, fn panel, where are the settings, swing, brightness" />
 
 ## 我的东西存在哪？能直接拔电吗 {#faq-save}
 
 可以，只要已插入 SD 卡。当前工作会话（Pattern、音色、混音、编排、键盘、和弦与琶音、速度）会在停止按键 1.5 秒后自动写入 SD 卡（持续操作时至少每分钟保存一次），下次开机自动恢复。无感录制的 take 缓存和播放状态不包含在自动保存内。
 
-如需保存为固定工程文件，请按 <Key k="FN+S" />（未命名工程自动保存为 `SONG 01`、`SONG 02`……），或在 <Scene name="SETUP" /> <Page name="PROJECT" /> 的 FN 菜单中选择 **SAVE AS** 自定义名称（见[保存、另存、新建、打开](./projects.mdx#project-save)）。工程文件存放在 SD 卡的 `CardenzaSynth/Projects`，设备设置则自动实时保存。
+如需保存为固定工程文件，请按 <Key k="FN+S" />（未命名工程自动保存为 `SONG 01`、`SONG 02`……），或在 <Scene name="SETUP" /> <Page name="PROJECT" /> 的 FN 菜单中选择 **SAVE AS** 自定义名称（见[保存、另存、新建、打开](./projects.mdx#project-save)）。工程文件存放在 SD 卡的 `Apps/CardenzaSynth/Projects`，设备设置则自动实时保存。
 
 :::warning
 
@@ -76,10 +81,10 @@ sidebar_position: 15
 
 可以。仅需一根 USB 数据线，鸣片即可同时作为免驱 USB MIDI 设备与 USB 音频输入设备连接电脑：
 
-- 在电脑端识别为 **203 Systems Cardenza**，无需安装驱动。
+- 在电脑端识别为 **Cardenza**（203 Systems），无需安装驱动。
 - **MIDI 输入**：外部键盘或 DAW 可通过通道 1–4 分别演奏轨道 1–4，其他通道默认演奏当前选中轨；CC 控制信息同步路由至对应轨道的音源引擎。发送 CC 120 / 123（All Sound Off / All Notes Off）或拔掉 USB 线均可结束电脑触发的音符。
 - **MIDI 输出**：机身演奏与音序器回放的音符会按轨道号对应通道 1–4 发送至电脑，方便在 DAW 中录制。
-- **USB 音频**：电脑可直接录制鸣片的音频输出（位于主音量之前，左右声道相同）。目前仅支持设备向电脑录音，电脑端播放的音频不会回传到鸣片扬声器。
+- **USB 音频**：电脑可直接录制鸣片的立体声输出（左右两路，在主音量之前；**OUTPUT** 为 MONO 时两路相同）。只支持设备向电脑录音：电脑上不会出现鸣片的扬声器。
 
 目前暂不支持 MIDI 时钟同步，机身也不配备独立 MIDI 接口。同一根 USB 线也用于[入门教程](/)的真机联动（见[连接真机（USB）](./web.mdx#web-usb)）。
 
@@ -99,9 +104,9 @@ sidebar_position: 15
 
 ## 怎么按名字找音色 {#faq-search}
 
-打开音色浏览器（在 <Scene name="INSTR" /> <Page name="VOICE" /> 按 <Key k="OK" />，或在 FN 菜单选 **PRESETS**），按 <Key k="FN+F" /> 输入名称片段，再按 <Key k="OK" /> 筛选。列表内演奏区不触发打字，防止误触。采样浏览器操作完全相同（见[音色浏览与保存](./instr.mdx#instr-presets)）。
+打开音色浏览器（在 <Scene name="INSTR" /> <Page name="VOICE" /> 按 <Key k="OK" />，或在 FN 菜单选 **PRESETS**），直接在演奏区和 GRID 上输入名称片段，列表边输入边筛选。<Key k="ADD" />（del）删一个字，<Key k="ESC" /> 清空搜索；有搜索词时用 <Key k="FN" /> + <Key k=";" /> / <Key k="." /> 移动光标。搜索为空时上下滚动，光标停下就能听到这个音色（见[音色浏览与保存](./instr.mdx#instr-presets)）。采样浏览器的演奏区不打字：在那里按 <Key k="FN+F" /> 输入，再按 <Key k="OK" />。
 
-<Keywords k="搜索, 找音色, 找采样, 过滤, 按名字, search, find preset, filter" />
+<Keywords k="搜索, 找音色, 找采样, 过滤, 按名字, 打字搜索, search, find preset, filter, type to search" />
 
 ## 怎么切到别的应用 {#faq-apps}
 
@@ -113,6 +118,12 @@ Cardenza Synth 是设备上的官方固件应用，其余固件由 203 启动器
 
 ## 弹的时候有爆音 {#faq-crackle}
 
-实时音频 DSP 算力预算较紧，密集和弦叠加多个效果器时可能超出单块渲染时间。可减少同时发声数、关闭一两个效果器（尤其是多轨合唱和混响发送）或降低 ARP 速率。详见[内存和 CPU](./effects.mdx#fx-cpu)。
+实时音频 DSP 算力预算较紧，密集和弦叠加多个效果器时可能超出单块渲染时间。这时鸣片宁可少响几个音，也不让节奏乱：同时发声最多的那条轨先淡出自己最轻的已松开尾音，节奏不会走样。MACRO、SFONT 和 VOCAL 轨共用一份预算，重的 MACRO 模型最占算力。如果仍有爆音，可减少同时发声数、关闭一两个效果器（尤其是多轨合唱和混响发送）或降低 ARP 速率。详见[内存和 CPU](./effects.mdx#fx-cpu)。
 
-<Keywords k="爆音, 破音, 卡顿, 杂音, crackle, glitch, pops, distortion, audio dropout" />
+<Keywords k="爆音, 破音, 卡顿, 杂音, 音被切掉, 复音, crackle, glitch, pops, distortion, audio dropout, polyphony" />
+
+## 旧版本固件能打开我的工程吗 {#faq-old-firmware}
+
+Cardenza Synth 0.2.1 和 0.2.2 能打开这里保存的工程。MACRO、VOCAL、WAVE、CHOP、SFONT 轨在那里是一个 HERA 的 pad（CHOP 轨是播同一个文件的 SAMPLE），回到这里再打开时恢复原样。0.2.0 和 0.1.0 打不开。见[工程文件和旧版本固件](./projects.mdx#project-formats)。
+
+<Keywords k="旧版本, 旧固件, 降级, 兼容, 在 0.2.2 打开, ccx, older firmware, old version, downgrade, compatibility" />

@@ -1,14 +1,14 @@
 ---
-sidebar_position: 13
+sidebar_position: 14
 ---
 
 # 工程与存储
 
-一个**工程**完整保存一首歌曲：四条轨道的音源与音色、所有 Pattern、歌曲编排、混音状态（音量、静音、独奏、SEQ 开关）、轨道与总线效果器、BPM 与 Swing、键盘设置，以及各轨道的和弦与琶音器配置。工程存放在 SD 卡上，可在 <Scene name="SETUP" /> 的 PROJECT 和 FILES 页中管理。同时，系统还会在后台自动保存你的当前工作会话（见[工作状态会被保留](#project-session)）。SD 卡是鸣片唯一的数据存储介质，未插卡时所有内容均无法在断电后保留。
+一个**工程**完整保存一首歌曲：四条轨道的音源与音色、所有 Pattern、歌曲编排、混音状态（音量、声像、静音、独奏、SEQ 开关）、轨道与总线效果器、BPM 与 Swing、键盘设置，以及各轨道的和弦与琶音器配置。工程存放在 SD 卡上，可在 <Scene name="SETUP" /> 的 PROJECT 和 FILES 页中管理。同时，系统还会在后台自动保存你的当前工作会话（见[工作状态会被保留](#project-session)）。SD 卡是鸣片唯一的数据存储介质，未插卡时所有内容均无法在断电后保留。
 
 | 随工程保存 | 不随工程保存 |
 |---|---|
-| 音源、音色、采样引用（按文件名）、Pattern、SONG 编排、混音（音量、静音、独奏、SEQ）、轨道与总线效果、BPM、Swing、键盘设置（KEYS）、和弦与琶音器 | `SELECT`（应用级偏好）、设备设置（音量、按键灯、屏幕亮度、日志）、LOOP / SONG 播放模式、REC 待命状态 |
+| 音源、音色、按文件名引用的文件（采样、SoundFont、声库）、Pattern、SONG 编排、混音（音量、声像、静音、独奏、SEQ）、轨道与总线效果、BPM、Swing、键盘设置（KEYS）、和弦与琶音器、VOCAL 轨的字和歌词 | `SELECT` 与录音增益（应用偏好）、设备设置（日志、主题、输出）、板子的音量、按键灯与屏幕亮度、LOOP / SONG 播放模式、REC 待命状态 |
 
 <Keywords k="工程, 存档, 保存, 文件, 项目, 存了什么, project, file, save, storage" />
 
@@ -29,29 +29,61 @@ sidebar_position: 13
 </Shot>
 
 - 存在未保存改动时，PROJECT 页工程名旁及 FN 菜单的 SAVE 格均会显示 `UNSAVED`。新建或载入其他工程前会弹出确认提示（<Key k="OK" /> 放弃改动，<Key k="ESC" /> 取消）。
-- PROJECT 与 FILES 页的 FN 菜单均提供 **NEW**、**LOAD** 与 **SAVE AS**（见[PROJECT 工程](./setup.mdx#setup-project)与[FILES 工程文件](./setup.mdx#setup-files)）。
+- PROJECT 与 FILES 页的 FN 菜单均提供 **NEW**、**LOAD**、**SAVE AS** 与 **RENAME**（见[PROJECT 工程](./setup.mdx#setup-project)与[FILES 工程文件](./setup.mdx#setup-files)）。
 - **NEW** 会初始化默认四轨（<Track n="1" /> <Track n="2" /> <Track n="3" /> <Track n="4" />）与默认演奏设置（C 大调、关闭和弦与琶音器）。
-- 常见保存报错（显示在底栏）：`NO SD CARD`（开机未检测到卡）、`SD CARD ERROR`（写入失败）、`SAVE SAMPLE FIRST`（有未保存的麦克风采样）或 `NO MEMORY`。常见载入报错：`INVALID PROJECT`、`SAMPLE MISSING`（引用采样不在 `Samples/` 目录中）或 `NO MEMORY`。
-- 工程采用纯文本格式（`.ccproj`，格式 v7），向下兼容读取 v1–v6（v6 之前的旧文件不含键盘、和弦与琶音数据，加载时保持当前设置）。0.1.0 版固件仅支持读取 v1–v6，无法打开 v7 工程。由于工程按文件名引用采样，在卡上重命名或删除采样会影响所有引用它的工程。
+- **演示工程**：第一次开机（新机器、卡上没有任何 Cardenza Synth 的文件，或者没有卡）时，鸣片打开演示工程 **LOFI RAIN**，而不是空工程：按 <Key k="PLAY" /> 就能听到。它同时存进卡上的工程列表，以后随时可以在 FILES 里再打开。卡上已经有本固件的自动保存、工程、音色或设置时，开机照旧回到上次的样子。
+- 常见保存报错（显示在底栏）：`NO SD CARD`（开机未检测到卡）、`SD CARD ERROR`（写入失败）、`SAVE SAMPLE FIRST`（有未保存的麦克风采样）或 `NO MEMORY`。常见载入报错：`INVALID PROJECT`、卡上缺少文件（`SAMPLE MISSING`、`FONT MISSING`、`VOICE MISSING`，同时弹出 [MISSING FILES](#project-missing) 列表）或 `NO MEMORY`。
+- 工程按文件名引用采样、SoundFont 和声库，在卡上重命名或删除这些文件会影响所有用到它的工程。
 - 保存过程采用原子写入：先写入临时文件再替换目标文件，防止保存瞬间断电导致工程损坏。
 
-<Keywords k="保存, 保存工程, 另存为, 新建工程, 打开工程, 未保存, 保存失败, 卡错误, 没有卡, save project, save as, new project, open project, unsaved, save failed, no sd card" />
+<Keywords k="保存, 保存工程, 另存为, 新建工程, 打开工程, 工程改名, 演示工程, 演示歌曲, 第一次开机, 未保存, 保存失败, 卡错误, 没有卡, save project, save as, new project, open project, rename project, demo, lofi rain, unsaved, save failed, no sd card" />
+
+## 工程文件和旧版本固件 {#project-formats}
+
+工程是纯文本的 `.ccproj` 文件，格式 8（格式 8 加入了[连击 HITS](./seq.mdx#seq-hits)）。Cardenza Synth 0.2.1 和 0.2.2 也能打开它，0.2.0 和 0.1.0 打不开。更早的文件（格式 1–7）在这里照常载入：每个音都是 1 下，格式 6 之前的文件保持你当前的键盘、和弦与琶音设置。
+
+工程里有 [MACRO、VOCAL、WAVE、CHOP 或 SFONT](./engines.mdx) 轨时，`.ccproj` 旁边还会多一个 `<名字>.ccx`，存的就是这些轨道。在电脑上复制工程时，两个文件一起复制。
+
+- **在 0.2.1 或 0.2.2 里**打开这样的工程，那条轨道是一个 HERA 的 pad（CHOP 轨是播同一个文件的 SAMPLE 轨），其它照常播放。
+- **回到这里**再打开，那条轨道还是原来的新引擎。如果在旧版本里改过这条轨道并保存，读到的就是旧版本的样子。
+- 轨道声像也是这样：旧版本把每条轨道都放在中间，保存时丢掉声像。
+
+<Keywords k="格式, 工程格式, ccproj, ccx, 引擎文件, 旧版本, 旧固件, 降级, 兼容, 0.2.1, 0.2.2, 0.1.0, project format, older firmware, old version, downgrade, compatibility" />
+
+## 缺少文件 {#project-missing}
+
+采样、SoundFont（`.sf2`）和声库（`.vocal`）是工程按名字引用的卡上文件，并不存在工程里。其中某个不在卡上时：
+
+<Shot name="missing-files">
+  <Mark at="13,16,98,14">MISSING FILES 缺少文件</Mark>
+  <Mark at="13,34,108,12">轨道和文件名</Mark>
+  <Mark at="15,53,100,28">OK：关闭</Mark>
+  <Mark at="120,59,66,14">NOT LOADED：当前工程不变</Mark>
+  <KeyMark keys="OK">关闭</KeyMark>
+  <Caption>载入 RAIN TAPE 时，它的 T4 采样 RAIN LOOP.WAV 不在卡上。</Caption>
+</Shot>
+
+- **在 FILES 载入工程**：工程不载入（`NOT LOADED`），列表写出每条轨道缺的文件。把文件放回 `Samples/`、`SoundFonts/` 或 `Voices/` 后再载入。
+- **开机时**：自动保存的其它内容照常恢复，缺文件的轨道等着它的文件（`TRACKS WAIT`；这条轨道不出声，VOICE 页写出原因，例如 `FONT MISSING`）。保存时文件名照样保留。重新插入有这些文件的卡，轨道就会接上；给这条轨道换了文件或引擎就不再等。
+- 按 <Key k="OK" /> 或 <Key k="ESC" /> 关闭提示。开机时同一组缺的文件只提示一次，缺的文件变了才再提示。
+
+<Keywords k="缺少文件, 文件不见了, 找不到采样, 采样丢失, 音色库丢失, 声库丢失, 没有载入, missing files, missing sample, font missing, voice missing, not loaded, tracks wait" />
 
 ## 工作状态会被保留 {#project-session}
 
 只要插入了 SD 卡，随时关机或直接拔电都不会丢失当前进度：系统会自动在后台保存你的工作会话，并在下次开机时完整恢复。
 
-- 会话自动保存包含工程内的全部内容，以及当前工程名与 `UNSAVED` 状态（因此重启后切换其他工程依然会提醒保存）。恢复后默认停留在 T1。
+- 会话自动保存包含工程内的全部内容，以及当前工程名与 `UNSAVED` 状态（因此重启后切换其他工程依然会提醒保存）。文件是 `Session/autosave.ccproj`（新引擎的轨道在 `autosave.ccx`）。恢复后默认停留在 T1。
 - 停止按键 1.5 秒且无按键按住时自动写入（播放或停止状态均可触发）；持续操作或正在从卡流式播放采样时，最多间隔 60 秒写入一次。写入在后台异步执行，不会卡顿音频或界面，未产生改动的按键不会触发写入。切换至其他应用时会立即刷盘保存。
 - 自动保存仅用于临时会话恢复，不等同于命名存档。长期保留的作品或切换工程前，仍请按 <Key k="FN+S" /> 正式保存。
 - 若写入失败，屏幕会提示 `AUTOSAVE FAILED: SD CARD ERROR`（拔卡时为 `NO SD CARD`）并持续重试，待 SD 卡恢复响应后自动补写。
-- 未保存的采样录音会暂存在 `Session/take-<轨道>.wav`，重启后自动恢复并提示 `UNSAVED TAKE IS BACK`。若会话引用的采样暂时读取不到，插回或恢复 SD 卡后会自动重新加载。
+- 未保存的采样录音会暂存在 `Session/take-<轨道>.wav`，重启后自动恢复并提示 `UNSAVED TAKE IS BACK`。会话用到的文件不在卡上时，相关轨道会等着它（见[缺少文件](#project-missing)）。
 - 若设备连续三次启动失败，下一次启动将自动跳过一次会话恢复作为保护机制。
 - 自动保存不包含无感录制的 take 缓存以及播放/停止状态。未插卡时不会保留任何会话（见[没插卡或卡坏了](#storage-card)）。
 
 :::tip
 
-设备与应用偏好设置（SELECT、主音量、按键灯亮度、屏幕亮度、日志开关）在修改约 1 秒后即会自动写入 SD 卡，无需手动保存。
+设备与应用偏好设置（SELECT、录音增益、日志、主题、输出）在修改约 1 秒后即会自动写入 SD 卡，无需手动保存。音量、按键灯与屏幕亮度由板子自己保存。
 
 :::
 
@@ -59,25 +91,27 @@ sidebar_position: 13
 
 ## SD 卡上的目录 {#storage-layout}
 
-鸣片的全部数据统一存放在 SD 卡根目录的 `CardenzaSynth` 文件夹中：
+鸣片的全部数据存放在 SD 卡上它自己的文件夹 `Apps/CardenzaSynth` 中：
 
 ```text
-<SD 卡>/CardenzaSynth/
-  Settings/system.cfg      设备级设置（音量、按键灯、屏幕亮度、日志）
-  Settings/synth.cfg       应用偏好（SELECT）
-  Projects/                已保存的工程（.ccproj）
+<SD 卡>/Apps/CardenzaSynth/
+  Settings/system.cfg      设备设置（日志、主题、输出）
+  Settings/synth.cfg       应用偏好（SELECT、录音增益）
+  Projects/                已保存的工程（.ccproj；新引擎的轨道在 .ccx）
   Presets/<音源>/           用户自定义音色
-  Samples/                 WAV 采样（所有应用共用）
+  Samples/                 WAV 采样（SAMPLE、CHOP）
+  SoundFonts/              .sf2 音色库（SFONT）
+  Voices/                  .vocal 声库（VOCAL）
   Session/                 自动保存的会话与未保存的录音
   Logs/                    诊断日志（log.txt）
-  Apps/<作者>/<名字>/       其他第三方固件应用的独立目录
 ```
 
-- 该目录结构与 0.1.0 版本一致，原有工程、音色与采样可直接沿用。
+- 0.2.2 及更早的固件把这些文件放在卡根目录的 `CardenzaSynth/`。本固件第一次开机时会自动把这个文件夹搬进 `Apps/CardenzaSynth/`（不覆盖任何文件；搬的时候断电也不会丢东西），0.1.0 以来的工程、音色和采样都可直接沿用。
+- 音色文件夹沿用引擎原来的名字：`DX7`（FM7）、`Juno`（HERA）、`Sampler`（SAMPLE）、`Drums`、`Plaits`（MACRO）、`Vocal`、`Wave`、`Chop`、`SoundFont`（SFONT）。SFONT 的用户音色只记得音色编号（bank、program）和 TONE 设置，不记得是哪个文件。
+- 自己的 `.sf2` 放进 `SoundFonts/`，`.vocal` 声库放进 `Voices/`（在电脑上放）；鸣片只读取它们。
 - 早期开发版的旧目录（如 `Cardenza/` 或 0.1.0 之前的单数命名 `Project`、`Preset`、`Sample`）不会被读取或修改；如需迁移，可在电脑上将文件直接复制到上述目录（文件格式完全兼容）。
-- 每个应用仅读写自身目录及共用的 `Samples/` 目录。
 
-<Keywords k="目录, 文件夹, 路径, sd 卡结构, folder, directory, path, sd card layout, where are my files" />
+<Keywords k="目录, 文件夹, 路径, sd 卡结构, 文件放哪, sf2 放哪, 声库放哪, folder, directory, path, sd card layout, where are my files, apps folder, soundfonts, voices" />
 
 ## 设置文件 {#storage-settings}
 
@@ -85,7 +119,9 @@ sidebar_position: 13
 
 ```text
 # Cardenza settings: Cardenza/Synth (storage protocol 2)
+# key=value per line; unknown keys are kept
 keys.select=1
+rec.gain=12
 ```
 
 配置解析器具备容错能力，会自动忽略损坏行并保留无法识别的字段，方便新旧版本固件共用同一张 SD 卡。设备写入改动前会先重新读取原文件，仅更新设备上变动过的键值，不会覆盖你在电脑上手动添加或修改的配置。
@@ -94,7 +130,7 @@ keys.select=1
 
 ## 日志 {#storage-log}
 
-当 <Scene name="SETUP" /> <Page name="SYSTEM" /> 的 **LOG** 开启（默认开启）且插有 SD 卡时，鸣片会将每次开机的固件版本、文件读写记录、错误提示及崩溃报告写入 `CardenzaSynth/Logs/log.txt`。文件超过 512 KB 后自动轮转为 `log.1.txt` 并创建新的 `log.txt`。
+当 <Scene name="SETUP" /> <Page name="SYSTEM" /> 的 **LOG** 开启（默认开启）且插有 SD 卡时，鸣片会将每次开机的固件版本、文件读写记录、错误提示及崩溃报告写入 `Apps/CardenzaSynth/Logs/log.txt`。文件超过 512 KB 后自动轮转为 `log.1.txt` 并创建新的 `log.txt`。
 
 若遇到死机、声音异常或保存失败等问题，反馈时附带这两个日志文件及简要复现步骤即可帮助排查。关闭 **LOG** 后不再写入任何日志。
 
@@ -104,13 +140,13 @@ keys.select=1
 
 <Shot name="setup-system">
   <Mark at="8,82,150,11">SD 卡状态（READY / NOT FOUND）</Mark>
-  <Mark at="cells:1,1-1,4">VOLUME、KEY LED、SCREEN、LOG</Mark>
+  <Mark at="cells:1,1-1,3">LOG、THEME、OUTPUT</Mark>
   <Caption>SETUP SYSTEM 页面中的 SD 卡状态指示。</Caption>
 </Shot>
 
 鸣片仅在开机时检测一次 SD 卡：
 
-- **开机未插卡**：开机动画后会提示 `NO SD CARD, NOTHING WILL BE SAVED, INSERT A CARD AND RESTART TO SAVE`（按 <Key k="OK" /> 或 <Key k="ESC" /> 关闭）。本次运行期间不会挂载中途插入的卡：你仍可正常演奏与调参，但断电后所有改动都会丢失，保存会报错 `NO SD CARD`，FILES 列表为空，且无法启动交互式 USB 教程。请先插入 SD 卡并重启设备。
+- **开机未插卡**：鸣片打开演示工程 LOFI RAIN，开机动画后会提示 `NO SD CARD, NOTHING WILL BE SAVED, INSERT A CARD AND RESTART TO SAVE`（按 <Key k="OK" /> 或 <Key k="ESC" /> 关闭）。本次运行期间不会挂载中途插入的卡：你仍可正常演奏与调参，但断电后所有改动都会丢失，保存会报错 `NO SD CARD`，FILES 列表为空，且无法启动交互式 USB 教程。请先插入 SD 卡并重启设备。
 - **运行中 SD 卡失去响应**：失败的操作会提示 `SD CARD ERROR`，系统同时尝试重新检测；待卡恢复响应后，设置与会话自动保存会自动补写。
 - 可随时在 <Scene name="SETUP" /> <Page name="SYSTEM" /> 查看当前卡状态（`SD CARD READY` 或 `NOT FOUND`）。
 

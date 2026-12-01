@@ -10,7 +10,7 @@ New to Cardenza? Start with the interactive [guide](/) for short, step-by-step l
 
 :::
 
-Cardenza Synth is a pocket four-track groovebox. It includes four engines (drums, a Juno-style analog synth, a DX7 FM synth, and a sampler), per-track pattern sequencers, song arrangement, a mixer, track and master effects, and SD card project storage.
+Cardenza Synth is a pocket four-track groovebox with stereo output. Each track plays one of nine [engines](./engines.mdx): DRUMS (an 808-style kit), HERA (an analog synth drawn on the Juno-106), FM7 (an FM synth drawn on the DX7), SAMPLE (a sampler), MACRO (a macro oscillator with 24 models), VOCAL (a singer), WAVE (a wavetable synth), CHOP (a sliced sample), and SFONT (SoundFont patches). Add per-track pattern sequencers, song arrangement, a mixer with pan, track and master effects, and SD card project storage.
 
 The keyboard is divided into four color-coded sections. Throughout this manual, each key is shown in the same color used on the device screen.
 
@@ -36,18 +36,29 @@ How to get around this manual:
 - <Icon name="usb" /> Connect your Cardenza over USB in the [guide](/) so the hardware follows along with each lesson (see [Connect your Cardenza (USB)](./web.mdx#web-usb)).
 - <Icon name="web" /> No hardware handy? Try the [web simulator](./web.mdx).
 
-<Keywords k="overview, introduction, about, what is, beginner, colours, colors, 介绍, 概览" />
+<Keywords k="overview, introduction, about, what is, beginner, colours, colors, engines, 介绍, 概览" />
+
+## The demo song {#start-demo}
+
+On its first start (a new device, a card without any Cardenza Synth files, or no card) Cardenza opens the demo song **LOFI RAIN**: four tracks at 82 BPM, with 808 drums, a HERA bass, an FM7 electric piano, and vibes.
+
+- Press <Key k="PLAY" /> to hear it: every track loops its main groove. Tap <Key k="ESC" /> to see the notes in <Scene name="SEQ" /> and the patterns and mix in <Scene name="TAPE" />.
+- It has a song arrangement too: choose **PLAY** in the bottom row of the FN menu to switch from LOOP to SONG, then press <Key k="PLAY" />.
+- It is saved on the card as a project, so it stays in <Scene name="SETUP" /> <Page name="FILES" /> after you start your own. From then on Cardenza starts where you left off.
+- To start from scratch, choose **NEW** on <Scene name="SETUP" /> <Page name="PROJECT" /> (see [Save, save as, new, open](./projects.mdx#project-save)).
+
+<Keywords k="demo, demo song, lofi rain, first start, new device, example project, 演示工程, 演示歌曲" />
 
 ## One-minute start {#quick-start}
 
-Run through these steps once to get the basics down:
+Run through these steps once to get the basics down. They start from an empty project: if the demo song is open, choose **NEW** on <Scene name="SETUP" /> <Page name="PROJECT" /> first.
 
 <Strip>
-  <Step shot="instr-boot" at="8,0,41,11 51,0,15,11 10,89,220,38">At startup, Cardenza opens in <Scene name="INSTR" /> on the VOICE page with track <Track n="1" /> selected (808 KIT drums). Each column of pads plays a different drum, with higher rows hitting harder.</Step>
+  <Step shot="instr-boot" at="8,0,41,11 51,0,15,11 10,89,220,38">Cardenza starts (and opens every project) in <Scene name="INSTR" /> on the VOICE page with track <Track n="1" /> selected (808 KIT drums). Each column of pads plays a different drum, with higher rows hitting harder.</Step>
   <Step keys="ESC" shot="seq-empty" at="scene">Tap <Key k="ESC" /> to open <Scene name="SEQ" /> and program notes. On a drum track, this opens the drum sequencer, showing the drums on the left and the selected drum's 16 steps on the GRID.</Step>
   <Step keys="hold r3c1~Kick + G1, G5, G9, G13" shot="seq-drums" at="9,17,92,10">Hold the kick pad and tap GRID keys 1, 5, 9, and 13 to place a kick on every beat. Add snare and hi-hat hits the same way.</Step>
   <Step keys="PLAY" shot="seq-drums-playing">Press <Key k="PLAY" /> to start the sequencer. Each step triggers when the green playhead crosses it. Press again to stop.</Step>
-  <Step keys="TAB" shot="seq-keyboard" at="track">Tap <Key k="TAB" /> to switch to <Track n="2" /> (Juno). The pads become a two-octave piano keyboard: white keys on rows 2 and 4, black keys on rows 1 and 3, unlit gaps where no black key exists, and C3 at the bottom left.</Step>
+  <Step keys="TAB" shot="seq-keyboard" at="track">Tap <Key k="TAB" /> to switch to <Track n="2" /> (HERA). The pads become a two-octave piano keyboard: white keys on rows 2 and 4, black keys on rows 1 and 3, unlit gaps where no black key exists, and C3 at the bottom left.</Step>
   <Step keys="hold r3c1~C3 + G1" shot="seq-hold-tap" at="28,57,15,10">Hold a note on the pads and tap a GRID step to enter it. Held keys glow at full brightness.</Step>
   <Step keys="hold OK" shot="record">Everything you play is captured automatically in the background. Hold <Key k="OK" /> to open the RECORD panel and drop a recent take into a pattern.</Step>
 </Strip>
@@ -86,7 +97,7 @@ The 240×135 display is arranged into five areas that line up with the physical 
 
 | Area | Position | Contents |
 |---|---|---|
-| Status bar | Top | Scene number and name, active track (color-coded), engine and preset, REC indicator, play/stop status, BPM, and `*` when there are unsaved changes |
+| Status bar | Top | Scene number and name, active track (color-coded), engine and preset, REC indicator, `SONG` when PLAY plays the song, play/stop status, BPM, and `*` when there are unsaved changes |
 | Left edge strips | Left edge | Indicators for <Key k="ESC" /> <Key k="TAB" /> <Key k="FN" /> <Key k="CTRL" /> with role icons (back, tracks, menu, pages); holding a key fills its strip |
 | Content area | Center | A 4×4 grid of cells mapped directly to the 4×4 GRID keys on the right |
 | Page tabs | Bottom | Pages in the current scene, with the active page highlighted in violet (like <Page name="ROLL" />); press <Key k="CTRL" /> to switch pages |

@@ -1,5 +1,5 @@
 ---
-sidebar_position: 9
+sidebar_position: 10
 ---
 
 # 3 TAPE 走带
@@ -8,7 +8,7 @@ sidebar_position: 9
 
 <Page name="SESSION" /> <Page name="SONG" /> <Page name="MIX" /> <Page name="SENDS" /> <Page name="FX" />
 
-工程保存、载入与全局 BPM 位于 <Scene name="SETUP" />（见[PROJECT 工程](./setup.mdx#setup-project)与[FILES 工程文件](./setup.mdx#setup-files)）。除主输出音量外，TAPE 这五页上的全部参数均随工程保存。每一页 FN 菜单的第 4 行均保持统一：SAVE（<Key k="FN+S" />）、TAP（<Key k="FN+T" />）、REC（<Key k="FN+PLAY" />）与 SETUP。
+工程保存、载入与全局 BPM 位于 <Scene name="SETUP" />（见[PROJECT 工程](./setup.mdx#setup-project)与[FILES 工程文件](./setup.mdx#setup-files)）。除主输出音量外，TAPE 这五页上的全部参数均随工程保存。每个画面 FN 菜单的第 4 行都一样：SAVE（<Key k="FN+S" />）、TAP（<Key k="FN+T" />）、PLAY（<Key k="PLAY" /> 播什么：SONG 或 LOOP）与 SETUP；任何画面按 <Key k="FN+PLAY" /> 都是录音待命。
 
 <Keywords k="走带, 整首歌, 编排, 混音, 四轨, tape, song, arrangement, mixer" />
 
@@ -57,10 +57,11 @@ SONG 按从左到右的时间轴排布全曲结构：每**列**为一个段落�
 
 - 点按格子将其选中；再次点按同一格可在编辑 **Pattern** 与编辑**小节数**之间切换（编辑小节数时 `xN` 变为黄色）。`--` 表示该轨在此段落静音。
 - 点按末段右侧的 `+` 列会追加一段（默认复制末段内容；空歌曲时填入四轨当前 Pattern）。
-- 用 <Key k="ADD" /> / <Key k="SUB" /> 更改当前格子的 Pattern（含 `--`）或段落小节数（1–16）；<Key k="FN+ADD" /> / <Key k="FN+SUB" /> 始终直接调整小节数。
-- 按 <Key k="OK" /> 从当前选中段落开始播放（自动切入 SONG 模式；若已在播放则立即跳转）；按 <Key k="FN+OK" /> 切换 SONG / LOOP 模式。
-- 按 <Key k="FN+C" />、<Key k="FN+V" />、<Key k="FN+X" />、<Key k="FN+D" /> 可复制、粘贴（插入光标后）、删除或复制当前段落。FN 菜单同样提供这四项（标注 `ROW n`）以及 **PLAY**（SONG / LOOP 切换）。
-- [PROJECT 工程](./setup.mdx#setup-project)页的 **PLAY** 开关同步控制此 SONG / LOOP 状态。该开关属于现场演奏控制，不写入工程文件；在 SESSION 中发射片段会自动切回 LOOP。
+- 用 <Key k="ADD" /> / <Key k="SUB" /> 更改当前格子的 Pattern（含 `--`）或段落小节数（1–16）。
+- <Key k="FN+ADD" /> / <Key k="FN+SUB" /> 让光标左右走一段（按住连发）。GRID 一次显示四段，跟着光标滚动，两侧的 `<` `>` 表示那边还有段落；最后一段之后的空列用来追加新段落。
+- 按 <Key k="OK" /> 从当前选中段落开始播放（自动切入 SONG 模式；若已在播放则立即跳转）；按 <Key k="FN+OK" /> 切换 SONG / LOOP。
+- 按 <Key k="FN+C" />、<Key k="FN+V" />、<Key k="FN+X" />、<Key k="FN+D" /> 可复制、粘贴（插入光标后）、删除或复制当前段落。FN 菜单同样提供这四项（标注 `ROW n`）；菜单第 4 行的 **PLAY** 格在这一页标着 `OK`。
+- SONG / LOOP 是同一个开关，有三个地方能拨：SONG 页的 <Key k="FN+OK" />、每个画面 FN 菜单里的 **PLAY** 格、[PROJECT 工程](./setup.mdx#setup-project)页的 **PLAY**。<Key k="PLAY" /> 播整首歌时，状态行写黄色的 `SONG`。编排还是空的时候切不到 SONG（提示 `SONG IS EMPTY`），先加一段。它属于现场演奏控制，不写入工程文件；在 SESSION 中发射片段会自动切回 LOOP。
 
 在 **SONG** 模式下，每段依次播放 `xN` 小节（1 小节 = 16 步）并循环全曲；在 **LOOP** 模式下，各轨独立循环当前 Pattern。正在播放的段落带绿色播放头，等待切入的段落带黄色框提示。
 
@@ -70,7 +71,7 @@ SONG 按从左到右的时间轴排布全曲结构：每**列**为一个段落�
 
 :::
 
-<Keywords k="编排, 歌曲模式, 段落顺序, 小节, 循环, song, arrangement, song mode, chain, order, bars" />
+<Keywords k="编排, 歌曲模式, 段落顺序, 小节, 循环, 走列, song, arrangement, song mode, chain, order, bars, song or loop" />
 
 ## MIX：混音 {#tape-mix}
 
@@ -87,10 +88,10 @@ SONG 按从左到右的时间轴排布全曲结构：每**列**为一个段落�
   <Caption>MIX 混音页：四轨推子、MUTE / SOLO / SEQ 开关与底部主音量。</Caption>
 </Shot>
 
-- GRID 每列对应一条轨道：第 1 行选轨，第 2 行 **MUTE**（静音），第 3 行 **SOLO**（独奏），第 4 行 **SEQ**（音序开关）。
-- 用 <Key k="ADD" /> / <Key k="SUB" /> 调节当前选中轨的音量（0–100，默认 100；按住 <Key k="FN" /> 步进 ±10）；按 <Key k="OK" /> 在选中轨与 **MASTER** 主音量之间切换焦点。按住某轨第 1 行按键可直接通过 32 颗演奏键快速定位音量值。
-- **MASTER** 即设备输出主音量，与[SYSTEM 系统](./setup.mdx#setup-system)中的 **VOLUME** 同步，归属设备全局设置而非工程；各轨音量、静音、独奏和 SEQ 状态随工程保存。
-- 当任意轨道处于静音或独奏状态时，FN 菜单会启用 **UNMUTE ALL** 与 **UNSOLO ALL**。
+- GRID 每列对应一条轨道：第 1 行选轨，第 2 行 **MUTE**（静音），第 3 行 **SOLO**（独奏），第 4 行 **SEQ**（音序开关）。每列顶上写着轨号和引擎的简称（`DRM`、`HRA`、`FM7`、`SMP`、`MAC`、`VOC`、`WAV`、`CHP`、`SF2`）。
+- 用 <Key k="ADD" /> / <Key k="SUB" /> 调节当前选中轨的音量（0–100，默认 100；按住 <Key k="FN" /> 步进 ±10）或声像（见[声像](#tape-pan)）；按 <Key k="OK" /> 在选中轨与 **MASTER** 主音量之间切换焦点。按住某轨第 1 行按键可直接通过 32 颗演奏键快速定位音量值。
+- **MASTER** 是板子的输出音量：和 <Key k="FN" /> + <Key k="7" /> / <Key k="U" />、HOME 菜单「设置」里的「输出音量」是同一个（见[HOME 侧键](./keys.mdx#keys-home)），属于设备而不是工程；各轨音量、声像、静音、独奏和 SEQ 状态随工程保存。
+- 有轨道静音或独奏时，FN 菜单会启用 **UNMUTE ALL** 与 **UNSOLO ALL**；**RESET**（<Key k="FN+OK" />）把焦点轨的音量恢复到 100 %，或把声像放回正中。
 
 :::tip
 
@@ -99,6 +100,32 @@ SONG 按从左到右的时间轴排布全曲结构：每**列**为一个段落�
 :::
 
 <Keywords k="混音, 推子, 音量, 静音, 独奏, 主音量, mix, mixer, fader, level, mute, solo, master volume" />
+
+### 声像 {#tape-pan}
+
+鸣片是立体声输出，每条轨道在左右之间有自己的位置：**声像**（PAN）。每轨顶格下面有一条短线，上面的小块就是这条轨道的位置（默认在正中）。
+
+<Shot name="tape-mix-pan">
+  <Mark at="cell:1,2">焦点轨：它的声像（L32）</Mark>
+  <Mark at="81,37,37,8">声像线，带虚线框：ADD / SUB 调的是声像</Mark>
+  <Mark at="15,95,211,27">T2 PAN L32，刻度以正中为零</Mark>
+  <KeyMark keys="G2">再按一次：音量 ↔ 声像</KeyMark>
+  <KeyMark keys="ADD SUB">往右 / 往左</KeyMark>
+  <Caption>把 T2 的声像调到 L32：调声像时每一列都显示自己的声像。</Caption>
+</Shot>
+
+<Strip>
+  <Step keys="G2" shot="tape-mix" at="cell:1,2">选中这一轨（第 1 行），焦点在音量上。</Step>
+  <Step keys="G2, FN+SUB, FN+SUB" shot="tape-mix-pan" at="81,37,37,8">再按一次同一个键：<Key k="ADD" /> / <Key k="SUB" /> 改成调声像（虚线框框着）。再按一次回到音量。</Step>
+</Strip>
+
+- 声像从 `L64`（最左）经过 `C`（正中）到 `R64`（最右）。<Key k="ADD" /> 往右、<Key k="SUB" /> 往左，一次一格；按住 <Key k="FN" /> 一次 16 格（正中、一半、最边）。屏幕底部弹出 `T2 PAN L32` 和以正中为零的刻度。
+- 松开按键时才切换，所以按住这一格照样是在演奏区上选音量。
+- <Key k="FN+OK" />（或 FN 菜单的 **RESET**）把声像放回正中。
+- 放在正中的轨道每一边的音量和单声道时一样；完全偏到一边时那一边稍响一点。CHORUS 把一条轨道拉宽，REVERB 本身很宽（见[立体声](./effects.mdx#fx-stereo)）。
+- 声像随工程保存。0.2.1、0.2.2 打开这样的工程时，所有轨道都在正中。
+
+<Keywords k="声像, 左右, 立体声, 偏左, 偏右, 定位, pan, panning, stereo, left, right, balance" />
 
 ## SENDS：四轨效果总览 {#tape-sends}
 
@@ -121,7 +148,7 @@ SONG 按从左到右的时间轴排布全曲结构：每**列**为一个段落�
 
 ## FX：总线效果 {#tape-fx}
 
-总线效果作用于四轨混音后的立体声主输出，并随工程保存：
+总线效果作用于四轨混音后的立体声主输出，并随工程保存（它们对左右两边各做什么，见[立体声](./effects.mdx#fx-stereo)）：
 
 <Shot name="tape-fx">
   <Mark at="cells:1,1-1,4">DELAY：时值、反馈、TONE、返回</Mark>

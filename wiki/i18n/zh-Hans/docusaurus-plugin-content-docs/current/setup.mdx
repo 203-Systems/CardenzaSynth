@@ -1,10 +1,10 @@
 ---
-sidebar_position: 10
+sidebar_position: 11
 ---
 
 # 0 SETUP 设置
 
-**SETUP**（0 号场景）独立于常规的 <Key k="ESC" /> 场景循环之外，集中管理工程文件、四轨共用键盘设置与设备系统设置。按 <Key k="CTRL" /> 在四个子页面间切换（按住 <Key k="CTRL" /> 可查看页面地图）：
+**SETUP**（0 号场景）独立于常规的 <Key k="ESC" /> 场景循环之外，集中管理工程文件、四轨共用键盘设置与本固件的设备设置。按 <Key k="CTRL" /> 在四个子页面间切换（按住 <Key k="CTRL" /> 可查看页面地图）：
 
 <Page name="PROJECT" /> <Page name="FILES" /> <Page name="KEYS" /> <Page name="SYSTEM" />
 
@@ -12,9 +12,9 @@ sidebar_position: 10
 |---|---|---|
 | PROJECT、FILES | 当前工程与已保存的工程列表 | SD 卡工程文件（含 BPM 与 Swing） |
 | KEYS | 四轨共用键盘设置 | 随工程保存（`SELECT` 除外，为全局应用偏好） |
-| SYSTEM | 硬件与设备级设置 | 所有鸣片应用共用，独立于工程 |
+| SYSTEM | 设备设置：日志、屏幕主题、立体声 / 单声道输出 | SD 卡 `Settings/system.cfg`，独立于工程 |
 
-和弦与琶音器为分轨设置，位于 <Scene name="INSTR" /> 的 **CHORD** 和 **ARP** 页（见[和弦和琶音](#setup-chord-arp)）。
+和弦与琶音器为分轨设置，位于 <Scene name="INSTR" /> 的 **CHORD** 和 **ARP** 页（见[和弦和琶音](#setup-chord-arp)）。音量、按键灯亮度和屏幕亮度是板子自己的设置，在 HOME 菜单里（见[SYSTEM 系统](#setup-system)）。
 
 <Keywords k="设置, 全局, 设置页, 偏好, 选项, 工程, 文件, 键盘, 和弦, 琶音, 系统, 0 号场景, setup, settings, global, preferences, options" />
 
@@ -28,7 +28,7 @@ sidebar_position: 10
 
 - 单击 <Key k="ESC" /> 只在 1 INSTR → 2 SEQ → 3 TAPE 之间循环，不会进入 SETUP（见[场景：ESC](./navigate.mdx#nav-scenes)）。
 - 也可通过任意画面 FN 菜单右下角的 **SETUP** 格进入（见[每个画面的菜单](./fn.mdx#fn-menus)）；进入 SETUP 后，同一位置会显示 **BACK** 用于返回原场景。
-- 在 SETUP 中演奏区保持可用，方便随时试听键盘或音量调整效果。
+- 在 SETUP 中演奏区保持可用，方便随时试听键盘或输出设置的效果。
 
 <Keywords k="进入设置, 打开设置, 离开设置, 返回, 0 号场景, 第 1 列, open setup, enter setup, back" />
 
@@ -51,22 +51,23 @@ sidebar_position: 10
 | GRID 行 | 功能 |
 |---|---|
 | 第 1 行 | **SAVE**（立即保存）、**LOAD**（跳转 FILES）、**NEW**（新建默认四轨工程；存在未保存改动时会先确认） |
-| 第 2 行 | **BPM**（30–300）与 **SWING**（50–75%）：点选后用 <Key k="ADD" /> / <Key k="SUB" /> 调节；**TAP**：按节奏连点设定 BPM；**PLAY**：切换 LOOP / SONG 播放模式（SONG 时全亮，见[SONG：编排整首歌](./tape.mdx#tape-song)）。 |
+| 第 2 行 | **BPM**（30–300）与 **SWING**（50–75%）：点选后用 <Key k="ADD" /> / <Key k="SUB" /> 调节；**TAP**：按节奏连点设定 BPM；**PLAY**：切换 LOOP / SONG 播放模式（SONG 时全亮，见[SONG：编排整首歌](./tape.mdx#tape-song)）。它和每个 FN 菜单最下面一行的 **PLAY**、TAPE SONG 页的 <Key k="FN+OK" /> 是同一个开关；编排还没有一行时停在 LOOP（提示 `SONG IS EMPTY`）。 |
 
 - 按 <Key k="OK" /> 直接保存工程；若当前焦点在 **TAP** 上，按 <Key k="OK" /> 则执行敲击定速。
 - 按住 <Key k="FN" /> 配合 <Key k="ADD" /> / <Key k="SUB" /> 可大步调节（BPM ±10，Swing ±5）。按住 **BPM** 或 **SWING** 格不放，32 颗演奏键会映射其完整范围（左上最小、右下最大），点按即可直达目标值。
 - 未命名工程点击 SAVE 时会自动按序命名为 `SONG 01`、`SONG 02`……；如需自定义名称（最多 24 个字符，支持字母、数字、空格与 `-`），请使用 FN 菜单中的 **SAVE AS**（见[输入文字](./fn.mdx#fn-text)）。若目标名称已存在，覆盖前会要求确认（<Key k="OK" /> 确认，<Key k="ESC" /> 取消）。
-- **NEW** 会创建默认四轨工程（C 大调、关闭和弦与全部琶音器），`SELECT` 偏好保持不变。
+- **NEW** 会创建默认四轨工程（DRUMS、HERA、FM7、SAMPLE，C 大调、关闭和弦与全部琶音器），`SELECT` 偏好保持不变。
+- **RENAME**（FN 菜单）给当前工程改名：卡上的文件直接改名，不留副本。名字已被别的工程使用时不改（提示 `<名字> IS TAKEN`）。从没保存过的工程则是起名并保存。
 - **PLAY**（LOOP / SONG）属于实时演奏控制，不随工程文件保存。
 
 PROJECT 与 FILES 页的 FN 菜单：
 
 | GRID 行 | 菜单项 |
 |---|---|
-| 第 1 行 | **NEW** PROJECT（新建）、**LOAD** PROJECT（进入 FILES）、**SAVE AS** PROJECT（另存并命名） |
-| 第 4 行 | **SAVE**（<Key k="FN+S" />，有未保存改动时显示 `UNSAVED`）、**TAP**（<Key k="FN+T" />）、**REC**（<Key k="FN+PLAY" />）、**BACK**（返回原场景） |
+| 第 1 行 | **NEW** PROJECT（新建）、**LOAD** PROJECT（进入 FILES）、**SAVE AS** PROJECT（另存并命名）、**RENAME** PROJECT（改名；在 FILES 页改光标所在的工程） |
+| 第 4 行 | **SAVE**（<Key k="FN+S" />，有未保存改动时显示 `UNSAVED`）、**TAP**（<Key k="FN+T" />）、**PLAY**（LOOP / SONG）、**BACK**（返回原场景） |
 
-<Keywords k="工程, 保存, 另存, 载入, 新建, bpm, swing, 敲速度, 循环, 歌曲模式, 工程页, 未保存, 覆盖, project, save, save as, load, new, tap tempo, untitled, unsaved, overwrite" />
+<Keywords k="工程, 保存, 另存, 载入, 新建, 改名, 重命名工程, bpm, swing, 敲速度, 循环, 歌曲模式, 工程页, 未保存, 覆盖, project, save, save as, load, new, rename, tap tempo, untitled, unsaved, overwrite" />
 
 ## FILES 工程文件 {#setup-files}
 
@@ -75,13 +76,15 @@ PROJECT 与 FILES 页的 FN 菜单：
 <Shot name="setup-files">
   <Mark at="content">工程文件列表</Mark>
   <Mark at="footer">FILES（第 2 / 4 页）</Mark>
-  <Caption>SETUP FILES 页面（无工程时显示 NO PROJECTS ON THE CARD）。</Caption>
+  <Caption>SETUP FILES 页面：卡上两个工程，当前打开的是 SONG 01（无工程时显示 NO PROJECTS ON THE CARD）。</Caption>
 </Shot>
 
 - 使用 <Key k="ADD" /> / <Key k="SUB" /> 浏览（按住 <Key k="FN" /> 每次翻 8 行），按 <Key k="OK" /> 载入。
 - 若当前工程有未保存改动，载入前会要求确认（<Key k="OK" /> 放弃改动并载入，<Key k="ESC" /> 取消）。
 - 载入工程后默认停在 T1，并恢复该工程保存的键盘、和弦与琶音设置（旧版本不含这些字段的工程会保留当前设置）。
-- 0.1.0 版本保存的工程位于同一目录，可直接显示并加载（见[SD 卡上的目录](./projects.mdx#storage-layout)）；重新保存后会升级为格式 7，0.1.0 无法再打开。
+- FN 菜单的 **RENAME** 给光标所在的工程改名。
+- 0.1.0 至 0.2.2 版固件保存的工程会在第一次开机时搬进本固件的文件夹，直接显示在这里（见[SD 卡上的目录](./projects.mdx#storage-layout)）。这里保存的工程是格式 8：0.2.1 和 0.2.2 能打开，更早的版本打不开（见[工程文件和旧版本固件](./projects.mdx#project-formats)）。
+- 用到的采样、SoundFont 或声库不在卡上时，工程不载入，`MISSING FILES` 列出缺的文件（见[缺少文件](./projects.mdx#project-missing)）。
 - 未插 SD 卡时列表为空（见[没插卡或卡坏了](./projects.mdx#storage-card)）。
 
 <Keywords k="文件, 载入工程, 打开工程, 工程列表, 载入, 打开, 读档, files, load project, open project, project list, load" />
@@ -129,45 +132,50 @@ PROJECT 与 FILES 页的 FN 菜单：
 
 ## 和弦和琶音 {#setup-chord-arp}
 
-和弦与琶音器按轨道独立配置，位于 <Scene name="INSTR" /> 紧随 VOICE 之后的 **CHORD** 与 **ARP** 页（鼓轨不含），并随工程保存。详见[和弦](./play.mdx#play-chords)与[琶音 ARP](./play.mdx#play-arp)。
+和弦与琶音器按轨道独立配置，位于 <Scene name="INSTR" /> 紧随 VOICE 之后的 **CHORD** 与 **ARP** 页（DRUMS 和 CHOP 轨没有），并随工程保存。详见[和弦](./play.mdx#play-chords)与[琶音 ARP](./play.mdx#play-arp)。
 
 <Keywords k="和弦页, 琶音页, 和弦设置, 琶音设置, 和弦页在哪, 每轨和弦, chord page, arp page, chord settings, arpeggiator settings" />
 
 ## SYSTEM 系统 {#setup-system}
 
 <Shot name="setup-system">
-  <Mark at="cell:1,1">VOLUME 主音量（焦点）</Mark>
-  <Mark at="cell:1,2">KEY LED 按键灯亮度</Mark>
-  <Mark at="cell:1,3">SCREEN 屏幕亮度</Mark>
-  <Mark at="cell:1,4">LOG 运行日志</Mark>
+  <Mark at="cell:1,1">LOG 运行日志（焦点）</Mark>
+  <Mark at="cell:1,2">THEME 屏幕主题</Mark>
+  <Mark at="cell:1,3">OUTPUT 输出</Mark>
   <Mark at="8,71,224,44">固件版本、SD 卡状态、可用内存与构建信息</Mark>
   <KeyMark keys="G1">焦点：全亮</KeyMark>
-  <KeyMark keys="G2 G3 G4">可调设置：半亮</KeyMark>
-  <Caption>SETUP SYSTEM 页面：四项硬件设置与设备运行状态信息。</Caption>
+  <KeyMark keys="G2 G3">可调设置：半亮</KeyMark>
+  <Caption>SETUP SYSTEM 页面：三项设备设置与设备运行状态信息。</Caption>
 </Shot>
 
-| 设置 | 范围 | 说明 |
+| 设置 | 选项 | 说明 |
 |---|---|---|
-| VOLUME | 0–100（默认 70，步进 2） | 采用符合人耳听感的对数音量曲线：0 为静音，1 约 −59 dB，50 约 −21 dB，70 约 −10 dB，100 为满量程（低音量段步幅大、高音量段更精细）。与[MIX：混音](./tape.mdx#tape-mix)的 MASTER 以及全局快捷键 <Key k="FN" /> + <Key k="7" /> / <Key k="U" />（[快捷调节](./fn.mdx#fn-quick)）联动。 |
-| KEY LED | 0–15（默认 15） | 全部按键背光的全局亮度；聚焦该项时演奏区会显示亮度测试梯（[亮度设置与灯光测试](./lights.mdx#lights-ramp)）。 |
-| SCREEN | 3–100%（默认 70%） | 屏幕背光亮度。 |
 | LOG | ON / OFF（默认 ON） | 将运行与崩溃诊断日志写入 SD 卡（[日志](./projects.mdx#storage-log)）。 |
+| THEME | DARK / LIGHT / RETRO（默认 DARK） | 屏幕配色：**DARK** 黑底亮字，**LIGHT** 白纸黑字，**RETRO** 背光绿色液晶。按键灯不受影响。 |
+| OUTPUT | STEREO / MONO（默认 STEREO） | **MONO** 把左右两边混在一起，两边放一样的声音，耳机插孔和 USB 录音都一样。用单声道线或只戴一只耳机时选它，每条轨道都听得到；居中的轨道音量不变。见[立体声、声像和单声道](./effects.mdx#fx-stereo)。 |
 
-以上均为设备级设置，由所有鸣片应用共享并存放在 SD 卡 `CardenzaSynth/Settings/system.cfg` 中，切换工程不会覆盖它们。
+<Strip>
+  <Step keys="G3" shot="setup-output" at="cell:1,3">点按 **OUTPUT** 选中它。</Step>
+  <Step keys="G3" shot="setup-output" at="cell:1,3">再按一次（或按 <Key k="OK" />）在 STEREO 和 MONO 之间切换。</Step>
+</Strip>
+
+这些设置存放在 SD 卡 `Apps/CardenzaSynth/Settings/system.cfg` 中，切换工程不会改变它们。
+
+**音量、按键灯和屏幕亮度**不在这一页：它们是板子的设置，机器上所有固件共用。按一下侧面的 <Key k="HOME" /> 键，选 **设置**（音量、音量上限、屏幕亮度、按键灯、语言）。<Key k="FN" /> + <Key k="7" /> / <Key k="U" />（[快捷调节](./fn.mdx#fn-quick)）和 [MIX](./tape.mdx#tape-mix) 的 **MASTER** 调的就是这个音量。见[HOME 侧键](./keys.mdx#keys-home)。
 
 页面下方在每次进入时逐行刷新设备状态：固件版本 **VERSION**、**SD CARD** 状态（`READY` 或 `NOT FOUND`，见[没插卡或卡坏了](./projects.mdx#storage-card)）、剩余内存 **MEMORY**（内部 RAM、历史最低水位及 PSRAM），以及 **BUILD**（提交号与编译时间）。
 
-<Keywords k="系统, 主音量, 音量, 按键灯亮度, 屏幕亮度, 亮度, 日志, sd 卡, 设备信息, 版本, 固件版本, 构建, system, volume, key led, screen brightness, brightness, log, version" />
+<Keywords k="系统, 主题, 深色, 浅色, 复古, 屏幕配色, 输出, 单声道, 立体声, 一只耳机, 单声道线, 日志, sd 卡, 设备信息, 版本, 固件版本, 构建, 音量, 屏幕亮度, 按键灯亮度, home 菜单, system, theme, dark mode, light mode, retro, output, mono, stereo, log, version, screen brightness" />
 
 ## 全部设置 {#setup-ref}
 
-以下列出 SETUP KEYS 与 SETUP SYSTEM 的全部参数、取值范围与默认值（直接由固件代码生成）：
+以下列出 SETUP KEYS 与 SETUP SYSTEM 的全部设置、取值范围与默认值（直接由固件代码生成）：
 
 <Ref kind="fn" />
 
 :::note
 
-从早期带 FN 设置面板的固件升级而来？BPM、SWING 与 PLAY 现位于 SETUP PROJECT，轨道步数 STEPS 位于[SEQ TRACK](./seq.mdx#seq-track)，和弦与琶音位于[INSTR](./setup.mdx#setup-chord-arp)，REC 开关则集成在 FN 菜单、<Key k="FN+PLAY" /> 和 RECORD 面板中。
+从旧版本固件升级而来？BPM、SWING 与 PLAY 位于 SETUP PROJECT，轨道步数 STEPS 位于[SEQ TRACK](./seq.mdx#seq-track)，和弦与琶音位于[INSTR](./setup.mdx#setup-chord-arp)，REC 开关在 <Key k="FN+PLAY" />、SEQ 的 FN 菜单和 RECORD 面板里。音量、按键灯和屏幕亮度从 SYSTEM 移到了板子的 HOME 菜单。
 
 :::
 

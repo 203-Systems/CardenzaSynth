@@ -1,21 +1,21 @@
 ---
-sidebar_position: 11
+sidebar_position: 12
 ---
 
 # 效果器
 
-每条轨道都配有独立的插入效果链和两路辅助发送；两路发送汇入共用的总线延迟与总线混响，最终与干声一起经过总线 EQ、总线压缩与磁带饱和输出。
+每条轨道都配有独立的插入效果链、一个声像和两路发送；两路发送汇入共用的总线延迟与总线混响。四轨的立体声混音和两路返回一起经过总线 EQ、总线压缩、磁带饱和与限幅器输出。
 
 ```text
-引擎 → DRIVE → CRUSH → FILTER → CHORUS → 轨道推子 ─┬─→ 输出
-                                                  ├─ DELAY 发送 ─→ 总线延迟 ─┐
-                                                  └─ REVERB 发送 → 总线混响 ─┴→ EQ → COMP → TAPE → 输出
+引擎 → DRIVE → CRUSH → FILTER → CHORUS → 推子 ─┬─→ 声像 PAN ─────────────────┐
+       （单声道）                 （立体声）    ├─→ DELAY 发送 → 总线延迟 ────┤
+                                               └─→ REVERB 发送 → 总线混响 ───┴→ EQ → COMP → TAPE → 限幅器 → 左 / 右
 ```
 
 效果参数分布在三个页面：
 
 <Strip>
-  <Step shot="instr-juno-fx" at="cells:1,1-2,4"><Scene name="INSTR" /> <Page name="FX" />：当前轨道的插入效果与两路发送量。</Step>
+  <Step shot="instr-hera-fx" at="cells:1,1-2,4"><Scene name="INSTR" /> <Page name="FX" />：当前轨道的插入效果与两路发送量。</Step>
   <Step shot="tape-sends" at="cells:1,1-4,4"><Scene name="TAPE" /> <Page name="SENDS" />：同屏管理四条轨道的 FILTER、CHORUS 与两路发送。</Step>
   <Step shot="tape-fx" at="cells:1,1-3,4"><Scene name="TAPE" /> <Page name="FX" />：总线延迟、混响、EQ、压缩与磁带饱和。</Step>
 </Strip>
@@ -26,24 +26,24 @@ sidebar_position: 11
 
 各轨道的插入效果位于 <Scene name="INSTR" /> <Page name="FX" /> 页（见[FX 页：这一轨的效果](./instr.mdx#instr-fx)）；四轨的 **FILTER** 与 **CHORUS** 也可在 <Scene name="TAPE" /> <Page name="SENDS" /> 页统一调节。
 
-<Shot name="instr-juno-fx">
+<Shot name="instr-hera-fx">
   <Mark at="cell:1,1">DRIVE：软饱和激励，数值越高失真越强</Mark>
   <Mark at="cell:1,2">CRUSH：降采样与降位深</Mark>
   <Mark at="cell:1,3">FILTER：DJ 滤波（64 为直通，低于 64 低通，高于 64 高通）</Mark>
   <Mark at="cell:1,4">RESO：滤波共振</Mark>
-  <Mark at="cell:2,1">CHORUS：Juno 风格合唱（I / II / I+II）</Mark>
+  <Mark at="cell:2,1">CHORUS：Juno 风格立体声合唱（I / II / I+II）</Mark>
   <Mark at="cells:2,2-2,3">DELAY / REVERB 发送量</Mark>
   <Mark at="cells:3,1-4,4">信号链示意图（已启用环节高亮）</Mark>
   <Caption>轨道 FX 页：上方为效果参数，下方实时标出激活中的信号链环节。</Caption>
 </Shot>
 
-插入效果参数（`fx.*`）归属音色本身，随音色和工程一并保存；切换音源引擎或加载新音色时会重置为新音色的配置（Juno 音色会自带合唱设置）。
+插入效果参数（`fx.*`）归属音色本身，随音色和工程一并保存；切换音源引擎或加载新音色时会重置为新音色的配置（HERA 音色会自带合唱设置）。经过 DRIVE、CRUSH、FILTER 时轨道还是单声道，CHORUS 把它铺到左右两边（见[立体声](#fx-stereo)）。声像不是效果：它属于轨道，在 [MIX](./tape.mdx#tape-pan) 上调。
 
 <Keywords k="失真, 饱和, 降采样, 低保真, 滤波, 共振, 合唱, drive, distortion, saturation, bitcrush, lofi, filter, resonance, chorus" />
 
 ## 发送：延迟和混响 {#fx-sends}
 
-每条轨道拥有独立的 **DELAY** 与 **REVERB** 发送量，送往总线效果器后再由 <Scene name="TAPE" /> <Page name="FX" /> 上的总线 **RETURN** 控制整体湿声返回电平。
+每条轨道拥有独立的 **DELAY** 与 **REVERB** 发送量，送往总线效果器后再由 <Scene name="TAPE" /> <Page name="FX" /> 上的总线 **RETURN** 控制整体湿声返回电平。发送是单声道的：在推子之后、声像之前取信号。
 
 <Shot name="tape-sends">
   <Mark at="cells:1,1-1,4">FILTER 滤波（FLT）</Mark>
@@ -71,18 +71,39 @@ sidebar_position: 11
 </Shot>
 
 - **DELAY**：**TIME** 按音符时值（1/32 至 1/2，默认 1/8D）与 BPM 同步。反馈回路内置 **TONE** 低通与 80 Hz 高通滤波器，切换时值时会产生磁带延迟式的平滑滑音。743 ms 以内的延迟分配 16 KB 缓冲，更长时值申请 32 KB 缓冲（最长 1.49 秒）；若内存不足则自动将时值折半直至可分配。
-- **REVERB**：带宽约 4.5 kHz、音色温暖偏暗的 4 线反馈延迟网络（FDN）混响。
+- **REVERB**：带宽约 4.5 kHz、音色温暖偏暗的 4 线反馈延迟网络（FDN）混响。左右两边听到的是四条线两种不同的组合，电平相同，所以听起来很宽。
+- **DELAY** 两边返回的回声相同。
 - 两路总线发送在处理前均降采样至 11.025 kHz，使延迟与混响呈现温润的 Lo-Fi 质感。
+- **COMP** 和输出限幅器左右用同一个增益：一边很响的声音不会把整个混音推向另一边。
 
-<Keywords k="总线, 主输出, 磁带延迟, 混响, 均衡, 压缩, master, bus, tape delay, reverb, eq, compressor, saturation" />
+<Keywords k="总线, 主输出, 磁带延迟, 混响, 均衡, 压缩, 限幅, master, bus, tape delay, reverb, eq, compressor, saturation, limiter" />
+
+## 立体声 {#fx-stereo}
+
+鸣片是立体声输出：耳机 / 线路插孔和 USB 录音都是左右两路。
+
+<Strip>
+  <Step keys="G2, G2" shot="tape-mix-pan" at="81,37,37,8">每条轨道的位置由 <Scene name="TAPE" /> <Page name="MIX" /> 上的声像决定（见[声像](./tape.mdx#tape-pan)）。</Step>
+  <Step keys="G3" shot="setup-output" at="cell:1,3">只戴一只耳机或用单声道线？在 <Scene name="SETUP" /> <Page name="SYSTEM" /> 把 **OUTPUT** 设成 MONO。</Step>
+</Strip>
+
+- **轨道**：每个引擎都是单声道乐器，轨道的声像把它放到左右之间。放在正中的轨道每一边的音量和以前单声道输出时一样；完全偏到一边时那一边稍响一点。
+- **CHORUS** 是真正的立体声合唱：两个抽头一边一个，把轨道拉宽。
+- **发送**是单声道的（推子之后、声像之前）。**REVERB** 返回得很宽，**DELAY** 两边一样。
+- **总线**：EQ、COMP、TAPE 和限幅器左右一起处理、用同一个增益，声像不会被推来推去。
+- **OUTPUT MONO**（[SYSTEM](./setup.mdx#setup-system)）把左右两边的平均放到两边，插孔和 USB 录音都一样：用单声道线或只戴一只耳机也听得到每条轨道。放在正中的轨道音量不变。
+- 声像存在工程里；0.2.1、0.2.2 打开这样的工程时所有轨道都在正中。
+
+<Keywords k="立体声, 单声道, 声像, 左右, 耳机, 一只耳机, 单声道线, 宽度, 输出, stereo, mono, pan, headphones, earbud, wide, output" />
 
 ## 内存和 CPU {#fx-cpu}
 
-效果器缓冲区采用按需分配、闲置释放机制：延迟线占用 16 KB（超过 743 ms 时为 32 KB），混响约占 8.8 KB，均位于板载 2 MB PSRAM 中；每轨合唱另占 1 KB。
+效果器缓冲区采用按需分配、闲置释放机制：延迟线占用 16 KB（超过 743 ms 时为 32 KB），混响约占 8.8 KB，每轨合唱另占 1 KB，都放在板上快速的内部内存里。
 
-- 若 PSRAM 不足导致延迟或混响分配失败，对应总线保持静音并在 FX 页与信号链上显示 `NO MEM`。所有效果关闭时，音频输出与无效果直通逐位一致。
-- 各引擎单轨复音数上限：DX7 为 4 复音，JUNO 与 DRUMS 为 6 复音，SAMPLER 为 4 复音。超出上限时自动抢占最早触发的声部（优先回收已释音的尾音）。
-- 音频引擎每 256 帧的实时计算预算为 5.8 ms，由 ESP32-S3 双核协同渲染。算力吃紧时，系统会从当前复音数最多的轨道中平滑淡出最不显眼的声部（先回收释音尾音，再淡出最轻的保持音）。复音裁剪仅限同轨内部，不会影响其他轨道，也不会拖慢节拍。
+- 若内存不足导致延迟或混响分配失败，对应总线保持静音并在 FX 页与信号链上显示 `NO MEM`。所有效果关闭时，音频输出与无效果直通逐位一致。
+- 各引擎每轨的声部数：FM7 4、HERA 6、DRUMS 6、WAVE 6、SAMPLE 4、CHOP 4（同时最多响 3 片，VOICES）、MACRO 4、VOCAL 4、SFONT 8。超出时新音抢这一轨最早的声部（优先回收已松开的尾音）。
+- 音频引擎每 256 帧的实时计算预算为 5.8 ms，由 ESP32-S3 双核协同渲染。算力吃紧时，系统会从当前复音数最多的轨道中平滑淡出最不显眼的声部（先回收释音尾音，再淡出最轻的保持音）。复音裁剪仅限同轨内部，不会影响其他轨道，也不会拖慢节拍：让的是复音，不是节奏。
+- MACRO、SFONT、VOCAL 轨由鸣片自己渲染，在其它引擎之后跑在一个核上，共用一份预算：不够时，它们当中声部最多的那条轨先收掉自己最轻的尾音，再收最轻的按住音。MACRO 的模型是机器上最吃算力的声音，四条 MACRO 轨都弹密集和弦时会丢音。
 
 :::warning
 
@@ -90,4 +111,4 @@ sidebar_position: 11
 
 :::
 
-<Keywords k="内存, cpu, 性能, 爆音, 卡顿, 没内存, memory, performance, crackle, glitch, no mem, dropout" />
+<Keywords k="内存, cpu, 性能, 复音, 声部, 爆音, 卡顿, 没内存, 丢音, memory, performance, polyphony, voices, crackle, glitch, no mem, dropout" />

@@ -1,14 +1,14 @@
 ---
-sidebar_position: 13
+sidebar_position: 14
 ---
 
 # Projects and storage
 
-A **project** stores an entire song: all four tracks' engines and presets, patterns, song arrangement, mixer levels/mute/solo/SEQ states, track and master effects, BPM and swing, keyboard settings, and per-track chord and arpeggiator settings. Projects are stored on the SD card and managed from <Scene name="SETUP" /> <Page name="PROJECT" /> and <Page name="FILES" />. Cardenza also autosaves your active working session to the card (see [Session autosave](#project-session)). An SD card is required to store any data; without one, nothing persists across power cycles.
+A **project** stores an entire song: all four tracks' engines and presets, patterns, song arrangement, mixer levels/pans/mute/solo/SEQ states, track and master effects, BPM and swing, keyboard settings, and per-track chord and arpeggiator settings. Projects are stored on the SD card and managed from <Scene name="SETUP" /> <Page name="PROJECT" /> and <Page name="FILES" />. Cardenza also autosaves your active working session to the card (see [Session autosave](#project-session)). An SD card is required to store any data; without one, nothing persists across power cycles.
 
 | Saved in a project | Not saved in a project |
 |---|---|
-| Engines, presets, sample references (by filename), patterns, song arrangement, mixer (levels, mute, solo, SEQ), track and master effects, BPM, swing, keyboard (KEYS), chords, and arpeggiators | `SELECT` (global app preference), device settings (volume, key LEDs, screen brightness, logging), LOOP/SONG mode, REC arm |
+| Engines, presets, file references by name (samples, SoundFonts, voice packs), patterns, song arrangement, mixer (levels, pans, mute, solo, SEQ), track and master effects, BPM, swing, keyboard (KEYS), chords, arpeggiators, and a VOCAL track's words and lyric | `SELECT` and recording gain (app preferences), device settings (log, theme, output), the board's volume, key lights and screen brightness, LOOP/SONG mode, REC arm |
 
 <Keywords k="project, file, save, storage, song file, what is saved, 工程" />
 
@@ -29,29 +29,61 @@ A **project** stores an entire song: all four tracks' engines and presets, patte
 </Shot>
 
 - Unsaved edits display `UNSAVED` next to the project name on PROJECT and on the SAVE tile in the FN menu. Starting a NEW project or loading another file prompts for confirmation first (<Key k="OK" /> to discard changes, <Key k="ESC" /> to cancel).
-- The FN menu on PROJECT and FILES provides **NEW**, **LOAD**, and **SAVE AS** (see [PROJECT](./setup.mdx#setup-project) and [FILES](./setup.mdx#setup-files)).
+- The FN menu on PROJECT and FILES provides **NEW**, **LOAD**, **SAVE AS**, and **RENAME** (see [PROJECT](./setup.mdx#setup-project) and [FILES](./setup.mdx#setup-files)).
 - **NEW** initializes the four default tracks (<Track n="1" /> <Track n="2" /> <Track n="3" /> <Track n="4" />) with default keyboard settings (C major, chords off, arpeggiators off).
-- Possible save errors (shown at the bottom of the screen): `NO SD CARD` (booted without a card), `SD CARD ERROR` (write failure), `SAVE SAMPLE FIRST` (unsaved mic recording pending), or `NO MEMORY`. Possible load errors: `INVALID PROJECT`, `SAMPLE MISSING` (referenced sample not found in `Samples/`), or `NO MEMORY`.
-- Projects are plain-text `.ccproj` files using format v7. Formats v1–v6 load cleanly (files older than v6 do not include keyboard, chord, or arpeggiator data and keep your current settings). Firmware 0.1.0 only reads formats v1–v6 and cannot open v7 projects. Because projects reference samples by filename, renaming or deleting a sample affects every project using it.
+- **The demo song**: on its first start (a new device, a card without any Cardenza Synth files, or no card at all) Cardenza opens the demo project **LOFI RAIN** instead of an empty one: press <Key k="PLAY" /> to hear it. It is also saved to the card's project list, so you can open it again from FILES later. A card that already holds this firmware's autosave, projects, presets, or settings starts as it was.
+- Possible save errors (shown at the bottom of the screen): `NO SD CARD` (booted without a card), `SD CARD ERROR` (write failure), `SAVE SAMPLE FIRST` (unsaved mic recording pending), or `NO MEMORY`. Possible load errors: `INVALID PROJECT`, a file missing from the card (`SAMPLE MISSING`, `FONT MISSING`, `VOICE MISSING`, with the [MISSING FILES](#project-missing) list), or `NO MEMORY`.
+- Because projects reference samples, SoundFonts, and voice packs by filename, renaming or deleting such a file affects every project using it.
 - Saves write atomically to a temporary file before replacing the target, preventing corruption if power cuts out mid-save.
 
-<Keywords k="save, save project, how to save, save as, new project, open project, load project, unsaved, save failed, sd card error, no sd card, 保存工程" />
+<Keywords k="save, save project, how to save, save as, new project, open project, load project, rename project, demo, demo song, lofi rain, first start, unsaved, save failed, sd card error, no sd card, 保存工程, 演示工程" />
+
+## Project files and older firmware {#project-formats}
+
+A project is a plain-text `.ccproj` file in format 8 (format 8 added [HITS](./seq.mdx#seq-hits)). Cardenza Synth 0.2.1 and 0.2.2 open it too; 0.2.0 and 0.1.0 cannot. Older files (formats 1–7) load here: every note gets one hit, and files older than format 6 keep your current keyboard, chord, and arpeggiator settings.
+
+A project with a [MACRO, VOCAL, WAVE, CHOP, or SFONT](./engines.mdx) track also writes `<name>.ccx` beside its `.ccproj`, which holds those tracks. Keep the two files together when you copy projects.
+
+- **In 0.2.1 or 0.2.2** such a project opens with a HERA pad on that track (a CHOP track becomes a SAMPLE track on the same file); everything else plays as usual.
+- **Back here** the track is the new engine again, as it was. If you changed that track in the older firmware and saved, its older version is what you get.
+- Track pans are kept the same way: older firmware plays every track centered and drops the pans when it saves.
+
+<Keywords k="format, project format, ccproj, ccx, engine file, older firmware, old version, downgrade, compatible, compatibility, 0.2.1, 0.2.2, 0.1.0, 旧版本, 兼容, 工程格式" />
+
+## Missing files {#project-missing}
+
+Samples, SoundFonts (`.sf2`), and voice packs (`.vocal`) are files on the card that projects name; they are not stored inside the project. When one of them is not on the card:
+
+<Shot name="missing-files">
+  <Mark at="13,16,98,14">MISSING FILES</Mark>
+  <Mark at="13,34,108,12">Track and file</Mark>
+  <Mark at="15,53,100,28">OK: close</Mark>
+  <Mark at="120,59,66,14">NOT LOADED: the open project stays</Mark>
+  <KeyMark keys="OK">Close</KeyMark>
+  <Caption>Loading RAIN TAPE, whose T4 sample RAIN LOOP.WAV is not on the card.</Caption>
+</Shot>
+
+- **Loading a project** from FILES: it does not load (`NOT LOADED`); the list names each track and its missing file. Put the files back in `Samples/`, `SoundFonts/`, or `Voices/` and load again.
+- **At start-up**: the autosave restores everything else, and the tracks with missing files wait for them (`TRACKS WAIT`, the track is silent, VOICE says why, such as `FONT MISSING`). Saving keeps the file names. When a card with the files is inserted again, the tracks pick them up; giving the track another file or engine ends the wait.
+- Press <Key k="OK" /> or <Key k="ESC" /> to close the notice. At start-up the same set of missing files is shown once; a different set shows again.
+
+<Keywords k="missing files, missing sample, sample missing, font missing, voice missing, not loaded, tracks wait, file not found, 缺少文件, 文件不见了" />
 
 ## Session autosave {#project-session}
 
 When an SD card is installed, you can power off or unplug Cardenza at any time. Your working session is automatically saved in the background and restored on the next boot.
 
-- Session autosave preserves everything a project stores, plus the active project name and whether it has `UNSAVED` edits (so loading another project still warns you). On boot, Cardenza restores onto T1.
+- Session autosave preserves everything a project stores, plus the active project name and whether it has `UNSAVED` edits (so loading another project still warns you). It is `Session/autosave.ccproj` (with `autosave.ccx` for the newer engines' tracks). On boot, Cardenza restores onto T1.
 - Autosave writes 1.5 seconds after you stop pressing keys (with no keys held), whether playing or stopped. During continuous input or card-streamed sample playback, it waits at most 60 seconds. Writes happen in the background without interrupting audio or display, and no-op keypresses do not trigger writes. Switching to another app flushes the session immediately.
 - Autosave is temporary session state, not a named backup. Always press <Key k="FN+S" /> to save versions you want to keep before loading or starting a new project.
 - If a write fails, the screen shows `AUTOSAVE FAILED: SD CARD ERROR` (or `NO SD CARD` if the card was removed) and keeps retrying until the card responds again.
-- Unsaved sample recordings are stored in `Session/take-<track>.wav` and reload on restart (`UNSAVED TAKE IS BACK`). Any missing sample referenced by the session loads automatically once the card is readable again.
+- Unsaved sample recordings are stored in `Session/take-<track>.wav` and reload on restart (`UNSAVED TAKE IS BACK`). Files the session uses that are not on the card wait for it (see [Missing files](#project-missing)).
 - If the device fails to boot three times in a row, the next startup skips session restoration once as a safety fallback.
 - Session autosave does not preserve retrospective capture takes or transport playback state. Without an SD card, nothing is preserved (see [No card or card errors](#storage-card)).
 
 :::tip
 
-Device and app settings (SELECT, volume, key LEDs, screen brightness, logging) save automatically to the SD card about one second after you change them.
+Device and app settings (SELECT, recording gain, log, theme, output) save automatically to the SD card about one second after you change them. The board keeps its own volume, key lights, and screen brightness.
 
 :::
 
@@ -59,25 +91,27 @@ Device and app settings (SELECT, volume, key LEDs, screen brightness, logging) s
 
 ## Folders on the SD card {#storage-layout}
 
-All Cardenza Synth files live inside a single top-level `CardenzaSynth` directory on the SD card:
+All Cardenza Synth files live in its own folder on the SD card, `Apps/CardenzaSynth`:
 
 ```text
-<SD card>/CardenzaSynth/
-  Settings/system.cfg      device settings (volume, key LEDs, screen, log)
-  Settings/synth.cfg       synth preferences (SELECT)
-  Projects/                saved projects (.ccproj)
+<SD card>/Apps/CardenzaSynth/
+  Settings/system.cfg      device settings (log, theme, output)
+  Settings/synth.cfg       app preferences (SELECT, recording gain)
+  Projects/                saved projects (.ccproj, and .ccx for the newer engines)
   Presets/<engine>/        user presets
-  Samples/                 WAV samples shared across all apps
+  Samples/                 WAV samples (SAMPLE, CHOP)
+  SoundFonts/              .sf2 files (SFONT)
+  Voices/                  .vocal voice packs (VOCAL)
   Session/                 autosaved working state and unsaved mic takes
   Logs/                    diagnostic logs (log.txt)
-  Apps/<Author>/<Name>/    per-app storage for other firmware apps
 ```
 
-- This directory layout matches release 0.1.0, so existing projects, presets, and samples work in place.
+- Firmware up to 0.2.2 kept these files in `CardenzaSynth/` at the card's root. At its first start this firmware moves that folder into `Apps/CardenzaSynth/` by itself (nothing is overwritten; a power cut during the move loses nothing), so projects, presets, and samples from 0.1.0 onward work in place.
+- The preset folders keep the engines' original names: `DX7` (FM7), `Juno` (HERA), `Sampler` (SAMPLE), `Drums`, `Plaits` (MACRO), `Vocal`, `Wave`, `Chop`, `SoundFont` (SFONT). An SFONT preset remembers the patch (bank and program) and its TONE settings, not the file.
+- Put your own `.sf2` files in `SoundFonts/` and `.vocal` voice packs in `Voices/` on a computer; Cardenza only reads them.
 - Legacy paths from early dev builds (`Cardenza/`, or singular `Project`/`Preset`/`Sample` folders) are ignored. To use files from those folders, copy them into the paths above on a computer (the file formats are identical).
-- Each app writes only to its own folder and the shared `Samples/` directory.
 
-<Keywords k="folder, directory, path, sd card layout, where are my files, 目录" />
+<Keywords k="folder, directory, path, sd card layout, where are my files, apps folder, soundfonts folder, voices folder, sf2, vocal, 目录" />
 
 ## Settings files {#storage-settings}
 
@@ -85,7 +119,9 @@ The `.cfg` files in `Settings/` are plain-text `key=value` files that you can in
 
 ```text
 # Cardenza settings: Cardenza/Synth (storage protocol 2)
+# key=value per line; unknown keys are kept
 keys.select=1
+rec.gain=12
 ```
 
 The parser ignores malformed lines and preserves unknown keys, so newer and older firmware versions can share a card safely. When saving changes, Cardenza re-reads the file first and updates only the keys changed on the device, preserving manual edits made on a computer.
@@ -94,7 +130,7 @@ The parser ignores malformed lines and preserves unknown keys, so newer and olde
 
 ## Diagnostic logs {#storage-log}
 
-When **LOG** is enabled on <Scene name="SETUP" /> <Page name="SYSTEM" /> (default ON) and an SD card is present, Cardenza logs startup info, firmware version, file loads/saves, errors, and crash reports to `CardenzaSynth/Logs/log.txt`. Once the file exceeds 512 KB, it rotates to `log.1.txt` and starts a new `log.txt`.
+When **LOG** is enabled on <Scene name="SETUP" /> <Page name="SYSTEM" /> (default ON) and an SD card is present, Cardenza logs startup info, firmware version, file loads/saves, errors, and crash reports to `Apps/CardenzaSynth/Logs/log.txt`. Once the file exceeds 512 KB, it rotates to `log.1.txt` and starts a new `log.txt`.
 
 If you run into a crash, stuck audio, or save error, attach both log files with a short bug report. Setting **LOG** to OFF disables log writes completely.
 
@@ -104,13 +140,13 @@ If you run into a crash, stuck audio, or save error, attach both log files with 
 
 <Shot name="setup-system">
   <Mark at="8,82,150,11">SD card status (READY / NOT FOUND)</Mark>
-  <Mark at="cells:1,1-1,4">VOLUME, KEY LED, SCREEN, LOG</Mark>
+  <Mark at="cells:1,1-1,3">LOG, THEME, OUTPUT</Mark>
   <Caption>SD card status readout on SETUP SYSTEM.</Caption>
 </Shot>
 
 Cardenza checks for an SD card once at startup:
 
-- **Booted without a card**: after the boot animation, a prompt warns `NO SD CARD, NOTHING WILL BE SAVED, INSERT A CARD AND RESTART TO SAVE` (dismiss with <Key k="OK" /> or <Key k="ESC" />). You can still play and tweak settings, but Cardenza will not mount a card inserted mid-session: nothing saves on power-off, saving reports `NO SD CARD`, FILES stays empty, and interactive USB lessons cannot start. Insert an SD card and restart.
+- **Booted without a card**: Cardenza opens the demo song LOFI RAIN, and after the boot animation a prompt warns `NO SD CARD, NOTHING WILL BE SAVED, INSERT A CARD AND RESTART TO SAVE` (dismiss with <Key k="OK" /> or <Key k="ESC" />). You can still play and tweak settings, but Cardenza will not mount a card inserted mid-session: nothing saves on power-off, saving reports `NO SD CARD`, FILES stays empty, and interactive USB lessons cannot start. Insert an SD card and restart.
 - **Card stops responding mid-session**: failed operations display `SD CARD ERROR` while Cardenza retries detection. Settings and session autosaves flush automatically once the card responds again.
 - Check current card status anytime on <Scene name="SETUP" /> <Page name="SYSTEM" /> (`SD CARD READY` or `NOT FOUND`).
 

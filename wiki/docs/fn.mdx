@@ -32,7 +32,8 @@ sidebar_position: 5
 
 - Holding for 250 ms or longer counts as a hold; releasing sooner toggles the latched menu.
 - **Visual feedback**: When you trigger an item while holding FN, its tile highlights yellow briefly after release and the status line at the bottom confirms the action (such as `COPIED P01` or `VIEW STEP`). Dimmed items are unavailable on the current screen and show `... NOT HERE` if pressed.
-- Rows 1–3 change depending on the current page. Row 4 is always the same: **SAVE** project, **TAP** tempo, **REC** arm, and **SETUP** (which becomes **BACK** when you are already in SETUP).
+- Rows 1–3 change depending on the current page. Row 4 is always the same: **SAVE** project, **TAP** tempo, **PLAY** (SONG or LOOP, see [PLAY: SONG or LOOP](#fn-play)), and **SETUP** (which becomes **BACK** when you are already in SETUP).
+- Live recording is armed with <Key k="FN+PLAY" /> on every screen (listed in the footer); the SEQ menu also has a **REC** tile beside RECORD.
 - Global settings live in [0 SETUP](./setup.mdx) rather than FN sub-pages; <Key k="FN" /> + <Key k="1" />–<Key k="5" /> are unassigned.
 
 <Shot name="fn-menu-open">
@@ -50,7 +51,7 @@ Each menu tile displays:
 
 - **Name and shortcut**: the action name at the top, with its yellow shortcut label in the top-right corner (`C` for <Key k="FN+C" />, `OK` for <Key k="FN+OK" />, `PLAY` for <Key k="FN+PLAY" />).
 - **Target or state**: a second line showing what it acts on (`PATTERN`, `STEPS`, `ROW 2`, or engine name) or its current setting (`ROLL`, `120 BPM`, `OFF`).
-- **LED status**: <Led state="half">half lit</Led> when available, <Led state="full">fully lit</Led> for active toggles (highlighted inverse on screen, such as `VIEW STEP`, `REC ARMED`, `PLAY SONG`), and <Led state="off">off</Led> with a dotted border when unavailable (such as `PASTE` with an empty clipboard or `SCOPE` with no steps selected).
+- **LED status**: <Led state="half">half lit</Led> when available, <Led state="full">fully lit</Led> for active toggles (highlighted inverse on screen, such as `VIEW STEP`, `REC ARMED`, `PLAY SONG`), and <Led state="off">off</Led> with a dotted border when unavailable (such as `PASTE` with an empty clipboard, or `DELETE` on a track's only pattern). Pressing an unavailable item says why (`NOTHING TO PASTE`, `ONLY PATTERN`).
 
 <Keywords k="fn menu, menu, fn panel, 面板, context menu, menu of this screen, hold fn, tap fn, items, 菜单" />
 
@@ -58,26 +59,42 @@ Each menu tile displays:
 
 | Screen | Rows 1–3 |
 |---|---|
-| INSTR (all pages) | **PRESETS** (browse), **SAVE** / **SAVE AS** preset, **ENGINE** picker, **RESET** `OK` (reset focused parameter on parameter, CHORD, and ARP pages). SAMPLER tracks also include **SAMPLES** (file browser), **RECORD** (mic recorder), and **PREVIEW**. |
-| SEQ (all pages) | **COPY** `C`, **PASTE** `V`, **CLEAR** `X`, **QUANT** `Q` (apply to selected steps, or the whole pattern if none are selected), **DUP** `D` (duplicate pattern to the next empty slot, up to 16), **VIEW** (toggle ROLL/STEP; unavailable on drum tracks), **RECORD** (open RECORD panel and takes), **SCOPE** `OK` (edit all chord notes or a single note when steps are selected), **PAGE −** / **PAGE +** (switch 16-step pages on patterns longer than 16 steps), **LEN −** / **LEN +** (adjust pattern length from 1 to 256 steps: 1, 2, 4, 8, 16, then in 16-step increments). |
+| INSTR (all pages) | **PRESETS** (browse), **SAVE** / **SAVE AS** preset, **ENGINE** picker, **RESET** `OK` (reset focused parameter on parameter, CHORD, and ARP pages). Row 3 depends on the engine: SAMPLE has **SAMPLES** (file browser), **RECORD** (mic recorder), and **PREVIEW**; CHOP has **SAMPLES**, **EVEN**, and **RECORD**; SFONT has **FONT** (the `.sf2` file, named on the tile); VOCAL has **SINGER** and **RESTART** (the lyric from its first word), plus **DELETE** (last word) and **CLEAR** (whole lyric, asks first) on the LYRIC page. |
+| SEQ (all pages) | **COPY** `C`, **PASTE** `V` (names the source, such as `T1 P02`), **CLEAR** `X` (**DELETE** on a pattern with no notes), **QUANT** `Q` (apply to selected steps, or the whole pattern if none are selected), **DUP** `D` (duplicate pattern to the next empty slot, up to 16), **VIEW** (toggle ROLL/STEP), **RECORD** (open RECORD panel and takes), **REC** `PLAY` (arm live recording), **PAGE −** / **PAGE +** (switch 16-step pages on patterns longer than 16 steps), **LEN −** / **LEN +** (adjust pattern length from 1 to 256 steps: 1, 2, 4, 8, 16, then in 16-step increments). |
 | TAPE SESSION | **LAUNCH** (trigger the cursor row), **ADD** TO SONG `OK` (append the currently playing/queued patterns as a new SONG section). |
-| TAPE SONG | **COPY** `C`, **PASTE** `V` (insert after cursor), **DELETE** `X`, **DUP** `D` (act on the cursor section, `ROW n`), **PLAY** `OK` (toggle SONG/LOOP playback). |
-| TAPE MIX | **UNMUTE** ALL, **UNSOLO** ALL. |
+| TAPE SONG | **COPY** `C`, **PASTE** `V` (insert after cursor), **DELETE** `X`, **DUP** `D` (act on the cursor section, `ROW n`). Row 4's **PLAY** is marked `OK` here: <Key k="FN+OK" /> switches SONG/LOOP too. |
+| TAPE MIX | **UNMUTE** ALL, **UNSOLO** ALL, **RESET** `OK` (focused track's level back to 100 %, or its pan to the centre when ADD / SUB set the pan). |
 | TAPE SENDS / FX | **RESET** `OK` (restore focused parameter to default). |
-| SETUP PROJECT / FILES | **NEW**, **LOAD**, **SAVE AS** (project actions). |
+| SETUP PROJECT / FILES | **NEW**, **LOAD**, **SAVE AS**, **RENAME** (on PROJECT the open project, on FILES the project under the cursor; the file on the card is renamed, and a name already in use says `TAKEN`). |
 | SETUP KEYS / SYSTEM | **RESET** `OK` (restore focused setting to default). |
-| **Row 4 (every screen)** | **SAVE** `S` (save project; shows `UNSAVED` when modified), **TAP** `T` (tap tempo and display BPM), **REC** `PLAY` (arm live recording; fully lit when armed), **SETUP** (jump to 0 SETUP; becomes **BACK** inside SETUP). |
+| **Row 4 (every screen)** | **SAVE** `S` (save project; shows `UNSAVED` when modified), **TAP** `T` (tap tempo and display BPM), **PLAY** (SONG or LOOP; fully lit in SONG), **SETUP** (jump to 0 SETUP; becomes **BACK** inside SETUP). |
 
 <Shot name="fn-menu-instr">
   <Mark at="cells:1,1-1,4">PRESETS, SAVE, SAVE AS, ENGINE</Mark>
   <Mark at="cell:2,1">RESET (parameter pages only)</Mark>
-  <Mark at="cells:4,1-4,4">Row 4: SAVE, TAP, REC, SETUP</Mark>
+  <Mark at="cells:4,1-4,4">Row 4: SAVE, TAP, PLAY, SETUP</Mark>
   <KeyMark keys="G1-G4">Available: half lit</KeyMark>
   <KeyMark keys="G5">Unavailable: off</KeyMark>
-  <Caption>Holding FN on INSTR VOICE (T2 Juno). RESET is dimmed because VOICE has no editable parameter.</Caption>
+  <Caption>Holding FN on INSTR VOICE (T2 HERA). RESET is dimmed because VOICE has no editable parameter.</Caption>
 </Shot>
 
-<Keywords k="menu items, menus, per screen, copy, paste, launch, unmute all, unsolo all, reset, new, load, save as, back, page, length, pattern length, long pattern, 256 steps, 菜单项" />
+<Shot name="fn-menu-chop">
+  <Mark at="cell:2,1">RESET: the focused slice parameter</Mark>
+  <Mark at="cell:3,1">SAMPLES: the sample browser</Mark>
+  <Mark at="cell:3,2">EVEN: divide the slices evenly again</Mark>
+  <Mark at="cell:3,3">RECORD: record a take to chop</Mark>
+  <Caption>Holding FN on a CHOP track's SLICE page: row 3 has the engine's own actions.</Caption>
+</Shot>
+
+**EVEN** (CHOP) asks first, then divides the space between slice 1's start and the last slice's end into equal slices: set those two points around one bar of a long file and EVEN cuts it into 8 or 16. See [CHOP](./engines.mdx#engine-chop).
+
+<Keywords k="menu items, menus, per screen, copy, paste, launch, unmute all, unsolo all, reset, new, load, save as, rename project, back, page, length, pattern length, long pattern, 256 steps, even, font, singer, 菜单项, 改名" />
+
+### PLAY: SONG or LOOP {#fn-play}
+
+The third tile of row 4 shows what <Key k="PLAY" /> plays and switches it: **LOOP** (every track loops its current pattern) or **SONG** (the arrangement on [TAPE SONG](./tape.mdx#tape-song); the tile is fully lit and the status bar shows `SONG`). It is the same switch as <Key k="FN+OK" /> on TAPE SONG and PLAY on SETUP PROJECT. With no song rows yet it stays on LOOP and says `SONG IS EMPTY: ADD ROWS IN TAPE`.
+
+<Keywords k="play mode, song mode, loop mode, song or loop, what does play play, arrangement playback, 播放模式, 整首歌, 循环" />
 
 ## Quick controls: BPM, volume, octave {#fn-quick}
 
@@ -93,13 +110,15 @@ You can adjust BPM, master volume, and octave from any screen without leaving wh
 
 <Strip>
   <Step keys="hold FN + 6" shot="fn-quick" at="14,94,212,28">BPM +1 (<Key k="Y" /> for −1). Hold to keep scrolling.</Step>
-  <Step keys="hold FN + 7" shot="fn-volume" at="14,94,212,28">Master volume: press <Key k="7" /> to turn up, <Key k="U" /> to turn down.</Step>
+  <Step keys="hold FN + 7" shot="fn-volume" at="14,94,212,28">Volume: press <Key k="7" /> to turn up, <Key k="U" /> to turn down.</Step>
   <Step keys="hold FN + 8" shot="fn-octave" at="14,94,212,28">Octave: press <Key k="8" /> to shift up, <Key k="I" /> to shift down.</Step>
 </Strip>
 
 <Ref kind="fn-quick" />
 
 All six keys repeat when held and show the updated value in a banner at the bottom of the screen. While <Key k="FN" /> is held, they glow <Led state="half">half lit</Led> and brighten to <Led state="full">fully lit</Led> when pressed.
+
+The volume is the board's own: the same as **Settings** in the HOME menu (see [HOME side button](./keys.mdx#keys-home)) and MASTER on [MIX](./tape.mdx#tape-mix), shared by every firmware on the device.
 
 <Keywords k="volume, bpm, octave, quick, shortcut, tempo, faster, slower, volume, louder, quieter, octave, turn up, turn down, 快捷, 音量" />
 
@@ -128,16 +147,16 @@ All six keys repeat when held and show the updated value in a banner at the bott
 | <Key k="FN" /> + <Key k="ESC" /> | All stop: halt the sequencer, silence all sounding notes, and stop all arpeggiators (`ALL STOP`) |
 | <Key k="FN" /> + <Key k="TAB" /> | Previous track |
 | <Key k="FN" /> + <Key k="CTRL" /> | Previous page (<Key k="CTRL" /> alone moves to the next page) |
-| <Key k="FN" /> + <Key k="ADD" /> / <Key k="SUB" /> | Coarse steps: ±10 on wide parameters (including BPM), ±3 on narrow ranges, ±5 on SETUP settings, ±10 presets on VOICE, 8 rows in browsers. On SEQ note page and PATTERN, selects the next/previous pattern (queued during playback; adjusts selected steps in coarse increments if steps are selected). |
-| <Key k="FN" /> + <Key k="OK" /> | Context-specific secondary OK: reset focused parameter to default (INSTR, SENDS, Master FX, SETUP KEYS/SYSTEM); toggle chord edit scope between all notes and a single note (SEQ note page); add playing clips to SONG (SESSION); toggle SONG/LOOP mode (SONG); merge a captured take into the current pattern (RECORD panel); rename or delete file (sample list). |
+| <Key k="FN" /> + <Key k="ADD" /> / <Key k="SUB" /> | Coarse steps: ±10 on wide parameters (including BPM), ±3 on narrow ranges, ±5 on SETUP settings, ±10 presets on VOICE, 8 rows in browsers, 16 on a MIX pan. On SEQ note page and PATTERN, selects the next/previous pattern (queued during playback; adjusts selected steps in coarse increments if steps are selected). On TAPE SONG, walks left / right through the columns. |
+| <Key k="FN" /> + <Key k="OK" /> | Context-specific secondary OK: reset focused parameter to default (INSTR, SENDS, Master FX, SETUP KEYS/SYSTEM); level to 100 % or pan to centre (MIX); add playing clips to SONG (SESSION); toggle SONG/LOOP mode (SONG); merge a captured take into the current pattern (RECORD panel); rename or delete file (sample list). |
 | <Key k="FN" /> + <Key k="PLAY" /> | Arm or disarm live recording (REC) |
-| <Key k="FN" /> + <Key k="C" /> / <Key k="V" /> | Copy / paste selected steps, current pattern, or SONG section |
-| <Key k="FN" /> + <Key k="X" /> | Clear selected steps, clear current pattern (with confirmation), or delete SONG section |
+| <Key k="FN" /> + <Key k="C" /> / <Key k="V" /> | Copy / paste selected steps, current pattern (also onto another track), or SONG section |
+| <Key k="FN" /> + <Key k="X" /> | Clear selected steps, clear current pattern (with confirmation), delete an empty pattern (with confirmation), or delete SONG section |
 | <Key k="FN" /> + <Key k="Q" /> | Quantize selected steps or the current pattern to whole steps |
 | <Key k="FN" /> + <Key k="D" /> | Duplicate current pattern to the next empty slot, or duplicate current SONG section |
 | <Key k="FN" /> + <Key k="T" /> | Tap tempo: tap two or more times to set BPM |
 | <Key k="FN" /> + <Key k="S" /> | Save project (untitled projects are saved automatically as SONG 01, SONG 02, and so on) |
-| <Key k="FN" /> + <Key k="F" /> | Open search filter in preset and sample browsers (see [FN in input screens: yellow legends](#fn-yellow)) |
+| <Key k="FN" /> + <Key k="F" /> | Open the search box in the sample browser (see [FN in input screens: yellow legends](#fn-yellow)) |
 | <Key k="FN" /> + <Key k="1" />–<Key k="5" /> | Unassigned |
 
 :::note
@@ -159,11 +178,12 @@ Inside overlays and input screens (text entry, preset/sample browsers, engine pi
   <Group keys=",">Left</Group>
   <Group keys="/">Right</Group>
   <Group keys="ADD SUB">Page up / down</Group>
-  <Group keys="F">Search (browsers)</Group>
+  <Group keys="F">Search (sample list)</Group>
   <Caption>While holding FN in input screens, the four lower-right GRID keys work as arrow keys.</Caption>
 </Keymap>
 
-- Inside preset and sample lists, the pads do not type directly. Press <Key k="FN+F" /> to open a search box (up to 16 characters), then press <Key k="OK" /> to filter the list. Press <Key k="ESC" /> once to clear the filter, and again to close the browser.
+- In the **preset list**, the pads and GRID type the search directly (letters, digits, `-`; <Key k="PLAY" /> is a space and does not start playback there). While there is a search, <Key k="ADD" /> (del) erases and <Key k="SUB" /> does nothing; <Key k="ADD" /> / <Key k="SUB" /> move the cursor only while the search is empty, and <Key k="FN" /> + <Key k=";" /> / <Key k="." /> move it always. The first <Key k="ESC" /> clears the search. See [Browsing and saving sounds](./instr.mdx#instr-presets).
+- In the **sample list**, the pads do not type: press <Key k="FN+F" /> to open a search box (up to 16 characters), then press <Key k="OK" /> to filter the list. Press <Key k="ESC" /> once to clear the filter, and again to close the browser.
 - <Key k="FN+ESC" /> triggers All Stop in browsers and dialogs as usual, except during text entry where ESC cancels.
 
 <Keywords k="arrows, arrow keys, cursor keys, up down left right, yellow legend, list, search, find, filter, fn f, 方向键" />
@@ -184,7 +204,7 @@ When naming a project, preset, or sample, the entire keyboard switches to standa
   <Caption>Text entry screen for SAVE PROJECT AS.</Caption>
 </Shot>
 
-- Allowed characters: letters, digits, spaces (using <Key k="PLAY" />, not allowed as the first character), and `-`, up to 24 characters (16 for search queries). SAVE AS pre-fills the current project name (or `SONG`).
+- Allowed characters: letters, digits, spaces (using <Key k="PLAY" />, not allowed as the first character), and `-`, up to 24 characters (16 for search queries). SAVE AS pre-fills the current project name (or `SONG`); RENAME pre-fills the name it changes.
 - Press the top-right key (`del`) to backspace, <Key k="OK" /> to confirm, or <Key k="ESC" /> to cancel.
 - Hold <Key k="FN" /> with <Key k="," /> / <Key k="/" /> to move the cursor left/right, with <Key k=";" /> / <Key k="." /> to jump to the start/end, and with `del` to forward-delete.
 - The cursor renders as a vertical bar between characters and as a block at the end of the line.

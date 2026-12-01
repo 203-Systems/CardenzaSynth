@@ -4,22 +4,27 @@ sidebar_position: 6
 
 # 1 INSTR
 
-**INSTR** controls the active track's sound: engine selection, preset browsing, MIDI effects (chord and arpeggiator), synth parameters, and track effects. Each of the four tracks runs its own engine and remembers which INSTR page you last viewed.
+**INSTR** controls the active track's sound: engine selection, preset browsing, MIDI effects (chord and arpeggiator), synth parameters, and track effects. Each of the four tracks runs its own engine and remembers which INSTR page you last viewed. There are nine engines; a new project starts with DRUMS, HERA, FM7, and SAMPLE on <Track n="1" /> to <Track n="4" />.
 
-| Engine | Default track | Pages (<Key k="CTRL" /> steps through them) |
+| Engine | What it plays | Pages (<Key k="CTRL" /> steps through them) |
 |---|---|---|
-| DRUMS (808 drum machine) | <Track n="1" /> | VOICE, KIT, FX |
-| JUNO (analog synth) | <Track n="2" /> | VOICE, CHORD, ARP, DCO, VCF, ENV, LFO, FX |
-| DX7 (FM synth) | <Track n="3" /> | VOICE, CHORD, ARP, ALGO, LEVELS, OP1–OP6, LFO, FX |
-| SAMPLER | <Track n="4" /> | VOICE, CHORD, ARP, SAMPLE, TONE, FX |
+| [DRUMS](./engines.mdx#engine-drums) | 808-style drum kit | VOICE, KIT, FX |
+| [HERA](./engines.mdx#engine-hera) | Analog polysynth, drawn on the Juno-106 | VOICE, CHORD, ARP, DCO, VCF, ENV, LFO, FX |
+| [FM7](./engines.mdx#engine-fm7) | Six-operator FM synth, drawn on the DX7 | VOICE, CHORD, ARP, ALGO, LEVELS, OP1–OP6, LFO, FX |
+| [SAMPLE](./engines.mdx#engine-sampler) | A WAV file across the keyboard | VOICE, CHORD, ARP, SAMPLE, TONE, FX |
+| [MACRO](./engines.mdx#engine-macro) | Macro oscillator with 24 models | VOICE, CHORD, ARP, OSC, LPG, MOD, FX |
+| [VOCAL](./engines.mdx#engine-vocal) | A singer that sings words | VOICE, CHORD, ARP, SING, LYRIC, AMP, FX |
+| [WAVE](./engines.mdx#engine-wave) | Two-oscillator wavetable synth | VOICE, CHORD, ARP, OSC1, OSC2, VCF, ENV, ENV2, LFO, FX |
+| [CHOP](./engines.mdx#engine-chop) | One sample cut into slices, one slice per pad | VOICE, SAMPLE, SLICE, FX |
+| [SFONT](./engines.mdx#engine-sfont) | A patch from a SoundFont (.sf2) file | VOICE, CHORD, ARP, TONE, FX |
 
-Pages follow signal flow: **VOICE** (engine and preset) → MIDI effects (**CHORD**, **ARP**) → synth/sampler parameters → track **FX**. When a track has more pages than fit across the bottom bar, `<` and `>` indicators appear with a `page / total` counter on the right. Hold <Key k="CTRL" /> anytime to jump directly to a page using the page map.
+Pages follow signal flow: **VOICE** (engine and preset) → MIDI effects (**CHORD**, **ARP**) → the engine's parameter pages → track **FX**. When a track has more pages than fit across the bottom bar, `<` and `>` indicators appear with a `page / total` counter on the right. Hold <Key k="CTRL" /> anytime to jump directly to a page using the page map. Each engine's own pages are described in [Engines](./engines.mdx).
 
-<Keywords k="instrument, synth, synthesizer, engine, sound, patch, 乐器, 音源" />
+<Keywords k="instrument, synth, synthesizer, engine, sound, patch, nine engines, 乐器, 音源" />
 
 ## VOICE: engine and sound {#instr-voice}
 
-VOICE is the landing page for every engine. It shows the current preset name in large type above a live keyboard (or eight velocity pads on a drum track).
+VOICE is the landing page for every engine. It shows the current preset name in large type above a live keyboard (eight velocity pads on a drum track, the sample and its slices on a CHOP track).
 
 <Shot name="instr-voice">
   <Mark at="cell:1,1">ENGINE: switch synth engine</Mark>
@@ -30,17 +35,18 @@ VOICE is the landing page for every engine. It shows the current preset name in 
   <KeyMark keys="ADD SUB">Previous / next preset</KeyMark>
   <KeyMark keys="OK">Open preset browser</KeyMark>
   <KeyMark keys="G1 G2">ENGINE and PRESET</KeyMark>
-  <Caption>INSTR VOICE page on T2 (Juno).</Caption>
+  <Caption>INSTR VOICE page on T2 (HERA).</Caption>
 </Shot>
 
 - Press <Key k="ADD" /> or <Key k="SUB" /> to load the previous or next preset directly (ADD moves up the list, matching the browser). Hold <Key k="FN" /> with <Key k="ADD" /> / <Key k="SUB" /> to jump 10 presets at a time.
 - Press <Key k="OK" /> to open the preset browser.
 - You can also access **PRESETS**, **SAVE**, **SAVE AS**, and **ENGINE** from the FN menu on any INSTR page without returning to VOICE (see [Menus by screen](./fn.mdx#fn-menus)).
+- On an SFONT track the second cell is **PATCH** and a third cell, **FONT**, picks the `.sf2` file; on a VOCAL track the third cell, **SINGER**, picks the voice (see [Engines](./engines.mdx)).
 
-Switching a track's engine loads the new engine's default preset and returns to VOICE. Your patterns, chord settings, and arpeggiator settings stay intact.
+Switching a track's engine loads the new engine's default sound and returns to VOICE. Your patterns, chord settings, and arpeggiator settings stay intact.
 
 <Strip>
-  <Step keys="G1" shot="engine-picker" at="cells:2,1-2,4">Tap ENGINE to see all four engines (the active one is labeled `NOW`). Select an engine on the GRID or with <Key k="ADD" /> / <Key k="SUB" /> and <Key k="OK" />, or press <Key k="ESC" /> to keep the current engine.</Step>
+  <Step keys="G1" shot="engine-picker" at="cells:1,1-3,4">Tap ENGINE to see all nine engines on the GRID (the current one has a check mark). Tap an engine's key to switch at once, or press <Key k="ESC" /> to keep the current one (see [Choosing an engine](./engines.mdx#engine-picker)).</Step>
   <Step keys="ADD" shot="instr-voice" at="8,40,200,26">Use <Key k="ADD" /> / <Key k="SUB" /> on VOICE to step through presets without opening the browser.</Step>
 </Strip>
 
@@ -65,22 +71,23 @@ Switching a track's engine loads the new engine's default preset and returns to 
 
 <Strip>
   <Step keys="G2" shot="preset-browser" at="0,13,240,10">Tap PRESET (or press <Key k="OK" /> on VOICE) to open the preset list, with your position and total count at the top right.</Step>
-  <Step keys="FN + F, B, A, S, S, OK" shot="preset-filtered" at="0,13,240,10">Press <Key k="FN+F" /> to filter by name (for example, `BASS`) and press <Key k="OK" /> to show only matching presets.</Step>
-  <Step keys="OK" shot="instr-voice" at="8,40,200,26">Scroll with <Key k="ADD" /> / <Key k="SUB" /> and press <Key k="OK" /> to load.</Step>
+  <Step keys="B, A" shot="preset-search" at="0,13,240,10">Type on the pads and GRID to search: the list filters as you type. <Key k="ADD" /> (del) erases a letter.</Step>
+  <Step keys="FN + ." shot="preset-filtered" at="0,24,240,12">Move with <Key k="FN" /> + <Key k=";" /> / <Key k="." /> (with an empty search, <Key k="ADD" /> / <Key k="SUB" /> too): when the cursor stops, the track plays that sound. Press <Key k="OK" /> to keep it.</Step>
 </Strip>
 
-- Inside the preset list, the pads and GRID do not type, preventing accidental filtering. Always press <Key k="FN+F" /> to start a search, and submit an empty search to restore the full list.
-- Press <Key k="ESC" /> once to clear an active search filter, or again to close the browser.
-- Scroll with <Key k="ADD" /> / <Key k="SUB" /> (or <Key k="FN" /> + <Key k=";" /> / <Key k="." />). Hold <Key k="FN" /> with <Key k="ADD" /> / <Key k="SUB" /> to jump 8 rows at a time.
-- **SAVE** (in the FN menu) overwrites your own user presets directly. If you edited a factory preset, SAVE creates a new numbered user preset automatically (for example, `LEAD I 2`). Use **SAVE AS** to enter a custom name. User presets are stored on the SD card by engine under `CardenzaSynth/Presets/<engine>/`.
+- **Search**: the pads and the GRID's letters, digits, and `-` type straight into the search line, and <Key k="PLAY" /> types a space (it does not start the sequencer here). <Key k="ADD" /> (del) erases while there is a search; the first <Key k="ESC" /> clears the search, the next closes the list.
+- **Listen while you scroll**: <Key k="FN" /> + <Key k=";" /> / <Key k="." /> move the cursor, and so do <Key k="ADD" /> / <Key k="SUB" /> while the search is empty. When it rests for a moment, the sound under it goes onto the track and plays the bottom-left pad's note (a green ▶ marks the row while it sounds). That note skips the arpeggiator and is never recorded. Hold <Key k="FN" /> with <Key k="ADD" /> / <Key k="SUB" /> to jump 8 rows at a time.
+- **Keep or go back**: <Key k="OK" /> keeps the sound on trial. <Key k="ESC" /> (or leaving the list any other way) brings back the track's own sound with all its edits; its row is marked `>`. If the track's own sound has edits, <Key k="OK" /> asks first (`LOAD <sound>?`).
+- **SAVE** (in the FN menu) overwrites your own user presets directly. If you edited a factory preset, SAVE creates a new numbered user preset automatically (for example, `LEAD I 2`). Use **SAVE AS** to enter a custom name. User presets are stored on the SD card by engine under `Apps/CardenzaSynth/Presets/<engine>/` (the folders keep the engines' original names: `DX7` for FM7, `Juno` for HERA, `Sampler` for SAMPLE, `Plaits` for MACRO).
+- The sample browser (SAMPLE and CHOP's FILE) does not type on the pads: press <Key k="FN+F" /> to search there (see [Loading a sample](./sampler.mdx#sampler-load)).
 
-<Keywords k="presets, preset, preset library, browse, search, search sound, find, filter, fn f, save sound, save as, patch library, 音色库" />
+<Keywords k="presets, preset, preset library, browse, search, search sound, find, filter, type to search, audition, listen, try sounds, save sound, save as, patch library, 音色库, 试听" />
 
 ## Parameter pages {#instr-params}
 
 Engine pages (as well as CHORD and ARP) map parameters directly to the 4×4 GRID. Tap a GRID key to focus its parameter, then adjust it with <Key k="ADD" /> / <Key k="SUB" /> (hold to auto-repeat, or hold <Key k="FN" /> for coarse steps). Press <Key k="FN+OK" /> (or choose **RESET** in the FN menu) to restore a parameter's default value. For switches and multi-choice parameters, tapping the focused GRID key again (or pressing <Key k="OK" />) cycles through options.
 
-<Shot name="instr-juno-vcf">
+<Shot name="instr-hera-vcf">
   <Mark at="cell:1,1">Focused parameter (highlighted white)</Mark>
   <Mark at="cell:1,2">RESO</Mark>
   <Mark at="cell:1,3">ENV</Mark>
@@ -90,10 +97,10 @@ Engine pages (as well as CHORD and ARP) map parameters directly to the 4×4 GRID
   <KeyMark keys="G2-G6">Parameters: half lit</KeyMark>
   <KeyMark keys="G7-G16">Empty cells: off</KeyMark>
   <KeyMark keys="ADD SUB">Adjust value</KeyMark>
-  <Caption>Juno VCF page: filter parameters across the top two rows and a live filter curve below.</Caption>
+  <Caption>HERA VCF page: filter parameters across the top two rows and a live filter curve below.</Caption>
 </Shot>
 
-Unused cells below the parameters display live visualizations such as envelopes, filter curves, FM algorithm diagrams, waveforms, or an oscilloscope. See the engine tables below for every parameter's range, options, and default value.
+Unused cells below the parameters display live visualizations such as envelopes, filter curves, FM algorithm diagrams, waveforms, or an oscilloscope. Every engine's parameters, with their ranges, options, and defaults, are listed in [Engines](./engines.mdx).
 
 **Quick value picking**: Hold any parameter cell on the GRID and the 32 pads temporarily map across that parameter's range (or options), with the current value fully lit. Tap any pad to jump straight to that value, then release the GRID key to return the pads to normal playing. A quick tap still just selects the parameter.
 
@@ -101,7 +108,7 @@ Unused cells below the parameters display live visualizations such as envelopes,
 
 ## CHORD and ARP pages {#instr-midifx}
 
-Right after VOICE, every melodic track has its own **CHORD** page (single-key chords) and **ARP** page (arpeggiator). Both belong to the track rather than the preset, so they stay active when you change sounds or engines and are saved with the project. Drum tracks do not have CHORD or ARP pages. For full details, see [Chords](./play.mdx#play-chords) and [Arpeggiator](./play.mdx#play-arp).
+Right after VOICE, every melodic track has its own **CHORD** page (single-key chords) and **ARP** page (arpeggiator). Both belong to the track rather than the preset, so they stay active when you change sounds or engines and are saved with the project. DRUMS and CHOP tracks do not have CHORD or ARP pages: their pads are drums and slices. For full details, see [Chords](./play.mdx#play-chords) and [Arpeggiator](./play.mdx#play-arp).
 
 <Strip>
   <Step keys="hold CTRL + G2" shot="instr-chord" at="cells:1,1-1,2">CHORD sets chord mode and voicing, and previews both the root chord and every diatonic triad in the current scale.</Step>
@@ -114,82 +121,18 @@ Right after VOICE, every melodic track has its own **CHORD** page (single-key ch
 
 The final page of every engine is **FX**:
 
-<Shot name="instr-juno-fx">
+<Shot name="instr-hera-fx">
   <Mark at="cell:1,1">DRIVE: soft saturation</Mark>
   <Mark at="cell:1,2">CRUSH: bit and sample-rate reduction</Mark>
   <Mark at="cell:1,3">FILTER: DJ low-pass / high-pass filter</Mark>
   <Mark at="cell:1,4">RESO: filter resonance</Mark>
-  <Mark at="cell:2,1">CHORUS</Mark>
+  <Mark at="cell:2,1">CHORUS (stereo)</Mark>
   <Mark at="cell:2,2">DELAY send</Mark>
   <Mark at="cell:2,3">REVERB send</Mark>
   <Mark at="cells:3,1-4,4">Signal chain: IN → ... → OUT</Mark>
   <Caption>Track FX page and live signal-chain diagram.</Caption>
 </Shot>
 
-Track effects are part of the sound and save with both presets and projects. See [Effects](./effects.mdx) for signal routing and parameter details.
+Track effects are part of the sound and save with both presets and projects. The track stays mono up to its CHORUS, which spreads it across both sides; the track's place left to right is its pan on [MIX](./tape.mdx#tape-mix). See [Effects](./effects.mdx) for signal routing and parameter details.
 
 <Keywords k="fx, effects, drive, distortion, saturation, bitcrush, filter, chorus, delay, reverb, 效果" />
-
-## DRUMS {#engine-drums}
-
-An 808-style kit with eight voices (kick, snare, closed hat, open hat, clap, tom, cowbell, and maracas), mapped one drum per pad column. The **KIT** page controls each drum's individual level and the overall kit master level.
-
-<Shot name="instr-drums-kit">
-  <Mark at="cells:1,1-2,4">Individual drum levels</Mark>
-  <Mark at="cell:3,1">MASTER level</Mark>
-  <Mark at="cells:3,2-4,4">Pad indicators (flash on hit)</Mark>
-  <Caption>DRUMS KIT page with all eight drum levels and live pad meters.</Caption>
-</Shot>
-
-<Ref engine="DRUMS" />
-
-<Keywords k="drums, drum machine, kit, 808, kick level, snare level, 鼓机" />
-
-## JUNO analog synth {#engine-juno}
-
-Classic Juno-style subtractive synthesis: DCO oscillator → VCF filter → VCA envelope, plus an LFO and chorus.
-
-<Strip>
-  <Step keys="hold CTRL + G4" shot="instr-juno-dco" at="cells:3,1-4,4">**DCO**: RANGE, SAW, PULSE, PWM, PW SRC, SUB, NOISE, and LFO modulation with a live oscilloscope.</Step>
-  <Step keys="CTRL" shot="instr-juno-vcf" at="cells:3,1-4,4">**VCF**: CUTOFF, RESO, ENV, POL, LFO, and KBD tracking with a filter curve display.</Step>
-  <Step keys="CTRL" shot="instr-juno-env" at="cells:3,1-4,4">**ENV**: ADSR envelope, VCA mode (ENV or GATE), and LEVEL with an envelope curve.</Step>
-  <Step keys="CTRL" shot="instr-juno-lfo" at="cells:3,1-4,4">**LFO**: RATE and DELAY (fade-in time) with a waveform preview.</Step>
-</Strip>
-
-Chorus I/II settings embedded in Juno presets map directly to the **CHORUS** parameter on the track's FX page.
-
-<Ref engine="JUNO" />
-
-<Keywords k="juno, analog, subtractive, oscillator, dco, vcf, filter, juno filter, envelope, adsr, lfo, pwm" />
-
-## DX7 FM synth {#engine-dx7}
-
-Six-operator FM synthesis supporting classic DX7 patches:
-
-<Strip>
-  <Step keys="hold CTRL + G4" shot="instr-dx7-algo" at="cells:3,1-4,4">**ALGO**: 32 FM algorithms, feedback, and transpose with an algorithm routing diagram.</Step>
-  <Step keys="CTRL" shot="instr-dx7-levels" at="cells:3,1-4,4">**LEVELS**: output levels for all six operators. Solid bars are audible carriers; dithered bars are modulators.</Step>
-  <Step keys="CTRL" shot="instr-dx7-op1" at="cell:2,3">**OP1–OP6**: OUT, CRS, FINE, DTN, MODE, AMOD, 4-stage R1–R4 / L1–L4 envelope, and a CAR/MOD badge.</Step>
-  <Step keys="hold CTRL + G12" shot="instr-dx7-lfo" at="cells:3,1-4,4">**LFO**: SPEED, WAVE, PMD, AMD, and P SENS with a waveform preview.</Step>
-</Strip>
-
-<Ref engine="DX7" />
-
-<Keywords k="dx7, fm, frequency modulation, operator, algorithm, electric piano, epiano, yamaha" />
-
-## SAMPLER {#engine-sampler}
-
-Plays WAV audio files loaded from the SD card or recorded through the built-in microphone. The **SAMPLE** page handles file loading, recording, start/end trimming, root note, tuning, looping, and gain alongside a waveform view. **TONE** provides filter, attack/release envelope, and level controls. See [Sampling](./sampler.mdx) for the full workflow.
-
-<Shot name="instr-sampler-sample">
-  <Mark at="cell:1,1">FILE: browse samples</Mark>
-  <Mark at="cell:1,2">REC: record from mic</Mark>
-  <Mark at="cell:1,3">START trim point</Mark>
-  <Mark at="cell:1,4">END trim point</Mark>
-  <Mark at="cells:2,1-2,4">ROOT, TUNE, LOOP, GAIN</Mark>
-  <Caption>SAMPLER SAMPLE page before loading a file.</Caption>
-</Shot>
-
-<Ref engine="SAMPLER" />
-
-<Keywords k="sampler, sample, wav, waveform, trim, loop, 采样器" />

@@ -1,0 +1,268 @@
+---
+sidebar_position: 7
+---
+
+# 音源引擎
+
+每条轨道弹九种引擎中的一种，在 <Scene name="INSTR" /> 的 VOICE 页用 **ENGINE** 选择；新工程是 <Track n="1" /> DRUMS、<Track n="2" /> HERA、<Track n="3" /> FM7、<Track n="4" /> SAMPLE。任何轨道都可以换成任何引擎，两条轨道也可以用同一种。
+
+| 引擎 | 是什么 | 演奏区 | 音色 |
+|---|---|---|---|
+| [DRUMS](#engine-drums) | 808 风格鼓机 | 每列一种鼓，四档力度 | 808 Kit |
+| [HERA](#engine-hera) | 模拟复音合成器，以 Juno-106 为蓝本 | 键盘 | 出厂音色和你的音色 |
+| [FM7](#engine-fm7) | 六算子 FM 合成器，以 DX7 为蓝本 | 键盘 | 出厂音色和你的音色 |
+| [SAMPLE](#engine-sampler) | 把一个 WAV 铺满键盘 | 键盘 | 你的采样 |
+| [MACRO](#engine-macro) | 宏振荡器，24 个模型 | 键盘 | 28 个出厂音色 |
+| [VOCAL](#engine-vocal) | 会唱字的歌手 | 键盘（或它的发音表） | 自带歌手和声库 |
+| [WAVE](#engine-wave) | 双振荡器波表合成器 | 键盘 | 16 个出厂音色 |
+| [CHOP](#engine-chop) | 一个采样切成 8 或 16 片 | 一个键一片 | 你的采样 |
+| [SFONT](#engine-sfont) | SoundFont（.sf2）文件里的一个音色 | 键盘 | 你的 `.sf2` 文件里的音色 |
+
+这些是屏幕上的名字：卡上的用户音色文件夹仍用引擎原来的名字（FM7 是 `Presets/DX7`，HERA 是 `Presets/Juno`，SAMPLE 是 `Presets/Sampler`，MACRO 是 `Presets/Plaits`），以前的工程照常打开。带 MACRO、VOCAL、WAVE、CHOP 或 SFONT 轨的工程，0.2.1 和 0.2.2 也能打开，这几条轨在旧版本里是一个替代的声音（见[工程文件与旧版本固件](./projects.mdx#project-formats)）。
+
+<Keywords k="音源引擎, 引擎列表, 合成引擎, 乐器, 九种引擎, 用哪个引擎, engines, engine list, synth engines, instruments" />
+
+## 选择引擎 {#engine-picker}
+
+<Shot name="engine-picker">
+  <Mark at="cells:1,1-1,4">FM7、HERA、SAMPLE、DRUMS</Mark>
+  <Mark at="cells:2,1-2,4">MACRO、VOCAL、WAVE、CHOP</Mark>
+  <Mark at="cell:3,1">SFONT</Mark>
+  <Mark at="cell:1,2">这条轨道现在的引擎（打勾）</Mark>
+  <Mark at="10,96,218,22">光标所在的引擎是什么</Mark>
+  <Caption>T2 上的引擎选择：三排九格。</Caption>
+</Shot>
+
+- 用 VOICE 页的 **ENGINE** 格打开（INSTR 任意页的 FN 菜单里也有 **ENGINE**）。点一格立刻换上，也可以用 <Key k="ADD" /> / <Key k="SUB" /> 移动再按 <Key k="OK" />；<Key k="ESC" /> 保留现在的引擎。
+- 轨道换上新引擎的默认音色并回到 VOICE 页，Pattern、和弦和琶音不变。现在的音色改过参数时会先问一句（`SWITCH TO <引擎>?`）。
+- VOCAL 轨换成别的引擎时，Pattern 里每一步的字会去掉（别的引擎会把它们当成极低的音来弹）。
+
+<Keywords k="引擎选择, 换引擎, 切换引擎, 换合成器, engine picker, choose engine, switch engine, change engine" />
+
+## DRUMS 鼓机 {#engine-drums}
+
+808 风格八声部鼓机（底鼓、军鼓、闭镲、开镲、拍手、通鼓、牛铃、沙锤），演奏区每列一种鼓（见[鼓](./play.mdx#play-drums)）。**KIT** 页调各鼓的音量和鼓组总音量。
+
+<Shot name="instr-drums-kit">
+  <Mark at="cells:1,1-2,4">八个鼓声部的独立音量</Mark>
+  <Mark at="cell:3,1">MASTER 鼓组总音量</Mark>
+  <Mark at="cells:3,2-4,4">鼓垫状态（触发时点亮）</Mark>
+  <Caption>DRUMS KIT 页面：各鼓声部音量及右下角实时鼓垫指示。</Caption>
+</Shot>
+
+<Ref engine="DRUMS" />
+
+<Keywords k="鼓机, 鼓组, 808, 底鼓音量, drums, drum machine, kit, kick level" />
+
+## HERA 模拟合成器 {#engine-hera}
+
+以 Juno-106 为蓝本的减法合成：DCO 振荡器 → VCF 滤波器 → VCA 包络，另有 LFO 和合唱。
+
+<Strip>
+  <Step keys="hold CTRL + G4" shot="instr-hera-dco" at="cells:3,1-4,4">**DCO**：RANGE、SAW、PULSE、PWM、PW SRC、SUB、NOISE、LFO 调制，附实时示波器。</Step>
+  <Step keys="CTRL" shot="instr-hera-vcf" at="cells:3,1-4,4">**VCF**：CUTOFF、RESO、ENV、POL、LFO、KBD 键位跟踪，附滤波曲线。</Step>
+  <Step keys="CTRL" shot="instr-hera-env" at="cells:3,1-4,4">**ENV**：ADSR 包络、VCA 模式（ENV / GATE）、LEVEL，附包络曲线。</Step>
+  <Step keys="CTRL" shot="instr-hera-lfo" at="cells:3,1-4,4">**LFO**：RATE 速率与 DELAY 延迟渐入，附波形预览。</Step>
+</Strip>
+
+HERA 音色自带的 Chorus I / II 映射到轨道 FX 页的 **CHORUS**。
+
+<Ref engine="HERA" />
+
+<Keywords k="hera, juno, juno-106, 模拟, 减法合成, 振荡器, 滤波器, 包络, analog, subtractive, oscillator, dco, vcf, envelope, adsr, lfo" />
+
+## FM7 FM 合成器 {#engine-fm7}
+
+以 DX7 为蓝本的六算子调频合成，能弹 DX7 的音色：
+
+<Strip>
+  <Step keys="hold CTRL + G4" shot="instr-fm7-algo" at="cells:3,1-4,4">**ALGO**：32 种 FM 算法、反馈（Feedback）与移调，附算法拓扑图。</Step>
+  <Step keys="CTRL" shot="instr-fm7-levels" at="cells:3,1-4,4">**LEVELS**：六个算子的输出电平。实心柱为直接输出声音的载波，点阵柱为调制器。</Step>
+  <Step keys="CTRL" shot="instr-fm7-op1" at="cell:2,3">**OP1–OP6**：OUT、CRS、FINE、DTN、MODE、AMOD、四段 R1–R4 / L1–L4 包络，以及 CAR / MOD 标识。</Step>
+  <Step keys="hold CTRL + G12" shot="instr-fm7-lfo" at="cells:3,1-4,4">**LFO**：SPEED、WAVE、PMD、AMD、P SENS，附波形预览。</Step>
+</Strip>
+
+<Ref engine="FM7" />
+
+<Keywords k="fm7, dx7, fm, 调频合成, 算子, 算法, 电钢琴, operator, algorithm, frequency modulation, epiano" />
+
+## SAMPLE 采样器 {#engine-sampler}
+
+播放 SD 卡上的 WAV 或内置麦克风录的采样，按音高铺满键盘。**SAMPLE** 页载入、录音、裁剪，设置根音、微调、循环和增益，并显示波形；**TONE** 页是滤波、起音 / 释音和电平。完整流程见[采样](./sampler.mdx)。
+
+<Shot name="instr-sampler-sample">
+  <Mark at="cell:1,1">FILE：浏览采样</Mark>
+  <Mark at="cell:1,2">REC：麦克风录音</Mark>
+  <Mark at="cell:1,3">START 起点</Mark>
+  <Mark at="cell:1,4">END 终点</Mark>
+  <Mark at="cells:2,1-2,4">ROOT、TUNE、LOOP、GAIN</Mark>
+  <Caption>还没有载入文件时，SAMPLE 引擎的 SAMPLE 页。</Caption>
+</Shot>
+
+<Ref engine="SAMPLE" />
+
+<Keywords k="采样器, 采样, wav, 波形, 裁剪, 循环, sampler, sample, waveform, trim, loop" />
+
+## MACRO 宏振荡器 {#engine-macro}
+
+一个宏振荡器，24 个声音模型：经典波形和 FM、波表、和弦、语音、噪声，以及弦、共鸣体和鼓的物理建模。**MACRO** 用的是 Emilie Gillet 的 Plaits 代码（MIT 许可），原样引入。
+
+<Shot name="instr-macro-osc">
+  <Mark at="cell:1,1">MODEL（24 个模型）</Mark>
+  <Mark at="cells:1,2-1,4">HARM、TIMBRE、MORPH</Mark>
+  <Mark at="cells:2,1-2,3">AUX 混合、TUNE、LEVEL</Mark>
+  <Mark at="10,68,166,10">这个模型是什么</Mark>
+  <Mark at="10,80,218,32">三个宏参数在这个模型里各管什么</Mark>
+  <Mark at="176,68,52,10">这条轨道拿到的声部数</Mark>
+  <Caption>ANALOG 模型的 MACRO OSC 页：HARM 是失谐，TIMBRE 管方波，MORPH 管锯齿波。</Caption>
+</Shot>
+
+- **OSC**：**MODEL** 选模型（按住这一格，24 个模型铺在演奏区前 24 个键上）。**HARM**、**TIMBRE**、**MORPH** 在每个模型里管不同的东西，页面上写着各管什么。**AUX** 混入模型的第二路输出（0 只有 OUT，127 只有 AUX），**TUNE** ±24 半音。
+- **LPG**：塑造每个音的低通门。**ENV GATE** 按住键时开着，松开后按 **DECAY** 关上（**ATTACK** 最长 2 秒）；**PING** 每个音敲一下，长度是 DECAY。**COLOUR** 从滤波器变到纯音量。自带包络的模型（6OP A–C、CHIP、STRING、MODAL、KICK、SNARE、HIHAT）不经过低通门，页面上写明它们怎么收尾。
+- **MOD**：每个音的内部包络（敲一下，长度是 DECAY）对音高、TIMBRE、MORPH 推多少，可正可负。
+- 每轨 4 个声部。MACRO 比别的引擎更吃处理器：同时响的太多时，声部最多的轨道先收掉最轻的已松开的尾音，再收最轻的按住的音，节奏不会乱。
+
+<Strip>
+  <Step keys="hold CTRL + G5" shot="instr-macro-lpg" at="cells:2,1-4,4">**LPG**：ENV（GATE / PING）、ATTACK、DECAY、COLOUR，画成按键长短下的一个音。</Step>
+  <Step keys="CTRL" shot="instr-macro-mod" at="cells:2,1-4,4">**MOD**：PITCH、TIMBRE、MORPH，每一行画出这个量在一个音里怎么走。</Step>
+</Strip>
+
+<Ref engine="MACRO" />
+
+<Keywords k="宏振荡器, 模型, 物理建模, 低通门, 语音合成, macro, plaits, macro oscillator, models, harm, harmonics, timbre, morph, low pass gate, lpg, physical model, speech" />
+
+## VOCAL 歌手 {#engine-vocal}
+
+会唱歌的轨道：每个音唱一个**字**，就是歌手的一个发音（A、I、MI、KU、SA……）。自带的歌手是 **SYNTHETIC VOWELS**（A I U E O M K S MI KU MA KA SA）；声库（`.vocal` 文件，比如从 Famicaloid 转换的）放在 SD 卡的 `Apps/CardenzaSynth/Voices/`，在 VOICE 页的 **SINGER**（或 FN 菜单）里换。换了歌手立刻就唱，不用确认：字是它列表里的位置。
+
+<Strip>
+  <Step keys="hold CTRL + G4" shot="instr-vocal-sing" at="cells:1,1-2,3">**SING**：WORD（轨道的字）、MODE、GLIDE、TUNE、VIBRATO、RATE、DELAY，附音高线。</Step>
+  <Step keys="hold G1" shot="vocal-words" at="content">按住 **WORD** 格，演奏区变成歌手的发音表：按一个键，这个字就是轨道的字，按住期间听得到。</Step>
+</Strip>
+
+- **MODE**：**MONO** 时按着一个音再弹另一个是连音（不换字，音高按 **GLIDE** 滑过去）；**POLY** 唱和弦，最多 4 个声部。
+- **VIBRATO** 是颤音深度（0 为 OFF），**RATE** 是速度，**DELAY** 是音开始多久后颤音进来。**AMP** 页是 LEVEL、ATTACK、RELEASE。
+- 轨道的字：手弹的演奏区（没有歌词时）、录进去的音、琶音器和没有字的 step 都唱它。它属于轨道和工程，不随音色变。
+
+<Ref engine="VOCAL" />
+
+<Keywords k="唱歌, 歌手, 人声, 声库, 发音, 元音, vocal, singer, sing, voice, words, vowels, voice pack, famicaloid, vocaloid" />
+
+### 每一步的字 {#vocal-words}
+
+每一步都可以唱自己的字。VOCAL 轨的音符页多一个编辑项 **WORD**，排在 NOTE 后面（选中 step 后按一下 <Key k="OK" />）。
+
+<Strip>
+  <Step keys="G1, OK" shot="seq-vocal-word" at="content">选中一步，按 <Key k="OK" />：在 WORD 项上演奏区就是发音表。按一个字，再点下一步、按它的字：点 step、按字、点 step、按字。</Step>
+  <Step keys="ESC" shot="seq-vocal-roll" at="28,15,200,10">字写在 ROLL 里它那一步的上方（STEP 视图里写在步号下面）。</Step>
+</Strip>
+
+- <Key k="ADD" /> / <Key k="SUB" /> 也能一个一个换字（没有字，然后是歌手的各个字；<Key k="FN" /> 一次一页 32 个）。没有字的步唱轨道自己的字（底行写 `TRACK'S <字>`）。
+- 没有音符的步上的字，会把前面还按着的音换成这个字。一步里的每一下连击（HITS）都唱这一步的字。
+- 复制、粘贴只把字带到别的 VOCAL 轨上。
+
+<Keywords k="字, 每一步的字, 写歌词, 唱字, word lane, step word, lyrics on steps, sing words, write lyrics" />
+
+### LYRIC：手弹用的歌词 {#vocal-lyric}
+
+<Shot name="instr-vocal-lyric">
+  <Mark at="10,14,218,12">歌词：GRID 一个键一个字，下一个要唱的字绿框</Mark>
+  <Mark at="10,26,60,9">+：新字加在这里</Mark>
+  <Mark at="10,66,218,28">演奏区上的发音表</Mark>
+  <Caption>有四个字的 INSTR LYRIC：MI KU MA SA。</Caption>
+</Shot>
+
+**LYRIC** 页最多放 16 个字，手弹的键一个键唱一个字，按顺序往下走（一个和弦唱同一个字），唱完最后一个回到第一个。它是演奏用的：音序器、录进去的音、琶音器和 USB MIDI 都不用它。
+
+- 按演奏区的键，把这个字加到最后（满 16 个提示 `LYRIC FULL`）。按住 GRID 上某个字再按演奏区，换掉这个字。单击一个字的键，下一个键从这个字唱起。
+- FN 菜单：**RESTART**（回到第一个字，VOCAL 轨的每个 INSTR 页都有）、**DELETE**（删掉最后一个字）、**CLEAR**（清空，需确认）。
+- 有歌词时 SING 页的 WORD 显示 `LYRIC`，VOICE 页写 `LYRIC n`。歌词随工程保存，唱到第几个字不保存。
+
+<Keywords k="歌词, 演奏歌词, 按顺序唱, 手弹唱字, lyric, lyrics, words in turn, perform words, sing by hand" />
+
+## WAVE 波表合成器 {#engine-wave}
+
+两个振荡器，用五张波表（111、BRAIDS、PPG、SIN-SAW、VIRAL：**POS** 在 64 个波形之间扫）或经典波形（SAW、PULSE、TRI、SINE），一个滤波器、两个包络和一个 LFO。每轨 6 个声部，换成 WAVE 时是 PPG Sweep。
+
+<Shot name="instr-wave-osc1">
+  <Mark at="cell:1,1">WAVE：波表或波形</Mark>
+  <Mark at="cell:1,2">POS：在波表里的位置</Mark>
+  <Mark at="cells:1,3-1,4">POS ENV、POS LFO</Mark>
+  <Mark at="cells:2,1-2,3">OCTAVE、UNISON、SPREAD</Mark>
+  <Mark at="10,70,218,40">POS 处波形的两个周期</Mark>
+  <Mark at="10,112,218,6">POS 刻度：第二包络和 LFO 把它推到哪</Mark>
+  <Caption>PPG 波表的 WAVE OSC1，第 6 / 64 个周期。</Caption>
+</Shot>
+
+- **OSC1**：WAVE、POS（PULSE 时是脉宽）、POS ENV 和 POS LFO（第二包络和 LFO 推动两个振荡器的 POS）、OCTAVE、**UNISON** 叠 1–7 份、SPREAD 是它们之间的失谐。
+- **OSC2**：WAVE（或 OFF）、POS、TUNE ±24 半音、FINE ±50 音分，以及两个振荡器之间的 **MIX**。
+- **VCF**：TYPE（LP24、LP12、BP、HP）、CUTOFF、RESO、KBD、ENV 2 和 LFO 的量。**ENV** 是音量包络和 LEVEL。**ENV2** 是第二包络和它对 POS、滤波的量。**LFO**：RATE（0.1–20 Hz）、DELAY、WAVE（TRI、SINE、SAW、SQR）和它对音高、POS、滤波的量。
+
+<Strip>
+  <Step keys="hold CTRL + G6" shot="instr-wave-vcf" at="cells:3,1-4,4">**VCF**：曲线跟着 TYPE 变。</Step>
+  <Step keys="hold CTRL + G8" shot="instr-wave-env2" at="cells:2,1-2,2">**ENV2**：> POS 和 > VCF 就是 POS ENV 和 ENV 2 那两个量。</Step>
+  <Step keys="CTRL" shot="instr-wave-lfo" at="cells:1,4-2,2">**LFO**：> PITCH（颤音）、> POS、> VCF。</Step>
+</Strip>
+
+<Ref engine="WAVE" />
+
+<Keywords k="波表, 波表合成, 齐奏, 失谐, wave, wavetable, wavetables, ppg, braids, unison, supersaw, detune" />
+
+## CHOP 切片 {#engine-chop}
+
+一个采样切成 16 片（或 8 片），一个键弹一片，按原速播放：适合碎拍和 loop。在 **SAMPLE** 页的 **FILE** 载入文件（和 SAMPLE 引擎同一个采样浏览），或用 **REC** 录一段。
+
+<Shot name="instr-chop-voice">
+  <Mark at="8,40,200,26">音色名</Mark>
+  <Mark at="8,66,140,8">文件和时长</Mark>
+  <Mark at="10,76,218,8">切片编号（最后弹的那片高亮）</Mark>
+  <Mark at="10,84,218,36">整个文件，切成片</Mark>
+  <Caption>CHOP VOICE：DRUM LOOP.WAV 切成 16 片。</Caption>
+</Shot>
+
+- **演奏区**：16 片时，演奏区中间四列是 4×4 的切片键（片 1 在左上，力度是键盘的 VELO）；8 片时像鼓轨，一列一片、四档力度（见[切片](./play.mdx#play-slices)）。没有 CHORD 和 ARP 页。
+- 一片松键后也会播到它的终点，再按一次从头开始。**VOICES**（1–3）是同时响几片：多出来的一片会把最老的那片短暂淡出切掉，切换没有咔声。
+- **SAMPLE** 页：FILE、REC、SLICES（8 / 16）、VOICES、GAIN，附整个文件和切片。
+- **EVEN**（FN 菜单，需确认）把片 1 的起点到最后一片的终点之间重新等分：先把这两个点移到长文件里的某一小节，再按 EVEN。
+- **录音**：录音画面和 SAMPLE 的一样，但录下的 take 整段保留（`WHOLE TAKE`、`SLICED AFTER SAVE`）；**SAVE** 之后它就是这条轨的采样，按现有的切片点切开。
+
+<Strip>
+  <Step keys="hold CTRL + G3" shot="instr-chop-slice" at="cells:1,1-2,1">**SLICE**：最后弹的那一片的 START、END、FADE（结尾淡出）、CUTOFF（低通）和 MUTE 静音组，放大显示。</Step>
+  <Step keys="hold FN" shot="fn-menu-chop" at="cell:3,2">FN 菜单：SAMPLES、**EVEN**、RECORD。</Step>
+  <Step keys="ESC" shot="seq-chop" at="10,14,96,108">在 <Scene name="SEQ" /> 里切片轨打开的是 **SLICES**：每片一行。按住一片的键再点 step。</Step>
+</Strip>
+
+- 同一个 **MUTE** 组（G1–G8）的片互相切断，就像闭镲切断开镲。把 START 或 END 推到下一个点时会带着它走：片与片不会重叠或交换。
+- 在 SEQ 里按住一片的键再按 <Key k="ADD" /> / <Key k="SUB" />，这一击换到下一片 / 上一片（见[选择与编辑](./seq.mdx#seq-edit)）。
+
+<Ref engine="CHOP" />
+
+<Keywords k="切片, 切片采样, 碎拍, 等分, 静音组, chop, slice, slices, slicer, breakbeat, break, loop, cut sample, even, mute group" />
+
+## SFONT SoundFont 播放器 {#engine-sfont}
+
+弹 SoundFont 文件里的一个音色（乐器）。把 `.sf2` 文件放进 SD 卡的 `Apps/CardenzaSynth/SoundFonts/`；轨道换成 SFONT 时自动用这里的第一个文件。
+
+<Shot name="instr-sfont-voice">
+  <Mark at="cell:1,1">ENGINE</Mark>
+  <Mark at="cell:1,2">PATCH：文件里的音色</Mark>
+  <Mark at="cell:1,3">FONT：选 .sf2 文件</Mark>
+  <Mark at="8,40,220,26">音色名</Mark>
+  <Mark at="8,66,120,8">文件名（读音色时闪 LOADING）</Mark>
+  <Caption>SFONT VOICE：弹 SKETCH.sf2 里的 Piano Sketch。</Caption>
+</Shot>
+
+<Strip>
+  <Step keys="G2" shot="sfont-patches" at="0,24,240,12">**PATCH**（或 <Key k="OK" />）：文件里的音色，按 bank 和 program 排（`000:004`），最后是 NO SOUND。和音色列表一样，滚动就能试听。</Step>
+  <Step keys="G3" shot="sfont-fonts" at="0,24,240,12">**FONT**（FN 菜单里也有）：卡上的 `.sf2` 文件。新文件里有同样的 bank 和 program 时继续用它。</Step>
+  <Step keys="hold CTRL + G4" shot="instr-sfont-tone" at="cells:1,1-2,4">**TONE** 加在音色上：CUTOFF（OPEN 不动音色的滤波）、RESO、ATTACK 和 RELEASE（±）、TUNE、FINE、LEVEL、VELO。</Step>
+</Strip>
+
+- **读取**：音色在后台读，读完之前原来的音色照常响（VOICE 页闪 `LOADING`）。文件不在时轨道保留原来的声音并说明原因（`T2 FONT MISSING`）；音色太大、内存放不下时提示需要多少（`PATCH TOO BIG 600K`）。一条轨最多 512 KB，整个读进内存，不边读边播。几条轨弹同一个音色时共用一份。
+- **电平**：每个音色读进来时自动和出厂音色拉平（太响的压下来，太轻的最多抬 12 dB），TONE 的 LEVEL 再手动调。**VELO** 127 是音色原来的力度响应，0 每个音都一样响。
+- 每轨 8 个声部，一个键最多 2 层。立体声采样只用一边：轨道是单声道，靠声像摆位。鼓组（bank 128）当键盘弹。
+- 你的 SFONT 音色（SAVE / SAVE AS）记的是 bank、program 和 TONE，不记文件。工程记着文件名：卡上没有这个文件时见[缺少的文件](./projects.mdx#project-missing)。
+
+<Ref engine="SFONT" />
+
+<Keywords k="音色库文件, sf2 音色, soundfont, sound font, sf2, .sf2, general midi, gm, patch, bank, program" />

@@ -9,7 +9,8 @@ type Param = {kind?: string; min?: number; max?: number; default?: number; optio
 type Slot = {index: number; label: string; id?: string; action?: string; param?: Param};
 type EnginePage = {tab: string; name: string; slots: Slot[]};
 type Dump = {
-  engines: {engine: string; track: number; preset: string; pages: EnginePage[]}[];
+  // track: the default track that starts with the engine (1-4), 0 when none does.
+  engines: {engine: string; kind: number; track: number; preset: string; pages: EnginePage[]}[];
   scenes: Record<string, {tab: string}[]>;
   settingsPages: EnginePage[];
   fnQuick: {up: string; down: string; id: string; label: string}[];
@@ -19,12 +20,12 @@ const DUMP = dump as unknown as Dump;
 
 const T = {
   zh: {slot: 'GRID 位置', param: '参数', range: '范围', default: '默认', options: '选项', row: '行', col: '列', engine: '音源',
-    track: '默认轨道', preset: '默认音色', key: '键', does: '作用', toggle: '开 / 关',
-    actions: {engine: '选择音源', preset: '音色浏览', save: '保存音色', 'save-as': '另存音色', 'sample-file': '采样文件', 'sample-record': '录音', 'sample-preview': '试听'} as Record<string, string>,
+    track: '默认轨道', preset: '默认音色', newTrack: '换成这个引擎时', key: '键', does: '作用', toggle: '开 / 关',
+    actions: {engine: '选择音源', preset: '音色浏览', save: '保存音色', 'save-as': '另存音色', 'sample-file': '采样文件', 'sample-record': '录音', 'sample-preview': '试听', 'sound-font': '选 .sf2 文件', 'voice-pack': '选歌手'} as Record<string, string>,
     lists: {scales: '音阶', chords: '和弦', voicings: '转位', layouts: '键盘布局', locks: '音阶锁定', arpModes: 'ARP 模式', arpRates: 'ARP 速度'} as Record<string, string>},
   en: {slot: 'GRID key', param: 'Parameter', range: 'Range', default: 'Default', options: 'Options', row: 'row', col: 'col', engine: 'Engine',
-    track: 'Default track', preset: 'Default sound', key: 'Key', does: 'Does', toggle: 'on / off',
-    actions: {engine: 'Choose engine', preset: 'Browse sounds', save: 'Save sound', 'save-as': 'Save sound as', 'sample-file': 'Sample file', 'sample-record': 'Record', 'sample-preview': 'Preview'} as Record<string, string>,
+    track: 'Default track', preset: 'Default sound', newTrack: 'Sound when chosen', key: 'Key', does: 'Does', toggle: 'on / off',
+    actions: {engine: 'Choose engine', preset: 'Browse sounds', save: 'Save sound', 'save-as': 'Save sound as', 'sample-file': 'Sample file', 'sample-record': 'Record', 'sample-preview': 'Preview', 'sound-font': 'Choose .sf2 file', 'voice-pack': 'Choose singer'} as Record<string, string>,
     lists: {scales: 'Scales', chords: 'Chords', voicings: 'Voicings', layouts: 'Keyboard layouts', locks: 'Scale lock', arpModes: 'Arp modes', arpRates: 'Arp rates'} as Record<string, string>},
 };
 
@@ -72,7 +73,7 @@ function EngineReference({engine, lang}: {engine: string; lang: Lang}) {
   if (!entry) throw new Error(`cardenza: no engine ${engine} in the dump`);
   return (
     <>
-      <p className="cz-ref-meta">{t.engine}: <b>{engine}</b> · {t.track}: T{entry.track} · {t.preset}: {entry.preset}</p>
+      <p className="cz-ref-meta">{t.engine}: <b>{engine}</b>{entry.track || entry.preset ? ' · ' : ''}{entry.track ? <>{t.track}: T{entry.track} · {t.preset}: {entry.preset}</> : entry.preset ? <>{t.newTrack}: {entry.preset}</> : null}</p>
       {entry.pages.map((page) => (
         <React.Fragment key={page.tab}>
           <h4 className="cz-ref-page">{page.tab} <small>{page.name}</small></h4>

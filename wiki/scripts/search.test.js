@@ -19,7 +19,21 @@ const cases = [
   ['音阶锁定', 'zh', 'play-lock'], ['scale', 'en', 'play-scale'], ['电脑键盘', 'zh', 'web-keys'], ['fn面板', 'zh', 'faq-settings'],
   ['sd卡', 'zh', 'storage-card'], ['delete pattern', 'en', 'seq-patterns'], ['换音色', 'zh', 'instr-voice'], ['reverb', 'en', 'fx-sends'],
   ['sequencer', 'en', 'seq'], ['灯为什么全亮', 'zh', 'lights-states'], ['led brightness', 'en', 'lights-ramp'],
-  ['屏幕亮度', 'zh', 'setup-system'], ['usb 连接', 'zh', 'web-usb'], ['connect my cardenza', 'en', 'web-usb'], ['跟着操作', 'zh', 'web-usb'], ['try it live', 'en', 'web'], ['自动保存', 'zh', 'project-session'], ['no sd card', 'en', 'storage-card'], ['日志', 'zh', 'storage-log'], ['next pattern', 'en', 'seq-long'], ['dx7 算法', 'zh', 'engine-dx7'], ['juno filter', 'en', 'engine-juno'], ['采样', 'zh', 'sampler'],
+  ['屏幕亮度', 'zh', 'keys-home'], ['usb 连接', 'zh', 'web-usb'], ['connect my cardenza', 'en', 'web-usb'], ['跟着操作', 'zh', 'web-usb'], ['try it live', 'en', 'web'], ['自动保存', 'zh', 'project-session'], ['no sd card', 'en', 'storage-card'], ['日志', 'zh', 'storage-log'], ['next pattern', 'en', 'seq-long'], ['dx7 算法', 'zh', 'engine-fm7'], ['juno filter', 'en', 'engine-hera'], ['采样', 'zh', 'sampler'],
+  ['hera', 'en', 'engine-hera'], ['fm7', 'en', 'engine-fm7'], ['switch engine', 'en', 'engine-picker'], ['换引擎', 'zh', 'engine-picker'],
+  ['soundfont', 'en', 'engine-sfont'], ['sf2', 'zh', 'engine-sfont'], ['chop', 'en', 'engine-chop'], ['slice', 'en', 'engine-chop'],
+  ['切片', 'zh', 'engine-chop'], ['plaits', 'en', 'engine-macro'], ['宏振荡器', 'zh', 'engine-macro'], ['wavetable', 'en', 'engine-wave'],
+  ['波表', 'zh', 'engine-wave'], ['vocal', 'en', 'engine-vocal'], ['唱歌', 'zh', 'engine-vocal'], ['lyric', 'en', 'vocal-lyric'],
+  ['歌词', 'zh', 'vocal-lyric'], ['step words', 'en', 'vocal-words'],
+  ['pan', 'en', 'tape-pan'], ['声像', 'zh', 'tape-pan'], ['stereo', 'en', 'fx-stereo'], ['立体声', 'zh', 'fx-stereo'],
+  ['mono', 'en', 'fx-stereo'], ['一只耳机', 'zh', 'fx-stereo'], ['单声道', 'zh', 'setup-system'], ['主题', 'zh', 'setup-system'],
+  ['dark mode', 'en', 'setup-system'], ['screenshot', 'en', 'keys-home'], ['截屏', 'zh', 'keys-home'], ['system menu', 'en', 'keys-home'],
+  ['screen brightness', 'en', 'keys-home'], ['按键亮度', 'zh', 'lights-ramp'], ['hits', 'en', 'seq-hits'], ['连击', 'zh', 'seq-hits'],
+  ['edit one note of a chord', 'en', 'seq-pad-notes'], ['改和弦里的一个音', 'zh', 'seq-pad-notes'], ['paste to another track', 'en', 'seq-tools'],
+  ['删除 pattern', 'zh', 'seq-patterns'], ['song or loop', 'en', 'fn-play'], ['slice pads', 'en', 'play-slices'],
+  ['missing files', 'en', 'project-missing'], ['缺少文件', 'zh', 'project-missing'], ['older firmware', 'en', 'faq-old-firmware'],
+  ['旧版本能打开吗', 'zh', 'faq-old-firmware'], ['demo song', 'en', 'start-demo'], ['演示歌曲', 'zh', 'start-demo'],
+  ['rename project', 'en', 'setup-project'], ['mic gain', 'en', 'sampler-record'], ['麦克风增益', 'zh', 'sampler-record'],
 ];
 
 let failed = 0;
