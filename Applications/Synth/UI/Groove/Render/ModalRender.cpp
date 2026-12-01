@@ -185,9 +185,13 @@ void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)
 
 void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
 {
-  // Four to a row, each tile on its GRID key; what the one under the cursor is, and the warning, below.
-  const std::size_t shown = std::min(modal.items.size(), kGridCount - 2 * kGridColumns);
+  // Four to a row, each tile on its GRID key; what the one under the cursor is, and the warning, below:
+  // a row each, or both in the GRID's last row below three rows of tiles.
+  const std::size_t shown = std::min(modal.items.size(), kGridCount - kGridColumns);
   const std::size_t rows = (shown + kGridColumns - 1) / kGridColumns;
+  const bool roomy = rows + 2 <= kRows;
+  const int detailY = Cell(rows, 0).y + (roomy ? 6 : 3);
+  const int warningY = roomy ? Cell(rows + 1, 0).y + 6 : Cell(rows, 0).y + 14;
   for (std::size_t index = 0; index < shown; ++index)
   {
     const Rect cell = Cell(index / kGridColumns, index % kGridColumns);
@@ -204,10 +208,10 @@ void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
   }
   // The tiles' ids are their kinds (Controller::OpenEnginePicker).
   if (modal.cursor < shown)
-    fx::DecodeText(g, Cell(rows, 0).x, Cell(rows, 0).y + 6,
+    fx::DecodeText(g, Cell(rows, 0).x, detailY,
                    EngineDetail(static_cast<synth::SynthEngineKind>(std::atoi(modal.items[modal.cursor].id.c_str()))), kDim, Font::Micro,
                    fx::Progress(animator.Now(), animator.ModalOpenedAt(), 400), static_cast<std::uint32_t>(modal.cursor) + animator.Now() / 50);
-  g.Text(Cell(rows + 1, 0).x, Cell(rows + 1, 0).y + 6, "THE TRACK SOUND IS REPLACED", kFaint);
+  g.Text(Cell(rows, 0).x, warningY, "THE TRACK SOUND IS REPLACED", kFaint);
 }
 
 // SAMPLE RECORD keeps one layout in its three states. Row 0 is what the GRID's top row does: record
@@ -501,6 +505,7 @@ void ModalContent(Gfx& g, const Controller& controller, Animator& animator, cons
     case ModalKind::SampleBrowser: DrawList(g, controller, animator, modal, true); break;
     case ModalKind::SampleOptions: DrawList(g, controller, animator, modal, false); break;
     case ModalKind::FontBrowser: DrawList(g, controller, animator, modal, false); break;
+    case ModalKind::VoiceBrowser: DrawList(g, controller, animator, modal, false); break;
     case ModalKind::EnginePicker: DrawEnginePicker(g, animator, modal); break;
     case ModalKind::SampleRecord: DrawSampleRecord(g, controller); break;
     case ModalKind::Menu: MenuContent(g, controller, animator, 1.0f); break;
@@ -537,6 +542,7 @@ const char* ModalHint(const Controller& controller, const Modal& modal)
     case ModalKind::FontBrowser: return "ENTER LOAD FONT   ESC BACK";
     case ModalKind::SampleBrowser: return "ENTER LOAD  FN+F SEARCH  FN+ENTER EDIT";
     case ModalKind::SampleOptions: return "ENTER CHOOSE   ESC BACK";
+    case ModalKind::VoiceBrowser: return "ENTER SINGS AS   ESC BACK";
     case ModalKind::EnginePicker: return "GRID OR SUB ADD   ENTER SWITCH";
     case ModalKind::Menu: return "GRID RUNS   FN OR ESC CLOSES";
     case ModalKind::Record: return "+- BAR  OK NEW PATTERN  FN+OK MERGE";

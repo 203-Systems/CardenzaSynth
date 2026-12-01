@@ -29,6 +29,8 @@
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Audio/Plaits/PlaitsTrack.h"
 #include "Library/Synth/Core/Engines/Wave/WaveParameters.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalBuiltinPack.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 #include "Library/Synth/Core/SynthStorage.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
@@ -3268,6 +3270,453 @@ void WriteChopWav(const std::string& name, std::size_t frames)
   assert(synth::sampler::WriteMono16Wav((std::filesystem::path(synth::storage::SampleDirectory()) / name).string(), data.data(), frames, 44100));
 }
 
+// A vocal track from end to end: the engine in the picker, its pages, the track's own word and the
+// word table, another singer from the card, a project that keeps all of it, and a step's word on the
+// note page's WORD lane.
+void TestVocal(Harness& h)
+{
+  auto& app = h.App();
+  auto& sequencer = app.Sequencer();
+  std::array<std::int16_t, 256> block{};
+  const auto heard = [&]() { for (int index = 0; index < 4; ++index) synth::audio::RenderFrames(block.data(), block.size()); };
+  const auto sung = [&]() { h.Frames(2); heard(); return static_cast<int>(app.VocalStatus(1).singing); };
+  const Key pad{3, 1}, otherPad{3, 2};  // C3 and D3 on the piano layout
+  // The word table's pads, in the pack's order: A I U E O M K S / MI KU MA KA SA.
+  const auto wordPad = [](std::size_t word) { return Key{word / groove::kPadColumns, groove::kPadFirstColumn + word % groove::kPadColumns}; };
+  constexpr int kA = 0, kI = 1, kMi = 8, kKu = 9, kMa = 10, kSa = 12;
+
+  // The track as a new project has it (the tests before left a chord and an arpeggiator on it): the
+  // piano keyboard, one note a pad, played at once.
+  groove::ProjectUiSettings fresh;
+  fresh.activeTrack = 1;
+  app.Ui().Restore(fresh, h.State().projectName, h.State().dirty);
+  sequencer.SetArpSettings(1, synth::ArpSettings{});
+  sequencer.Stop();
+  // The sixth engine of the picker, on the GRID key under it (the second row's second): the tiles in
+  // kind order, filled one after another.
+  std::string error;
+  assert(app.EngineKind(1) == synth::SynthEngineKind::Juno || app.SwitchEngine(1, synth::SynthEngineKind::Juno, error));
+  GoToScene(h, 1);
+  h.Chord(kTab, Grid(1));
+  while (app.Ui().CurrentPage() != 0) h.Tap(kCtrl);
+  h.Tap(Grid(0));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 9);
+  const std::array<const char*, 9> tiles{{"FM7", "HERA", "SAMPLE", "DRUMS", "MACRO", "VOCAL", "WAVE", "CHOP", "SFONT"}};
+  for (std::size_t index = 0; index < tiles.size(); ++index) assert(h.Modal()->items[index].label == tiles[index]);
+  assert(groove::EngineShortName(synth::SynthEngineKind::Vocal) == "VOCAL" && groove::EngineCode(synth::SynthEngineKind::Vocal) == "VOC" &&
+         groove::EngineDetail(synth::SynthEngineKind::Vocal) == "SINGS WORDS");
+  h.Render();
+  h.Tap(Grid(5));
+  if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  h.Wait(100);
+  assert(h.Modal() == nullptr && app.EngineKind(1) == synth::SynthEngineKind::Vocal);
+  synth::VocalSynthEngine* vocal = synth::VocalSynthEngine::From(app.Engine(1));
+  assert(vocal != nullptr && static_cast<const groove::Controller&>(app.Ui()).ActiveVocal() == vocal &&
+         synth::VocalSynthEngine::From(app.Engine(0)) == nullptr);
+  // Its pages, in signal order, and every one draws.
+  const groove::InstrumentPageList pages = app.Ui().InstrumentPages();
+  const std::array<const char*, 7> tabs{{"VOICE", "CHORD", "ARP", "SING", "LYRIC", "AMP", "FX"}};
+  assert(pages.count == tabs.size());
+  for (std::size_t page = 0; page < pages.count; ++page)
+  {
+    assert(std::string(pages.pages[page].tab) == tabs[page]);
+    h.Chord(kCtrl, Grid(page));
+    h.Wait(200);
+    h.Render();
+  }
+  // The built-in voice, singing its first word; the sequencer knows this track's steps carry words.
+  assert(vocal->BuiltinPack() && std::string(vocal->Pack().Name()) == "Synthetic Vowels" && vocal->Pack().EntryCount() == 13);
+  assert(vocal->Word() == kA && vocal->WordName(kA) == "A" && vocal->WordName(kMi) == "MI" && vocal->WordName(kSa) == "SA" && vocal->WordName(13) == "?");
+  assert(sequencer.TrackWords(1) == 13 && sequencer.TrackWords(0) == 0 && sequencer.TrackWords(2) == 0);
+  assert(app.Engine(1)->CurrentPresetName() == "Plain" && !app.Engine(1)->HasEdits());
+
+  // SING: the pads sing the track's own word, every note anew; a note played over a held one is a slur.
+  GoToInstrumentPage(h, "SING");
+  assert(sung() == -1);
+  h.Down(pad);
+  assert(sung() == kA);
+  h.Render();
+  std::uint32_t onsets = app.VocalStatus(1).onsets;
+  h.Down(otherPad);
+  assert(sung() == kA && app.VocalStatus(1).onsets == onsets);
+  h.Up(otherPad);
+  h.Up(pad);
+  assert(sung() == -1);
+  // WORD is the page's first cell. With the focus on it, ADD / SUB step it through the singer's
+  // pronunciations (FN ten at a time; to the last one, no further), and a tap steps it too and goes
+  // round.
+  h.Tap(Grid(2));
+  h.Tap(Grid(0));
+  assert(app.Ui().InstrumentFocus() == 0 && vocal->Word() == kA);
+  h.Tap(kAdd);
+  assert(vocal->Word() == kI && h.State().dirty);
+  h.Chord(kFn, kAdd);
+  assert(vocal->WordName(vocal->Word()) == "KA");
+  h.Tap(kAdd);
+  h.Tap(kAdd);
+  assert(vocal->Word() == kSa);
+  h.Tap(Grid(0));
+  assert(vocal->Word() == kA);
+  h.Tap(Grid(0));
+  assert(vocal->Word() == kI);
+  h.Tap(kSub);
+  h.Tap(kSub);
+  assert(vocal->Word() == kA);
+
+  // The cell held: the pads are the singer's pronunciations (the word table), and one of them becomes
+  // the track's word, heard as it is chosen.
+  h.Hold(Grid(0), groove::kCellPickMs + 60);
+  assert(app.Ui().WordPickerActive() && app.Ui().WordCellPickerActive() && !app.Ui().StepWordPickerActive() && app.Ui().CellPickerActive());
+  assert(app.Ui().WordPickPageCount() == 1 && app.Ui().WordPickPage() == 0 && app.Ui().WordPickCurrent() == kA);
+  assert(app.Ui().AdjustKeysMean() == groove::AdjustMeaning::None);
+  h.Render();
+  std::array<std::uint8_t, groove::kKeyCount> leds{};
+  app.Ui().ComputeLeds(leds);
+  const auto padLed = [&](std::size_t word) { return leds[groove::KeyIndex(word / groove::kPadColumns, groove::kPadFirstColumn + word % groove::kPadColumns)]; };
+  // The track's word full, the singer's other words half, the pads past its last dark.
+  assert(padLed(kA) == groove::kLedFull && padLed(kMi) == groove::kLedHalf && padLed(kSa) == groove::kLedHalf && padLed(13) == groove::kLedOff);
+  h.Down(wordPad(kMi));
+  assert(vocal->Word() == kMi && app.Ui().IsPadDown(1, groove::kPadFirstColumn) && sung() == kMi);
+  h.Render();
+  h.Up(wordPad(kMi));
+  h.Down(wordPad(31));  // a pad past the pack's last pronunciation: nothing
+  h.Up(wordPad(31));
+  assert(vocal->Word() == kMi);
+  h.Up(Grid(0));
+  assert(!app.Ui().WordPickerActive() && vocal->Word() == kMi && sung() == -1);
+  h.Down(pad);
+  assert(sung() == kMi);
+  h.Up(pad);
+  h.Render();
+  GoToInstrumentPage(h, "AMP");
+  h.Render();
+
+  // Presets are how the voice sounds: loading one leaves the track's word alone, and the word is no
+  // edit of the preset.
+  assert(app.Engine(1)->LoadPreset("vocal.choir") && ParameterValue(app, 1, "voice.mode") == 1);
+  assert(vocal->Word() == kMi && !app.Engine(1)->HasEdits());
+  vocal->SetWord(kKu);
+  assert(!app.Engine(1)->HasEdits());
+  assert(app.Engine(1)->LoadPreset("vocal.plain") && vocal->Word() == kKu);
+
+  // The singer: the built-in voice, and the packs in Voices/ on the card.
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(2));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::VoiceBrowser && h.Modal()->items.size() == 1 && h.Modal()->items[0].marked);
+  h.Render();
+  h.Tap(kEsc);
+  {
+    std::filesystem::create_directories(synth::storage::VoiceDirectory());
+    std::ofstream pack(synth::storage::VoiceDirectory() + "/Test Voice.vocal", std::ios::binary);
+    pack.write(reinterpret_cast<const char*>(synth::vocal::kBuiltinPack.data()), static_cast<std::streamsize>(synth::vocal::kBuiltinPack.size()));
+    std::ofstream bad(synth::storage::VoiceDirectory() + "/Broken.vocal", std::ios::binary);
+    bad.write(reinterpret_cast<const char*>(synth::vocal::kBuiltinPack.data()), 500);
+    std::ofstream other(synth::storage::VoiceDirectory() + "/notes.txt");
+    other << "not a pack";
+  }
+  const auto voices = app.ListVoicePacks();
+  assert(voices.size() == 2 && voices[0] == "Broken.vocal" && voices[1] == "Test Voice.vocal");
+  h.Tap(Grid(2));
+  assert(h.Modal() != nullptr && h.Modal()->items.size() == 3 && h.Modal()->items[2].label == "TEST VOICE");
+  assert(app.Ui().AdjustKeysMean() == groove::AdjustMeaning::List);
+  h.Tap(kSub);
+  h.Tap(kEnter);  // the broken file: refused, and nothing changes
+  assert(vocal->BuiltinPack() && vocal->Word() == kKu && h.State().toast.kind == groove::ToastKind::Error);
+  if (h.Modal() == nullptr) h.Tap(Grid(2));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::VoiceBrowser);
+  while (h.Modal()->cursor != 2) h.Tap(kSub);
+  h.Tap(kEnter);  // another singer, at once: the words are places in its list, so they stay
+  assert(h.Modal() == nullptr && vocal->PackFileName() == "Test Voice.vocal" && !vocal->BuiltinPack());
+  assert(vocal->Word() == kKu && h.State().toast.text == "SINGER SYNTHETIC VOWELS" && sequencer.TrackWords(1) == 13);
+  h.Render();
+  h.Down(pad);
+  assert(sung() == kKu);
+  h.Up(pad);
+  h.Tap(Grid(2));
+  assert(h.Modal() != nullptr && h.Modal()->cursor == 2 && h.Modal()->items[2].marked);
+  h.Tap(kEsc);
+  // The menu names the singer.
+  const groove::MenuItems menu = app.Ui().Menu();
+  assert(menu[8].action == groove::MenuAction::VoicePack && menu[8].detail == "TEST VOICE");
+
+  // SEQ: a step's notes are its pitches; its word is beside them, set on the WORD lane, which OK
+  // reaches right after NOTE.
+  h.Chord(kTab, Grid(1));
+  GoToScene(h, 2);
+  while (app.Ui().CurrentPage() != 0) h.Tap(kCtrl);
+  const std::size_t pattern = sequencer.ActivePattern(1);
+  (void)sequencer.ClearPatternEvents(1, pattern);
+  h.Down(pad);
+  h.Tap(Grid(0));
+  h.Tap(Grid(2));
+  h.Up(pad);
+  assert(h.Seq().steps[0].hasEvents && h.Seq().steps[0].word == -1 && sequencer.StepWord(1, 0) == -1);
+  h.Tap(Grid(0));
+  assert(h.Seq().hasHeldSteps && h.Seq().editLane == synth::SequencerEditLane::Note && !app.Ui().StepWordPickerActive());
+  h.Tap(kEnter);
+  assert(h.Seq().editLane == synth::SequencerEditLane::Word && h.Seq().valueLabel == "WORD --");
+  // On the WORD lane the pads are the word table: the step's word full (none yet), every word half.
+  assert(app.Ui().StepWordPickerActive() && app.Ui().WordPickerActive() && !app.Ui().WordCellPickerActive() && app.Ui().WordPickCurrent() == -1);
+  h.Render();
+  app.Ui().ComputeLeds(leds);
+  assert(padLed(kA) == groove::kLedHalf && padLed(kSa) == groove::kLedHalf && padLed(13) == groove::kLedOff);
+  // A pad gives the step its word, and sings it on the step's note while it is down.
+  std::uint32_t hudAt = h.State().hud.at;
+  h.Down(wordPad(kKu));
+  // The table's title and the footer say it (no pop-up over the pads).
+  assert(sequencer.StepWord(1, 0) == kKu && h.Seq().steps[0].word == kKu && h.Seq().valueLabel == "WORD 10" && h.State().hud.at == hudAt);
+  assert(sung() == kKu && app.Ui().IsPadDown(1, groove::kPadFirstColumn + 1) && h.State().dirty);
+  app.Ui().ComputeLeds(leds);
+  assert(padLed(kKu) == groove::kLedFull && padLed(kA) == groove::kLedHalf);
+  h.Render();
+  h.Up(wordPad(kKu));
+  assert(sung() == -1 && h.Seq().valueLabel == "WORD 10");
+  // The word is no note of the step: the pad wrote none, and the views see the pitch alone.
+  std::array<synth::SynthSequencer::StepNoteView, 8> events{};
+  std::array<std::uint8_t, 8> pitches{};
+  assert(sequencer.StepNoteEvents(1, 0, events) == 1 && events[0].note == 48 && sequencer.StepNotes(0, pitches) == 1 && pitches[0] == 48);
+  assert(h.Seq().steps[0].noteCount == 1 && h.Seq().steps[0].lowestNote == 48 && h.Seq().primaryLowestNote == 48 && h.Seq().noteNames == "C3");
+  // ADD / SUB step it too: below the singer's first word the step has none and sings the track's;
+  // FN goes a page of the table at a time.
+  h.Tap(kAdd);
+  assert(sequencer.StepWord(1, 0) == kMa && h.Seq().valueLabel == "WORD 11");
+  h.Chord(kFn, kSub);
+  assert(sequencer.StepWord(1, 0) == -1 && h.Seq().valueLabel == "WORD --");
+  h.Tap(kSub);
+  assert(sequencer.StepWord(1, 0) == -1);
+  h.Tap(kAdd);
+  assert(sequencer.StepWord(1, 0) == kA && h.Seq().valueLabel == "WORD 1");
+  h.Chord(kFn, kAdd);
+  assert(sequencer.StepWord(1, 0) == kSa);
+  // Another step: the lane stays WORD, so a line is written step, word, step, word. A step without a
+  // note takes a word too.
+  h.Tap(Grid(2));
+  assert(h.Seq().editLane == synth::SequencerEditLane::Word && h.Seq().primaryHeldStep == 2 && h.Seq().heldStepCount == 1 && app.Ui().StepWordPickerActive());
+  h.Down(wordPad(kMi));
+  h.Up(wordPad(kMi));
+  assert(sequencer.StepWord(1, 2) == kMi && sequencer.StepWord(1, 0) == kSa);
+  h.Tap(Grid(5));
+  h.Down(wordPad(kA));
+  h.Up(wordPad(kA));
+  assert(sequencer.StepWord(1, 5) == kA && h.Seq().steps[5].hasEvents && h.Seq().steps[5].noteCount == 0 && sequencer.StepNoteEvents(1, 5, events) == 0);
+  h.Chord(kFn, kSub);
+  assert(sequencer.StepWord(1, 5) == -1 && !h.Seq().steps[5].hasEvents);
+  // The lanes after it, in order, and back to NOTE (the pads are the keyboard again): moving the
+  // notes leaves the word where it is.
+  h.Tap(Grid(0));
+  for (const auto lane : {synth::SequencerEditLane::Length, synth::SequencerEditLane::Velocity, synth::SequencerEditLane::Micro,
+                          synth::SequencerEditLane::Hits, synth::SequencerEditLane::Note})
+  {
+    h.Tap(kEnter);
+    assert(h.Seq().editLane == lane && !app.Ui().StepWordPickerActive());
+    h.Render();
+  }
+  h.Tap(kAdd);
+  h.Chord(kFn, kSub);
+  assert(sequencer.StepNoteEvents(1, 0, events) == 1 && events[0].note == 37 && sequencer.StepWord(1, 0) == kSa);
+  h.Chord(kFn, kSub);
+  h.Chord(kFn, kSub);
+  h.Chord(kFn, kSub);
+  h.Chord(kFn, kSub);
+  assert(sequencer.StepNoteEvents(1, 0, events) == 1 && events[0].note >= synth::vocal::kWordKeyCount && sequencer.StepWord(1, 0) == kSa);
+  h.Tap(kEsc);
+  assert(!h.Seq().hasHeldSteps);
+  // Both views draw the word; stopped, a held step sings its word, and one without sings the track's.
+  h.Render();
+  h.Tap(kEnter);
+  h.Render();
+  h.Tap(kEnter);
+  h.Down(Grid(0));
+  assert(sung() == kSa);
+  h.Up(Grid(0));
+  h.Tap(kEsc);
+  assert(sequencer.SetStepNotes(1, 6, pitches.data(), 1, 100));
+  h.Down(Grid(6));
+  assert(sung() == kKu);
+  h.Up(Grid(6));
+  h.Tap(kEsc);
+  // A track without words has no WORD lane.
+  h.Chord(kTab, Grid(2));
+  assert(sequencer.TrackWords(2) == 0);
+  sequencer.SetEditLane(synth::SequencerEditLane::Word);
+  assert(sequencer.EditLane() == synth::SequencerEditLane::Note);
+  h.Chord(kTab, Grid(1));
+
+  // LYRIC, a performance's words: none at first, and on its page the pads add them, each heard as it
+  // goes in; the GRID is the lyric, a word per key, then a "+".
+  GoToInstrumentPage(h, "LYRIC");
+  assert(vocal->LyricLength() == 0 && app.Ui().LyricPageActive() && app.Ui().WordPickerActive() && !app.Ui().WordCellPickerActive());
+  assert(app.Engine(1)->DescribeParameterValue("voice.word") == "KU" && app.Ui().AdjustKeysMean() == groove::AdjustMeaning::None);
+  h.Render();
+  const auto gridLed = [&](std::size_t index) { return leds[groove::KeyIndex(index / 4, 9 + index % 4)]; };
+  app.Ui().ComputeLeds(leds);
+  assert(padLed(kA) == groove::kLedHalf && padLed(kSa) == groove::kLedHalf && padLed(13) == groove::kLedOff && gridLed(0) == groove::kLedOff);
+  hudAt = h.State().hud.at;
+  for (const int word : {kSa, kMi, kKu})
+  {
+    h.Down(wordPad(static_cast<std::size_t>(word)));
+    assert(sung() == word);
+    h.Up(wordPad(static_cast<std::size_t>(word)));
+  }
+  assert(vocal->LyricLength() == 3 && vocal->LyricWord(0) == kSa && vocal->LyricWord(1) == kMi && vocal->LyricWord(2) == kKu && vocal->LyricWord(3) == -1);
+  assert(h.State().hud.at == hudAt);  // the lyric's cells say it
+  // With a lyric the keys sing it, and WORD says so; the track's word is still what a step without a
+  // word of its own sings.
+  assert(app.Engine(1)->DescribeParameterValue("voice.word") == "LYRIC" && vocal->Word() == kKu);
+  h.Render();
+  app.Ui().ComputeLeds(leds);
+  assert(gridLed(0) == groove::kLedFull && gridLed(1) == groove::kLedHalf && gridLed(2) == groove::kLedHalf && gridLed(3) == groove::kLedOff);
+  assert(padLed(kSa) == groove::kLedHalf && padLed(kKu) == groove::kLedHalf);  // nothing chosen: the pads add
+  // A word's key held: it is the next one sung, and the pads change it (its word full).
+  h.Down(Grid(1));
+  assert(app.Ui().LyricPlaceHeld() == 1 && app.Ui().WordPickCurrent() == kMi && app.Ui().LyricNext() == 1 && !app.Ui().CellPickerActive());
+  app.Ui().ComputeLeds(leds);
+  assert(padLed(kMi) == groove::kLedFull && gridLed(1) == groove::kLedFull && gridLed(0) == groove::kLedHalf);
+  h.Render();
+  h.Down(wordPad(kA));
+  assert(sung() == kA && vocal->LyricWord(1) == kA && vocal->LyricLength() == 3 && h.State().hud.at == hudAt);
+  h.Up(wordPad(kA));
+  h.Up(Grid(1));
+  assert(app.Ui().LyricPlaceHeld() == -1 && vocal->LyricLength() == 3);
+  // The "+" only says where the pads add; the keys after it do nothing.
+  h.Tap(Grid(3));
+  assert(vocal->LyricLength() == 3 && h.State().toast.text == "PADS ADD WORDS");
+  h.Tap(Grid(7));
+  assert(vocal->LyricLength() == 3 && app.Ui().LyricNext() == 1);
+  // RESTART (FN menu) goes back to its first word. Played by hand the keys sing the words in turn,
+  // round again after the last; the track's word and the steps' are left alone.
+  h.Chord(kFn, Grid(9));
+  assert(app.Ui().LyricNext() == 0 && h.State().hud.label == "NEXT 1" && h.State().hud.value == "SA");
+  GoToInstrumentPage(h, "SING");
+  for (const int word : {kSa, kA, kKu, kSa})
+  {
+    h.Down(pad);
+    assert(sung() == word);
+    h.Up(pad);
+    assert(sung() == -1);
+  }
+  assert(app.Ui().LyricNext() == 1 && vocal->Word() == kKu && sequencer.StepWord(1, 0) == kSa);
+  h.Render();
+  GoToInstrumentPage(h, "VOICE");
+  h.Render();
+  // Sixteen words at most: one more is refused. DELETE takes the last one out; CLEAR asks first.
+  GoToInstrumentPage(h, "LYRIC");
+  for (std::size_t word = 0; vocal->LyricLength() < synth::kLyricLength; word = (word + 1) % 13)
+  {
+    h.Down(wordPad(word));
+    h.Up(wordPad(word));
+  }
+  h.Down(wordPad(kSa));
+  h.Up(wordPad(kSa));
+  assert(vocal->LyricLength() == synth::kLyricLength && h.State().toast.kind == groove::ToastKind::Error && h.State().toast.text == "LYRIC FULL - 16 WORDS");
+  h.Render();
+  const std::string lastWord = vocal->WordName(vocal->LyricWord(synth::kLyricLength - 1));
+  assert(app.Ui().Menu()[10].action == groove::MenuAction::LyricDelete && app.Ui().Menu()[10].detail == lastWord);
+  h.Chord(kFn, Grid(10));
+  assert(vocal->LyricLength() == synth::kLyricLength - 1 && h.State().hud.label == "DELETE");
+  h.Chord(kFn, Grid(11));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm);
+  h.Tap(kEsc);
+  assert(h.Modal() == nullptr && vocal->LyricLength() == synth::kLyricLength - 1);
+  h.Chord(kFn, Grid(11));
+  h.Tap(kEnter);
+  assert(h.Modal() == nullptr && vocal->LyricLength() == 0 && app.Ui().LyricNext() == 0 && app.Engine(1)->DescribeParameterValue("voice.word") == "KU");
+  {
+    const groove::MenuItems items = app.Ui().Menu();
+    assert(items[9].action == groove::MenuAction::LyricRestart && !items[9].available && items[10].action == groove::MenuAction::LyricDelete && !items[10].available);
+  }
+  h.Render();
+  // Two words for the project. Presets leave them alone, and they are no edit of one.
+  h.Down(wordPad(kKu));
+  h.Up(wordPad(kKu));
+  h.Down(wordPad(kSa));
+  h.Up(wordPad(kSa));
+  assert(app.Engine(1)->LoadPreset("vocal.choir") && vocal->LyricLength() == 2 && !app.Engine(1)->HasEdits());
+  assert(app.Engine(1)->LoadPreset("vocal.plain") && vocal->LyricLength() == 2 && vocal->LyricWord(1) == kSa);
+
+  // A project keeps the track: its engine, its singer's file, its own word, its lyric, its settings
+  // and its steps' words.
+  assert(app.Engine(1)->SetParameterValue("vib.depth", 40));
+  std::string message;
+  assert(app.SaveProject("VOCAL SONG", true, app.Ui().Settings(), message) == groove::SaveResult::Ok);
+  const auto readText = [](const std::string& path) {
+    std::ifstream file(path);
+    return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  };
+  const std::string projectPath = synth::storage::ProjectDirectory() + "/VOCAL SONG.ccproj";
+  const std::string enginePath = synth::storage::ProjectDirectory() + "/VOCAL SONG.ccx";
+  {
+    // The .ccproj holds what older firmware opens: a HERA pad without a file. The vocal track, with its
+    // singer's file, its word and its lyric, is in the engine file.
+    const std::string text = readText(projectPath);
+    assert(text.find("CARDENZA_PROJECT 8\n") == 0 && text.find("\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"Plain\" \"\"\nPARAM 0\n") != std::string::npos);
+    assert(text.find(".vocal") == std::string::npos && text.find("voice.word") == std::string::npos);
+    const std::string engines = readText(enginePath);
+    assert(engines.find("CARDENZA_ENGINES 1\nTRACK 1 6 \"vocal.plain\" \"vocal.plain\" \"Plain\" \"Test Voice.vocal\" ") == 0);
+    assert(engines.find("\"voice.word\" 9\n") != std::string::npos && engines.find("\"word.") == std::string::npos);
+    assert(engines.find("\"lyric.01\" 9\n") != std::string::npos && engines.find("\"lyric.02\" 12\n") != std::string::npos &&
+           engines.find("\"lyric.03\" -1\n") != std::string::npos);
+  }
+  assert(app.SwitchEngine(1, synth::SynthEngineKind::Juno, error) && sequencer.TrackWords(1) == 0);
+  groove::ProjectUiSettings settings;
+  assert(app.LoadProject("VOCAL SONG", settings, message));
+  app.Ui().Restore(settings, "VOCAL SONG");
+  vocal = synth::VocalSynthEngine::From(app.Engine(1));
+  assert(vocal != nullptr && vocal->PackFileName() == "Test Voice.vocal" && vocal->Word() == kKu && ParameterValue(app, 1, "vib.depth") == 40);
+  assert(vocal->LyricLength() == 2 && vocal->LyricWord(0) == kKu && vocal->LyricWord(1) == kSa);
+  assert(sequencer.TrackWords(1) == 13 && sequencer.StepWord(1, 0) == kSa && sequencer.StepWord(1, 2) == kMi && sequencer.StepWord(1, 6) == -1);
+  assert(sequencer.StepNoteEvents(1, 2, events) == 1 && events[0].note == 48);
+  // A project whose singer is not on the card does not load, and nothing changes.
+  std::filesystem::rename(synth::storage::VoiceDirectory() + "/Test Voice.vocal", synth::storage::VoiceDirectory() + "/Away.vocal");
+  assert(app.SwitchEngine(1, synth::SynthEngineKind::Juno, error));
+  assert(!app.LoadProject("VOCAL SONG", settings, message) && message == "VOICE MISSING" && app.EngineKind(1) == synth::SynthEngineKind::Juno);
+  std::filesystem::rename(synth::storage::VoiceDirectory() + "/Away.vocal", synth::storage::VoiceDirectory() + "/Test Voice.vocal");
+  assert(app.LoadProject("VOCAL SONG", settings, message));
+  app.Ui().Restore(settings, "VOCAL SONG");
+  vocal = synth::VocalSynthEngine::From(app.Engine(1));
+  assert(vocal != nullptr && sequencer.StepWord(1, 0) == kSa);
+  // Without the engine file (a firmware without the Vocal engine, or the file lost) the project opens
+  // with its fallback: a HERA pad, no singer, the words left in the steps as notes it does not sound.
+  {
+    const std::string engines = readText(enginePath);
+    std::filesystem::remove(enginePath);
+    assert(app.LoadProject("VOCAL SONG", settings, message));
+    app.Ui().Restore(settings, "VOCAL SONG");
+    assert(app.EngineKind(1) == synth::SynthEngineKind::Juno && synth::VocalSynthEngine::From(app.Engine(1)) == nullptr &&
+           app.Engine(1)->CurrentPresetId() == "juno.a11" && sequencer.TrackWords(1) == 0);
+    assert(sequencer.StepNoteEvents(1, 0, events) == 2);
+    const bool keyThere = (events[0].note == synth::vocal::KeyNoteOfWord(kSa) && events[0].velocity == synth::vocal::KeyVelocityOfWord(kSa)) ||
+                          (events[1].note == synth::vocal::KeyNoteOfWord(kSa) && events[1].velocity == synth::vocal::KeyVelocityOfWord(kSa));
+    assert(keyThere && sequencer.StepNoteEvents(1, 2, events) == 2);
+    std::ofstream(enginePath) << engines;
+    assert(app.LoadProject("VOCAL SONG", settings, message));
+    app.Ui().Restore(settings, "VOCAL SONG");
+    assert(app.EngineKind(1) == synth::SynthEngineKind::Vocal && sequencer.StepWord(1, 0) == kSa && sequencer.TrackWords(1) == 13);
+    vocal = synth::VocalSynthEngine::From(app.Engine(1));
+    assert(vocal != nullptr && vocal->PackFileName() == "Test Voice.vocal" && vocal->LyricLength() == 2);
+  }
+
+  // Back to a Juno, as the tests around this one expect; nothing is left sounding. The steps' words
+  // go with the singer (another engine would play their keys as very low notes), the notes stay.
+  h.Wait(100);
+  heard();
+  assert(app.SwitchEngine(1, synth::SynthEngineKind::Juno, error) && sequencer.TrackWords(1) == 0);
+  {
+    const auto state = sequencer.CaptureState();
+    const std::size_t loaded = sequencer.ActivePattern(1);
+    std::size_t notes = 0;
+    for (const auto& note : state->tracks[1].patterns[loaded].steps[0].notes) notes += note.active;
+    assert(notes == 1 && sequencer.StepNoteEvents(1, 0, events) == 1 && sequencer.StepNoteEvents(1, 2, events) == 1 && events[0].note == 48);
+    (void)sequencer.ClearPatternEvents(1, loaded);
+  }
+  std::filesystem::remove(projectPath);
+  std::filesystem::remove(enginePath);
+  std::filesystem::remove_all(synth::storage::VoiceDirectory());
+  std::filesystem::create_directories(synth::storage::VoiceDirectory());
+  GoToScene(h, 1);
+  h.Chord(kTab, Grid(synth::kDefaultActiveTrack));
+}
+
 // The chop engine on a track: the picker offers it, its pages and pads, the slice the pads pick is the
 // one its SLICE page edits, EVEN, eight slices played as a kit, its own SEQ view (the NOTE lane moves a
 // held slice to the next one), its notes ending, a take recorded on it, and a project keeping all of it
@@ -3295,15 +3744,15 @@ void TestChop(Harness& h)
     app.SetTrackMuted(other, false);
     app.SetTrackSoloed(other, false);
   }
-  // The picker's seventh tile, the third on the GRID's second row (the tiles in kind order: MACRO, kind 5,
-  // and WAVE, kind 7, come before it, SFONT, kind 9, after).
+  // The picker's eighth tile, the last on the GRID's second row (the tiles in kind order: FM7 HERA SAMPLE
+  // DRUMS / MACRO VOCAL WAVE CHOP / SFONT).
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8);
-  assert(h.Modal()->items[6].label == "CHOP");
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 9);
+  assert(h.Modal()->items[7].label == "CHOP");
   h.Render();
-  h.Tap(Grid(6));
+  h.Tap(Grid(7));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
   assert(app.EngineKind(track) == Kind::Chop && h.Modal() == nullptr);
   const auto& ui = app.Ui();
@@ -3570,15 +4019,15 @@ void TestWave(Harness& h)
     }
   };
 
-  // The picker's sixth tile (in kind order: after MACRO, before CHOP and SFONT), the second on the GRID's
-  // second row.
+  // The picker's seventh tile (in kind order: after MACRO and VOCAL, before CHOP and SFONT), the third on
+  // the GRID's second row.
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8);
-  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "WAVE" && h.Modal()->items[6].label == "CHOP" &&
-         h.Modal()->items[7].label == "SFONT");
-  h.Tap(Grid(5));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 9);
+  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "VOCAL" && h.Modal()->items[6].label == "WAVE" &&
+         h.Modal()->items[7].label == "CHOP" && h.Modal()->items[8].label == "SFONT");
+  h.Tap(Grid(6));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
   assert(app.EngineKind(track) == Kind::Wave && h.Modal() == nullptr);
   assert(app.Engine(track)->CurrentPresetId() == "wave.ppg" && app.Engine(track)->CurrentPresetName() == "PPG Sweep");
@@ -4460,13 +4909,13 @@ void TestMacro(Harness& h)
   std::string error;
   assert(app.EngineKind(track) == Kind::Juno || app.SwitchEngine(track, Kind::Juno, error));
 
-  // The picker: eight tiles, MACRO under FM7.
+  // The picker: nine tiles, MACRO under FM7.
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8);
-  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "WAVE" && h.Modal()->items[6].label == "CHOP" &&
-         h.Modal()->items[7].label == "SFONT");
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 9);
+  assert(h.Modal()->items[4].label == "MACRO" && h.Modal()->items[5].label == "VOCAL" && h.Modal()->items[6].label == "WAVE" &&
+         h.Modal()->items[7].label == "CHOP" && h.Modal()->items[8].label == "SFONT");
   h.Render();
   h.Tap(Grid(4));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
@@ -4635,12 +5084,13 @@ void TestEveryParameter(Harness& h)
   };
   // A SoundFont track needs its file on the card.
   PutTestFont();
-  const std::array<std::array<Kind, 4>, 6> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
+  const std::array<std::array<Kind, 4>, 7> rack{{{{Kind::Drums, Kind::Juno, Kind::Dx7, Kind::Sampler}},
                                                  {{Kind::Juno, Kind::Dx7, Kind::Sampler, Kind::Drums}},
                                                  {{Kind::Chop, Kind::Juno, Kind::Chop, Kind::Drums}},
                                                  {{Kind::Plaits, Kind::Drums, Kind::Plaits, Kind::Juno}},
                                                  {{Kind::SoundFont, Kind::Dx7, Kind::SoundFont, Kind::Drums}},
-                                                 {{Kind::Wave, Kind::Wave, Kind::Drums, Kind::Wave}}}};
+                                                 {{Kind::Wave, Kind::Wave, Kind::Drums, Kind::Wave}},
+                                                 {{Kind::Vocal, Kind::Drums, Kind::Juno, Kind::Vocal}}}};
   struct Walk { groove::Scene scene; std::size_t track; };
   const std::array<Walk, 10> walks{{{groove::Scene::Tape, 0},
                                     {groove::Scene::Instrument, 0}, {groove::Scene::Instrument, 1},
@@ -4768,18 +5218,19 @@ void TestSoundFont(Harness& h)
   std::filesystem::remove_all(folder);
   std::filesystem::create_directories(folder);
 
-  // The eighth engine of the picker (the tiles in kind order: FM7 HERA SAMPLE DRUMS / MACRO WAVE CHOP
-  // SFONT), on the GRID key under it. With no file on the card the track is silent and says where the
-  // files go.
+  // The ninth engine of the picker (the tiles in kind order: FM7 HERA SAMPLE DRUMS / MACRO VOCAL WAVE
+  // CHOP / SFONT), alone on the GRID's third row, on the key under it. With no file on the card the track
+  // is silent and says where the files go.
   assert(app.EngineKind(track) == Kind::Juno || app.SwitchEngine(track, Kind::Juno, error));
   h.Chord(kTab, Grid(track));
   GoToInstrumentPage(h, "VOICE");
   h.Tap(Grid(0));
-  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 8 && h.Modal()->items[7].label == "SFONT");
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && h.Modal()->items.size() == 9 && h.Modal()->items[8].label == "SFONT");
   h.Render();
   app.UpdateLeds();
-  assert(Device::LED::Brightness(1, 12) != 0 && Device::LED::Brightness(2, 9) == 0);
-  h.Tap(Grid(7));
+  assert(Device::LED::Brightness(1, 12) != 0 && Device::LED::Brightness(2, 9) != 0 && Device::LED::Brightness(2, 10) == 0 &&
+         Device::LED::Brightness(3, 9) == 0);
+  h.Tap(Grid(8));
   if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
   assert(app.EngineKind(track) == Kind::SoundFont && h.Modal() == nullptr);
   auto* font = synth::SoundFontSynthEngine::From(app.Engine(track));
@@ -5190,6 +5641,7 @@ int main()
   TestMacro(h);
   TestSoundFont(h);
   TestWave(h);
+  TestVocal(h);
   TestComputerMidi(h);
   TestGuide(h);
   TestEveryParameter(h);

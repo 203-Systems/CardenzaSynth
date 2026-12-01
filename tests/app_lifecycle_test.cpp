@@ -20,6 +20,8 @@
 
 #include "Applications/Application.h"
 #include "Applications/Synth/GrooveApp.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalBuiltinPack.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 #include "Applications/Synth/Runtime/FirstRunDemo.h"
 #include "Applications/Synth/Runtime/ProjectStorage.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
@@ -821,6 +823,69 @@ int main(int argc, char** argv)
     Tap(1, 1);
     Frames(140);
     assert(!fs::exists(waveEngines));
+  }
+  // A vocal track (kind 6) comes back from the autosave as it was: its singer from Voices/, its word,
+  // its lyric and its steps' words; the autosave's .ccproj holds a HERA pad without a file. A singer not
+  // on the card waits for it: the built-in voice sings until the card comes back.
+  {
+    const fs::path voices = product / "Voices";
+    fs::create_directories(voices);
+    const fs::path packFile = voices / "Choir Girl.vocal";
+    {
+      std::ofstream pack(packFile, std::ios::binary);
+      pack.write(reinterpret_cast<const char*>(synth::vocal::kBuiltinPack.data()), static_cast<std::streamsize>(synth::vocal::kBuiltinPack.size()));
+    }
+    std::string error;
+    assert(groove->SwitchEngine(2, synth::SynthEngineKind::Vocal, error));
+    std::string message;
+    assert(groove->SetVoicePack(2, "Choir Girl.vocal", message) && groove->Sequencer().TrackWords(2) == 13);
+    auto* vocal = synth::VocalSynthEngine::From(groove->Engine(2));
+    assert(vocal != nullptr && !vocal->BuiltinPack());
+    vocal->SetWord(9);
+    assert(vocal->AppendLyricWord(12) && vocal->AppendLyricWord(8));
+    groove->Sequencer().SetActiveTrack(2);
+    const std::uint8_t pitch = 60;
+    assert(groove->Sequencer().SetStepNotes(2, 0, &pitch, 1, 100));
+    groove->Sequencer().SetStepSelected(0, true);
+    groove->Sequencer().SetEditLane(synth::SequencerEditLane::Word);
+    assert(groove->Sequencer().SetWordOnSelectedSteps(10));
+    groove->Sequencer().ClearSelectedSteps();
+    groove->Sequencer().SetActiveTrack(synth::kDefaultActiveTrack);
+    Tap(1, 1);
+    Frames(140);
+    const fs::path vocalEngines = sessionFolder / "autosave.ccx";
+    assert(fs::exists(vocalEngines) && Contains(ReadText(vocalEngines), "\nTRACK 2 6 \"vocal.plain\" \"vocal.plain\" \"Plain\" \"Choir Girl.vocal\" "));
+    assert(Contains(ReadText(autosave), "\nTRACK 2 2 \"juno.a11\" \"juno.a11\" \"Plain\" \"\"\nPARAM 0\n") && !Contains(ReadText(autosave), ".vocal"));
+    powerCut();
+    restart();
+    vocal = synth::VocalSynthEngine::From(groove->Engine(2));
+    assert(vocal != nullptr && vocal->PackFileName() == "Choir Girl.vocal" && vocal->Word() == 9 && vocal->LyricLength() == 2 &&
+           vocal->LyricWord(1) == 8 && groove->Sequencer().StepWord(2, 0) == 10 && groove->Sequencer().TrackWords(2) == 13);
+    // The pack not on the card at the start: the built-in voice, the name kept, and the pack again once
+    // the card holds it.
+    fs::rename(packFile, packFile.string() + ".out");
+    powerCut();
+    restart();
+    vocal = synth::VocalSynthEngine::From(groove->Engine(2));
+    assert(vocal != nullptr && vocal->BuiltinPack() && vocal->Word() == 9 && groove->Sequencer().StepWord(2, 0) == 10);
+    keepWorking(146);
+    Frames(140);
+    assert(autosaved(146) && Contains(ReadText(vocalEngines), "\"Choir Girl.vocal\""));
+    CardenzaSim::Input::SetCardInserted(false);
+    Frames(140);
+    fs::rename(packFile.string() + ".out", packFile);
+    CardenzaSim::Input::SetCardInserted(true);
+    Frames(140);
+    vocal = synth::VocalSynthEngine::From(groove->Engine(2));
+    assert(vocal != nullptr && vocal->PackFileName() == "Choir Girl.vocal" && vocal->Word() == 9);
+    // Another engine: the words leave the steps, and the stale engine file goes with the next autosave.
+    assert(groove->SwitchEngine(2, synth::SynthEngineKind::Dx7, error) && groove->Sequencer().TrackWords(2) == 0);
+    std::array<synth::SynthSequencer::StepNoteView, 8> notes{};
+    assert(groove->Sequencer().StepNoteEvents(2, 0, notes) == 1 && notes[0].note == pitch);
+    Tap(1, 1);
+    Frames(140);
+    assert(!fs::exists(vocalEngines));
+    fs::remove(packFile);
   }
 
   // A large project is kept whole: every pattern of every track.

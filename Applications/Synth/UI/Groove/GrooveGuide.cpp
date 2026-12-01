@@ -35,6 +35,8 @@ void Controller::CopyView(UiState& to, const UiState& from)
   to.noteLane = from.noteLane;
   to.chopSlice = from.chopSlice;
   to.chopWindow = from.chopWindow;
+  to.wordPickPage = from.wordPickPage;
+  to.lyricNext = from.lyricNext;
   to.instrumentFocus = from.instrumentFocus;
   to.trackInstrumentPage = from.trackInstrumentPage;
   to.trackInstrumentFocus = from.trackInstrumentFocus;

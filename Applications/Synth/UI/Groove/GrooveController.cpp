@@ -1,6 +1,7 @@
 #include "Applications/Synth/UI/Groove/GrooveController.h"
 
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
+#include "Library/Synth/Core/Engines/Vocal/VocalSynthEngine.h"
 
 #include <algorithm>
 #include <cctype>
@@ -246,7 +247,8 @@ std::size_t Controller::CollectHeldNotes(std::array<std::uint8_t, kRows * kPadCo
   std::size_t count = 0;
   for (std::size_t index = 0; index < state_.padNote.size(); ++index)
   {
-    if (state_.padNote[index] == kNoNote || state_.padTrack[index] != state_.track) continue;
+    // A pad of the word table sings a word: no note for the steps.
+    if (state_.padNote[index] == kNoNote || state_.padTrack[index] != state_.track || state_.padPreview[index]) continue;
     for (std::size_t voice = 0; voice < state_.padChordCount[index] && count < notes.size(); ++voice)
     {
       const std::uint8_t note = state_.padChord[index][voice];
@@ -322,6 +324,7 @@ void Controller::ReleaseAllPads()
     state_.padNote[index] = kNoNote;
     state_.padChordCount[index] = 0;
     state_.padEdit[index] = PadEdit{};
+    state_.padPreview[index] = false;
   }
 }
 
@@ -575,6 +578,13 @@ void Controller::PressPad(std::size_t row, std::size_t column)
     return;
   }
   if (HandleSearchKey(row, column)) return;
+  // A vocal track's word table (SING's WORD cell held, steps selected on the WORD lane, LYRIC): the
+  // pads are the singer's pronunciations.
+  if (WordPickerActive())
+  {
+    PickWord(row, column);
+    return;
+  }
   if (CellPickerActive())
   {
     PickCellValue(row, column);
@@ -629,6 +639,9 @@ void Controller::PressPad(std::size_t row, std::size_t column)
     state_.padChordCount[index] = 0;  // edit only: nothing sounds, nothing to release
     return;
   }
+  // A vocal track's lyric (a performance): a key played by hand sings its next word, the key's chord
+  // with it. Not a key that edits steps or feeds the arpeggiator: the pattern sings its own words.
+  if (!editing && !state_.padArp[index]) SingNextLyricWord();
   SoundPad(index, true);
   // The arpeggiator records its own notes; straight notes are recorded here.
   if (!editing && !state_.padArp[index] && sequencer.RecordArmed() && sequencer.Playing())
@@ -649,6 +662,7 @@ void Controller::ReleasePad(std::size_t row, std::size_t column)
   SoundPad(index, false);
   state_.padNote[index] = kNoNote;
   state_.padChordCount[index] = 0;
+  state_.padPreview[index] = false;
   // A tap on a lit pad: its notes come out of the selected steps now. Holding it never took them out.
   if (edit.active && edit.removeOnRelease && !edit.used && state_.padTrack[index] == state_.track && state_.scene == Scene::Sequence &&
       CurrentPage() == 0 && TopModal() == nullptr && host_.Sequencer().ToggleNotesOnSelectedSteps(edit.notes.data(), edit.count, edit.velocity))
@@ -1023,6 +1037,17 @@ void Controller::Adjust(int delta, bool coarse)
     ModalAdjust(delta, coarse);
     return;
   }
+  // SING's WORD cell held, or the LYRIC page: ADD / SUB flip the pads' page of pronunciations (ADD,
+  // the upper key, the next page).
+  if (WordCellPickerActive() || LyricPageActive())
+  {
+    const int last = static_cast<int>(WordPickPageCount()) - 1;
+    if (WordCellPickerActive()) state_.cellPress.picked = true;
+    if (last == 0) return;
+    state_.wordPickPage = static_cast<std::uint8_t>(std::clamp(static_cast<int>(WordPickPage()) + delta, 0, last));
+    ShowHud("WORDS", std::to_string(WordPickPage() + 1) + "/" + std::to_string(WordPickPageCount()));
+    return;
+  }
   switch (state_.scene)
   {
     case Scene::Instrument: InstrumentAdjust(delta, coarse); break;
@@ -1055,6 +1080,7 @@ AdjustMeaning Controller::AdjustKeysMean() const
       case ModalKind::SampleBrowser:
       case ModalKind::SampleOptions:
       case ModalKind::FontBrowser:
+      case ModalKind::VoiceBrowser:
         return AdjustMeaning::List;
       case ModalKind::EnginePicker:
         return AdjustMeaning::Sideways;
@@ -1073,6 +1099,8 @@ AdjustMeaning Controller::AdjustKeysMean() const
   // The page map and the track map step through what they show.
   const auto& ctrl = state_.left[LeftIndex(KeyRole::Ctrl)];
   if ((ctrl.down && !ctrl.suppressed) || state_.left[LeftIndex(KeyRole::Tab)].down) return AdjustMeaning::Sideways;
+  // SING's WORD cell held, or the LYRIC page: the pages of the singer's pronunciations.
+  if (WordCellPickerActive() || LyricPageActive()) return WordPickPageCount() > 1 ? AdjustMeaning::Sideways : AdjustMeaning::None;
   switch (state_.scene)
   {
     case Scene::Instrument:
@@ -1333,6 +1361,13 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
     case Scene::Instrument:
     {
       const InstrumentPage* instrumentPage = CurrentInstrumentPage();
+      // LYRIC: ADD / SUB flip the word table when it has pages, ENTER does nothing.
+      if (instrumentPage->graphic == PageGraphic::Lyric)
+      {
+        adjustable = adjustable || WordPickPageCount() > 1;
+        enterAction = modal != nullptr;
+        break;
+      }
       adjustable = adjustable || instrumentPage->graphic == PageGraphic::Voice || instrumentPage->slots[InstrumentFocus()].IsParameter();
       enterAction = true;
       break;
@@ -1628,6 +1663,13 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
     {
       // Parameters and actions half, the focused parameter full, empty slots off.
       const InstrumentPage* instrumentPage = CurrentInstrumentPage();
+      // LYRIC: its words half, the next one sung (and a key held) full; the "+" and after it off.
+      if (const synth::VocalSynthEngine* vocal = ActiveVocal(); vocal != nullptr && instrumentPage->graphic == PageGraphic::Lyric)
+      {
+        const std::size_t length = vocal->LyricLength();
+        for (std::size_t index = 0; index < length && index < kGridCount; ++index) setGrid(index, choice(index == LyricNext()));
+        break;
+      }
       for (std::size_t index = 0; index < kGridCount; ++index)
       {
         const Slot& slot = instrumentPage->slots[index];
@@ -1756,8 +1798,29 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
       }
       break;
   }
+  // The word table (SING's WORD cell held, steps selected on the WORD lane, LYRIC): the pads are a page
+  // of the singer's pronunciations, the word they would change full (and a pad singing), the others
+  // half, the pads past the singer's last off.
+  if (const synth::VocalSynthEngine* vocal = ActiveVocal(); vocal != nullptr && WordPickerActive())
+  {
+    const int current = WordPickCurrent();
+    const std::size_t first = WordPickPage() * kWordPickPadCount;
+    for (std::size_t row = 0; row < kRows; ++row)
+      for (std::size_t column = 0; column < kPadColumns; ++column)
+      {
+        const std::size_t entry = first + row * kPadColumns + column;
+        const bool chosen = static_cast<int>(entry) == current || IsPadDown(row, kPadFirstColumn + column);
+        set(KeyIndex(row, kPadFirstColumn + column), entry >= vocal->Pack().EntryCount() ? kLedOff : choice(chosen));
+      }
+    if (WordCellPickerActive() || LyricPageActive())
+    {
+      const bool pages = WordPickPageCount() > 1;
+      set(addKey, pages ? kLedHalf : kLedOff);
+      set(subKey, pages ? kLedHalf : kLedOff);
+    }
+  }
   // A parameter's cell held: the pads are its values, the current one full.
-  if (CellPickerActive())
+  else if (CellPickerActive())
   {
     std::string label, text;
     synth::SynthParameterInfo info;
