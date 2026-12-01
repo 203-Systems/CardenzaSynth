@@ -111,6 +111,9 @@ void SetTrackGain(std::size_t index, float gain) { if (index < audioTrackGains.s
 float TrackGain(std::size_t index) { return index < audioTrackGains.size() ? audioTrackGains[index] : 1.0f; }
 void SetTrackMuted(std::size_t index, bool muted) { if (index < audioTrackMuted.size()) audioTrackMuted[index] = muted; }
 bool TrackMuted(std::size_t index) { return index < audioTrackMuted.size() && audioTrackMuted[index]; }
+std::array<int, kSynthTrackCount> audioTrackPans{{kTrackPanCenter, kTrackPanCenter, kTrackPanCenter, kTrackPanCenter}};
+void SetTrackPan(std::size_t index, int pan) { if (index < audioTrackPans.size()) audioTrackPans[index] = std::clamp(pan, kTrackPanLeft, kTrackPanRight); }
+int TrackPan(std::size_t index) { return index < audioTrackPans.size() ? audioTrackPans[index] : kTrackPanCenter; }
 float TrackActivity(std::size_t) { return 0.0f; }
 float OutputPeak() { return 0.0f; }
 }

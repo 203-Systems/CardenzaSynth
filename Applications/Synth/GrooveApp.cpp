@@ -993,6 +993,7 @@ void GrooveApp::ApplyMix()
   {
     synth::audio::SetTrackGain(track, static_cast<float>(levels_[track]) / 100.0f);
     synth::audio::SetTrackMuted(track, muted_[track] || (anySolo && !soloed_[track]));
+    synth::audio::SetTrackPan(track, pans_[track]);
   }
 }
 
@@ -1006,6 +1007,18 @@ void GrooveApp::SetTrackLevel(std::size_t track, std::uint8_t level)
 std::uint8_t GrooveApp::TrackLevel(std::size_t track) const
 {
   return track < synth::kSynthTrackCount ? levels_[track] : 0;
+}
+
+void GrooveApp::SetTrackPan(std::size_t track, int pan)
+{
+  if (track >= synth::kSynthTrackCount) return;
+  pans_[track] = static_cast<std::uint8_t>(std::clamp(pan, synth::audio::kTrackPanLeft, synth::audio::kTrackPanRight));
+  ApplyMix();
+}
+
+int GrooveApp::TrackPan(std::size_t track) const
+{
+  return track < synth::kSynthTrackCount ? pans_[track] : synth::audio::kTrackPanCenter;
 }
 
 void GrooveApp::SetTrackMuted(std::size_t track, bool muted)
@@ -1148,6 +1161,7 @@ bool GrooveApp::CaptureProject(const groove::ProjectUiSettings& settings, synth:
   project.mixer.level = levels_;
   project.mixer.muted = muted_;
   project.mixer.soloed = soloed_;
+  project.mixer.pan = pans_;
   for (std::size_t param = 0; param < synth::fx::kMasterParamCount; ++param)
     project.masterFx[param] = static_cast<std::uint8_t>(MasterFx(param));
   return true;
@@ -1430,11 +1444,12 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     (void)sampler_.ConsumeTrimReset(track);
   }
   sequencer_.RestoreState(*project.sequence);
-  // Mixer levels, mute, solo and the master bus belong to the project (the play settings too, applied
+  // Mixer levels, pans, mute, solo and the master bus belong to the project (the play settings too, applied
   // by ApplyPlaySettings); volume, key LEDs and screen do not.
   levels_ = project.mixer.level;
   muted_ = project.mixer.muted;
   soloed_ = project.mixer.soloed;
+  pans_ = project.mixer.pan;
   ApplyMix();
   ApplyMasterFx(project.masterFx);
   pendingSamples_ = std::move(pending);

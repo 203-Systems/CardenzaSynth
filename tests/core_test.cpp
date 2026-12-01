@@ -1377,6 +1377,7 @@ void TestProjectVersion2() {
   project.mixer.muted = {{true, false, false, true}};
   project.mixer.soloed = {{false, true, false, false}};
   project.mixer.master = 55;
+  project.mixer.pan = {{0, 64, 100, 128}};
   project.backlight = 7;
   project.masterFx[static_cast<std::size_t>(fx::MasterParam::DelayTime)] = 11;
   project.masterFx[static_cast<std::size_t>(fx::MasterParam::ReverbLevel)] = 0;
@@ -1391,14 +1392,15 @@ void TestProjectVersion2() {
   const auto path = projectDirectory / "v2 trip.ccproj";
   const std::string valid = ReadText(path);
   assert(valid.find("CARDENZA_PROJECT 8\nBUILD CardenzaSynth 1\nUI ") == 0);
-  assert(valid.find("\nSYSTEM 7\nFX 12 11 56 72 100 76 52 36 0 0 64 64 127\nKEYS 2 90\nPLAYFX 0 0 0 0 3 1 50 0\n") != std::string::npos);
+  // The FX line: the 12 master parameters, then the four track pans (every reader skips what it does not know).
+  assert(valid.find("\nSYSTEM 7\nFX 16 11 56 72 100 76 52 36 0 0 64 64 127 0 64 100 128\nKEYS 2 90\nPLAYFX 0 0 0 0 3 1 50 0\n") != std::string::npos);
   assert(valid.find("\nPLAYFX 3 5 2 5 5 4 100 1\nTRACK 0 ") != std::string::npos);
   assert(valid.find("\nMIX 0 10 1 0\n") != std::string::npos && valid.find("\nSEQ 120 66\n") != std::string::npos);
 
   ProjectData loaded;
   assert(LoadProjectFile("v2 trip", loaded) == ProjectResult::Ok);
   assert(loaded.mixer.level == project.mixer.level && loaded.mixer.muted == project.mixer.muted &&
-         loaded.mixer.soloed == project.mixer.soloed && loaded.mixer.master == 55 && loaded.backlight == 7);
+         loaded.mixer.soloed == project.mixer.soloed && loaded.mixer.master == 55 && loaded.backlight == 7 && loaded.mixer.pan == project.mixer.pan);
   assert(loaded.masterFx == project.masterFx);
   assert(loaded.hasPlay && loaded.lock == 2 && loaded.velocity == 90 && loaded.play[3].chord == 5 && loaded.play[3].voicing == 2 &&
          loaded.play[3].arp == project.play[3].arp && loaded.play[0].arp == ArpSettings{});
@@ -1453,10 +1455,29 @@ void TestProjectVersion2() {
     assert(resaved.find("CARDENZA_PROJECT 8\n") == 0 && resaved.find("\nPLAY ") == std::string::npos);
     WriteText(path, valid);
   }
-  reject("\nFX 12 11 ", "\nFX 12 12 ");  // Delay time past the last division.
-  reject("\nFX 12 11 ", "\nFX 13 11 ");  // One value missing before TRACK.
-  reject(" 64 64 127\n", " 64 64 128\n");
-  reject("\nFX 12 ", "\nFX 65 ");
+  reject("\nFX 16 11 ", "\nFX 16 12 ");  // Delay time past the last division.
+  reject("\nFX 16 11 ", "\nFX 17 11 ");  // One value missing before TRACK.
+  reject(" 64 64 127 0", " 64 64 128 0");
+  reject(" 100 128\nKEYS", " 100 129\nKEYS");  // A pan past the right.
+  reject("\nFX 16 ", "\nFX 65 ");
+  // The FX line before the pans (every file until 2026-12) loads centred; values after the pans (a later
+  // build's) are skipped.
+  {
+    std::string older = valid;
+    older.replace(older.find("\nFX 16 "), 7, "\nFX 12 ");
+    older.replace(older.find(" 127 0 64 100 128\n"), 18, " 127\n");
+    WriteText(path, older);
+    ProjectData fromOlder;
+    assert(LoadProjectFile("v2 trip", fromOlder) == ProjectResult::Ok && fromOlder.masterFx == project.masterFx);
+    assert((fromOlder.mixer.pan == std::array<std::uint8_t, kSynthTrackCount>{{64, 64, 64, 64}}));
+    std::string newer = valid;
+    newer.replace(newer.find("\nFX 16 "), 7, "\nFX 18 ");
+    newer.replace(newer.find(" 100 128\nKEYS"), 9, " 100 128 7 300\n");
+    WriteText(path, newer);
+    ProjectData fromNewer;
+    assert(LoadProjectFile("v2 trip", fromNewer) == ProjectResult::Ok && fromNewer.mixer.pan == project.mixer.pan);
+    WriteText(path, valid);
+  }
   reject("\nMIX 0 10 1 0\n", "\nMIX 0 101 1 0\n");
   reject("\nMIX 1 20 0 1\n", "\nMIX 1 20 0 2\n");
   reject("\nMIX 2 0 0 0\n", "\nMIX 3 0 0 0\n");

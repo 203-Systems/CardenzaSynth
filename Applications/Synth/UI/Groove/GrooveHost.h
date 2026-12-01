@@ -69,6 +69,9 @@ public:
   virtual bool TrackMuted(std::size_t track) const = 0;
   virtual void SetTrackSoloed(std::size_t track, bool soloed) = 0;
   virtual bool TrackSoloed(std::size_t track) const = 0;
+  // Where the track sits between the two outputs: 0 left .. 64 centre .. 128 right (project data).
+  virtual void SetTrackPan(std::size_t track, int pan) = 0;
+  virtual int TrackPan(std::size_t track) const = 0;
   // True when the track is audible after mute and solo.
   virtual bool TrackAudible(std::size_t track) const = 0;
   virtual void SetMasterVolume(std::uint8_t percent) = 0;

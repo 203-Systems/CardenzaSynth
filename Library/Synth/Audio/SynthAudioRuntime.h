@@ -71,10 +71,14 @@ void NoteOn(std::size_t engineIndex, std::uint8_t note, std::uint8_t velocity);
 void NoteOff(std::size_t engineIndex, std::uint8_t note);
 void AllNotesOff(std::size_t engineIndex);
 void WarmUp();
-// Stereo output is interleaved L/R, two int16 samples per frame.
+// The output: interleaved stereo, two int16 samples (left, right) per frame.
 std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount);
-// Mono fold-down for callers with one sample of storage per frame.
+// The same folded to mono ((L + R) / 2), one sample per frame: tests and hosts with one channel.
 std::size_t RenderFrames(std::int16_t* destination, std::size_t frameCount);
+
+inline constexpr int kTrackPanLeft = 0;
+inline constexpr int kTrackPanCenter = 64;
+inline constexpr int kTrackPanRight = 128;
 
 // Track mixer. The state belongs to the track: it survives
 // engine switches and preset loads. Setters are queued like every other call above and take
@@ -92,6 +96,11 @@ float TrackGain(std::size_t engineIndex);
 // still pass, so nothing hangs; unmuting restores the gain, and notes still held come back.
 void SetTrackMuted(std::size_t engineIndex, bool muted);
 bool TrackMuted(std::size_t engineIndex);
+// Where the track sits between the two output channels: kTrackPanLeft (0) .. kTrackPanCenter (64,
+// the default: both channels at the track's level) .. kTrackPanRight (128). Clamped; ramps like the
+// gain. Every track is a mono instrument (its chorus widens it); the pan places it.
+void SetTrackPan(std::size_t engineIndex, int pan);
+int TrackPan(std::size_t engineIndex);
 // Cheap 0..1 "this track is sounding" indicator for UI meters, not a level measurement: it is
 // bumped by each note-on (velocity x effective gain), held at half that while keys are down, and
 // decays with a ~300 ms time constant per rendered block. True per-track RMS is not available

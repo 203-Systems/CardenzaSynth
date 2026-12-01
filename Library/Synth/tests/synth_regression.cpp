@@ -327,13 +327,10 @@ int main()
   if (std::getenv("PRINT_PRESET_PROFILE") != nullptr) PrintPresetProfiles();
   {
     device::SynthAudioRenderProvider provider;
-    provider.renderFrames = [](std::int16_t* out, std::size_t) -> std::size_t {
-      out[0] = 10; out[1] = -20;
-      return 2;
-    };
     std::array<std::int16_t, 6> block;
+    block.fill(99);
     provider.RenderStereo(block.data(), 3);
-    assert((block == std::array<std::int16_t, 6>{10, 10, -20, -20, 0, 0}));
+    assert((block == std::array<std::int16_t, 6>{0, 0, 0, 0, 0, 0}));
     provider.renderStereoFrames = [](std::int16_t* out, std::size_t) -> std::size_t {
       out[0] = -40; out[1] = 70;
       return 1;
@@ -707,6 +704,7 @@ int main()
       EnsureEngine(track, SynthEngineKind::None);
       SetTrackGain(track, 1.0f);
       SetTrackMuted(track, false);
+      SetTrackPan(track, kTrackPanCenter);
     }
     settle(4);
     assert(energy() == 0);
@@ -735,29 +733,6 @@ int main()
     settle(1);
   };
 
-  // A panned AMY note reaches only its selected output, including through a track insert.
-  resetMixTracks();
-  setupTrack(SynthEngineKind::Dx7, "dx7.rom1a.01", {});
-  NoteOn(0, 60, 110);
-  settle(1);
-  for (int drive : {0, 40}) {
-    SetEngineParameter(0, "fx.drive", drive);
-    for (int channel : {0, 1}) {
-      std::array<std::uint16_t, MAX_VOICES_PER_INSTRUMENT> voices{};
-      const int count = amy_embed::instrument_get_num_voices(1, voices.data());
-      for (int v = 0; v < count; ++v) {
-        auto* osc = amy_embed::synth[amy_embed::voice_to_base_osc[voices[v]]];
-        osc->pan_coefs[amy_embed::COEF_CONST] = static_cast<float>(channel);
-      }
-      settle(1);
-      std::array<std::int16_t, 2 * 257> stereo;
-      assert(RenderStereoFrames(stereo.data(), 257) == 257);
-      int peaks[2]{};
-      for (std::size_t i = 0; i < stereo.size(); ++i)
-        peaks[i % 2] = (std::max)(peaks[i % 2], std::abs(static_cast<int>(stereo[i])));
-      assert(peaks[channel] > 100 && peaks[1 - channel] <= 1);
-    }
-  }
   resetMixTracks();
   SetTrackGain(0, 2.0f);
   assert(TrackGain(0) == 1.0f);
@@ -783,6 +758,62 @@ int main()
       {SynthEngineKind::Juno, "juno.a51", {}},
       {SynthEngineKind::Sampler, nullptr, tone},
   }};
+
+  // Track pan on every path: AMY pans the voices of a track without effects, the runtime pans a
+  // routed track's bus (here through a drive insert) and a sampler track. Centred, the two channels
+  // are equal; elsewhere their ratio follows the law (sqrt((128 - pan) / pan)); hard to one side, the
+  // other is silent.
+  {
+    SetTrackPan(0, -5);
+    assert(TrackPan(0) == kTrackPanLeft);
+    SetTrackPan(0, 300);
+    assert(TrackPan(0) == kTrackPanRight);
+    SetTrackPan(kSynthTrackCount, 0);
+    assert(TrackPan(kSynthTrackCount) == kTrackPanCenter);
+    SetTrackPan(0, kTrackPanCenter);
+    std::array<std::int16_t, 2 * 2048> stereo{};
+    const auto sides = [&]() {
+      for (int i = 0; i < 2; ++i) (void)RenderStereoFrames(stereo.data(), 2048);  // past the pan ramp
+      double sums[2]{};
+      int peaks[2]{};
+      for (std::size_t i = 0; i < stereo.size(); ++i)
+      {
+        sums[i % 2] += double(stereo[i]) * stereo[i];
+        peaks[i % 2] = (std::max)(peaks[i % 2], std::abs(int(stereo[i])));
+      }
+      return std::array<double, 4>{std::sqrt(sums[0] / 2048), std::sqrt(sums[1] / 2048), double(peaks[0]), double(peaks[1])};
+    };
+    for (const auto& [kind, preset, frames] : sustainedCases)
+      for (int drive : {0, 40})
+      {
+        resetMixTracks();
+        setupTrack(kind, preset, frames);
+        SetEngineParameter(0, "fx.drive", drive);
+        NoteOn(0, 60, 100);
+        settle(2);
+        assert(g_fx.insertRouted[0] == (drive != 0));
+        auto level = sides();
+        assert(level[0] > 100.0 && std::abs(level[0] - level[1]) <= 0.002 * level[0] + 1.0);
+        SetTrackPan(0, 32);  // a quarter: L / R = sqrt(3)
+        level = sides();
+        assert(level[1] > 30.0 && nearValue(level[0] / level[1], std::sqrt(3.0), 0.08));
+        SetTrackPan(0, kTrackPanRight);
+        level = sides();
+        assert(level[1] > 100.0 && level[2] <= 2.0);
+        SetTrackPan(0, kTrackPanLeft);
+        level = sides();
+        assert(level[0] > 100.0 && level[3] <= 2.0);
+        // The mono fold of a centred track is its level on each channel.
+        SetTrackPan(0, kTrackPanCenter);
+        settle(2);
+        level = sides();
+        RenderFrames(pcm.data(), pcm.size());
+        assert(nearValue(rms() / level[0], 1.0, 0.15));
+        NoteOff(0, 60);
+      }
+    resetMixTracks();
+  }
+
   // Each run holds note 60 for 12 buffers (~0.56 s) on a fixed schedule; LFOs and operator beating
   // make the level drift within a note, so runs are compared window by window with a reference.
   static constexpr int kRunBuffers = 12;  // static: MSVC cannot use a captured constexpr local as a template argument
@@ -1012,7 +1043,7 @@ int main()
   SetEngineParameter(0, "fx.reverb", 0);
   AllNotesOff(0);
   assert(drainFx(4) && FxBusAvailable(fx::kBusReverb) == false && fxHit(36) == dryKick);
-  assert(!g_fx.bus[1] && !g_fx.bus[2] && !g_fx.core->inserts[1][0].HasChorus() && !g_fx.core->inserts[2][0].HasChorus());
+  assert(!g_fx.bus[1] && !g_fx.bus[2] && !g_fx.core->inserts[1].HasChorus() && !g_fx.core->inserts[2].HasChorus());
   SetMasterFx(MasterParam::DelayLevel, 0);
   SetEngineParameter(0, "fx.delay", 100);
   settle(1);
@@ -1125,7 +1156,7 @@ int main()
   assert(difference(driven, plainTone) > 0.05 && rmsOf(driven) > 0.5 * rmsOf(plainTone));
   assert(g_engines[0].sampler.drive == 0);
   const auto chorused = toneThrough("fx.chorus", 2);
-  assert(difference(chorused, plainTone) > 0.05 && g_fx.core->inserts[0][0].HasChorus() && !g_fx.core->inserts[2][0].HasChorus());
+  assert(difference(chorused, plainTone) > 0.05 && g_fx.core->inserts[0].HasChorus() && !g_fx.core->inserts[2].HasChorus());
 
   // A routed Juno track: muting still silences it, unmuting brings it back, and presets and
   // engine switches reset the track effects (the Juno chorus follows the patch).
@@ -1472,6 +1503,68 @@ int main()
     assert(std::fabs(longEcho - 1.2f) < 0.004f);
   }
 
+  // Stereo effects: the reverb returns two decorrelated sides of about the same level (the delay is the
+  // same on both); the chorus widens a mono track, the mean of its two sides being the mono chorus of
+  // before (two taps, half the gain each); the master compressor turns both sides by one gain, so a
+  // track panned hard left leaves the right side silent.
+  {
+    namespace dsp = fx::dsp;
+    dsp::SendBuses buses;
+    assert(buses.AllocateReverb());
+    dsp::SendBusSettings settings;
+    settings.reverbLevel = 127;
+    settings.reverbSize = 90;
+    std::array<float, 256> send{}, none{}, left{}, right{};
+    double sums[3]{};
+    for (std::size_t block = 0; block < 200; ++block)
+    {
+      send.fill(0.0f);
+      if (block < 10) for (std::size_t frame = 0; frame < send.size(); ++frame) send[frame] = 0.2f * std::sin(0.05f * float(block * 256 + frame)) * ((frame * 7919u) % 13u < 6u ? 1.0f : -1.0f);
+      left.fill(0.0f);
+      right.fill(0.0f);
+      buses.Process(none.data(), send.data(), left.data(), right.data(), send.size(), settings);
+      for (std::size_t frame = 0; frame < left.size(); ++frame)
+      {
+        sums[0] += double(left[frame]) * left[frame];
+        sums[1] += double(right[frame]) * right[frame];
+        sums[2] += double(left[frame]) * right[frame];
+      }
+    }
+    assert(sums[0] > 0.0 && sums[1] > 0.0);
+    const double correlation = sums[2] / std::sqrt(sums[0] * sums[1]);
+    assert(std::abs(correlation) < 0.5 && nearValue(std::sqrt(sums[1] / sums[0]), 1.0, 0.35));
+
+    dsp::TrackInserts mono, stereo;
+    assert(stereo.AllocateChorus());
+    dsp::TrackInsertSettings chorus;
+    chorus.chorus = 2;
+    std::array<float, 256> wide{};
+    double sideDifference = 0.0;
+    for (std::size_t block = 0; block < 40; ++block)
+    {
+      for (std::size_t frame = 0; frame < left.size(); ++frame) left[frame] = 0.3f * std::sin(0.031f * float(block * 256 + frame));
+      assert(stereo.Process(left.data(), wide.data(), left.size(), chorus));
+      for (std::size_t frame = 0; frame < left.size(); ++frame) sideDifference += std::fabs(left[frame] - wide[frame]);
+    }
+    assert(sideDifference > 1.0);
+    // Without a chorus the inserts stay mono.
+    for (std::size_t frame = 0; frame < left.size(); ++frame) left[frame] = 0.1f;
+    assert(!mono.Process(left.data(), wide.data(), left.size(), dsp::TrackInsertSettings{}));
+
+    dsp::MasterChain master;
+    for (std::size_t block = 0; block < 40; ++block)
+    {
+      for (std::size_t frame = 0; frame < left.size(); ++frame)
+      {
+        left[frame] = 0.8f * std::sin(0.02f * float(block * 256 + frame));
+        right[frame] = 0.0f;
+      }
+      master.Process(left.data(), right.data(), left.size(), fx::kFilterCenter + 20, fx::kFilterCenter - 10, 100, 60);
+      assert(std::all_of(right.begin(), right.end(), [](float v) { return v == 0.0f; }));
+      assert(std::all_of(left.begin(), left.end(), [](float v) { return std::isfinite(v); }));
+    }
+  }
+
   // The event queue is bounded: notes queued faster than anything renders, past the bound, count as
   // not heard (they would play far too late), their note-offs still go and nothing is left on. On the
   // board an engine switch waiting for the output once queued 500 notes and took the last internal
@@ -1489,5 +1582,5 @@ int main()
     assert(std::all_of(held.begin(), held.end(), [](std::uint32_t word) { return word == 0; }));
   }
 
-  std::cout << "Synth regression passed: sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), new DX7/Juno parameters.\n";
+  std::cout << "Synth regression passed: sample boundaries, factory decode, parameter routing, preset persistence/recovery, rendered VCA mute, cross-track master EQ, Drums PCM/levels/tails/stop/persistence, mixed engine switching, MIDI bounds, track gain/mute/meters, effects (bypass identity, allocation, delay timing, reverb tail, inserts, routed mute, preset reset, extremes), stereo (pan on every path, stereo reverb and chorus, linked master), new DX7/Juno parameters.\n";
 }

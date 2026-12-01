@@ -42,10 +42,17 @@ constexpr std::size_t kMaxProjectBytes = 4 * 1024 * 1024;
 // hits after its new-note length, and every note line a seventh number, the note's hits. Written since
 // 0.2.2-beta.1 (kProjectWriteVersion, ProjectStorage.h); older files read as one hit per note. The next
 // format change after it takes 9.
+// Within a format, the FX line grows without a new version: every reader since 0.1.0 takes its count of
+// values and skips those past the master parameters it knows (12). From 2026-12 the four track pans
+// follow the master parameters there (kFxLinePanIndex): older firmware opens such a file with its
+// tracks centred and drops the pans when it saves. A value added later goes after the pans.
 constexpr int kMinProjectVersion = 1;
 static_assert(kProjectWriteVersion == 7 || kProjectWriteVersion == 8, "This writer knows formats 7 and 8.");
 static_assert(kProjectReadVersion == 8, "This reader knows formats 1 to 8.");
 constexpr unsigned kMaxMixerLevel = 100;
+// Where the track pans start on the FX line (the master parameters come first).
+constexpr std::size_t kFxLinePanIndex = fx::kMasterParamCount;
+static_assert(fx::kMasterParamCount == 12, "The FX line's layout: 12 master parameters, then the pans; append a new one after them.");
 
 std::string ProjectPath(const std::string& name) {
   return storage::ProjectDirectory() + "/" + name + ".ccproj";
@@ -85,7 +92,7 @@ bool ValidMetadata(const ProjectData& project) {
   for (std::size_t index = 0; index < fx::kMasterParamCount; ++index)
     if (project.masterFx[index] < fx::kMasterParams[index].minValue || project.masterFx[index] > fx::kMasterParams[index].maxValue) return false;
   for (std::size_t track = 0; track < kSynthTrackCount; ++track) {
-    if (project.mixer.level[track] > kMaxMixerLevel) return false;
+    if (project.mixer.level[track] > kMaxMixerLevel || project.mixer.pan[track] > kMaxProjectPan) return false;
     const auto& state = project.engines[track];
     if (!IsProjectEngineKind(static_cast<int>(project.kinds[track])) ||
         state.basePresetId.empty() || !ValidText(state.basePresetId, 128) || !ValidText(state.presetId, 128) ||
@@ -170,8 +177,9 @@ void WriteProjectText(std::ostream& file, const ProjectData& project, int versio
     file << "MIX " << track << ' ' << static_cast<int>(project.mixer.level[track]) << ' ' << project.mixer.muted[track] << ' '
          << project.mixer.soloed[track] << '\n';
   file << "SYSTEM " << static_cast<int>(project.backlight) << '\n';
-  file << "FX " << project.masterFx.size();
+  file << "FX " << project.masterFx.size() + kSynthTrackCount;
   for (const auto value : project.masterFx) file << ' ' << static_cast<int>(value);
+  for (const auto pan : project.mixer.pan) file << ' ' << static_cast<int>(pan);
   file << '\n';
   file << "KEYS " << project.lock << ' ' << project.velocity << '\n';
   for (std::size_t track = 0; track < kSynthTrackCount; ++track) {
@@ -332,6 +340,11 @@ ProjectResult ReadProjectText(std::istream& file, ProjectData& destination) {
     for (std::size_t index = 0; index < count; ++index) {
       int value = 0;
       if (!(file >> value)) return ProjectResult::Invalid;
+      if (index >= kFxLinePanIndex && index < kFxLinePanIndex + kSynthTrackCount) {
+        if (value < 0 || value > kMaxProjectPan) return ProjectResult::Invalid;
+        project.mixer.pan[index - kFxLinePanIndex] = static_cast<std::uint8_t>(value);
+        continue;
+      }
       if (index >= fx::kMasterParamCount) continue;
       if (value < fx::kMasterParams[index].minValue || value > fx::kMasterParams[index].maxValue) return ProjectResult::Invalid;
       project.masterFx[index] = static_cast<std::uint8_t>(value);

@@ -28,6 +28,7 @@
 namespace {
 
 device::SynthAudioRenderProvider g_audioProvider{};
+std::atomic<device::SynthAudioRenderCallback> g_audioRenderCallback{nullptr};
 std::mutex g_audioProviderMutex;
 std::mutex g_audioOutputMutex;
 std::mutex g_audioInputMutex;
@@ -83,10 +84,14 @@ std::atomic<std::uint32_t> g_timingOverruns{0};
 std::atomic<std::uint32_t> g_timingUnderruns{0};
 std::atomic<std::uint32_t> g_timingLongestUs{0};
 
-device::SynthAudioRenderProvider CurrentAudioProvider()
+// The synth's interleaved stereo output: one 16-bit sample a side per frame, as CardenzaHAL's TX takes
+// it by default (Audio::Init's stereo slot mode; the ES8156's LOUT and ROUT drive the 3.5 mm jack's two
+// sides) and USB audio sends it.
+void RenderSynthFrames(std::int16_t* destination, std::size_t frameCount)
 {
-  std::lock_guard<std::mutex> lock(g_audioProviderMutex);
-  return g_audioProvider;
+  device::SynthAudioRenderProvider provider;
+  provider.renderStereoFrames = g_audioRenderCallback.load(std::memory_order_acquire);
+  provider.RenderStereo(destination, frameCount);
 }
 
 constexpr std::size_t kRenderFrameCount = 256;
@@ -160,7 +165,7 @@ void ResumeOutputAfterInput()
 {
   std::lock_guard<std::mutex> lock(g_audioOutputMutex);
   const bool pins = CardenzaHAL::Audio::RestoreOutputPins();
-  if (!pins || !CardenzaHAL::Audio::Init(I2S_SLOT_MODE_STEREO))
+  if (!pins || !CardenzaHAL::Audio::Init())
   {
     // Silent until the render task gets it back (RecoverOutput, once a second).
     ESP_LOGW(kLogTag, "audio output not restored after input: trying again");
@@ -184,7 +189,7 @@ void RecoverOutput(int64_t nowUs, int64_t& nextTryUs)
     if (!CardenzaHAL::Audio::RestoreOutputPins()) return;
     g_outputPinsPending.store(false, std::memory_order_relaxed);
   }
-  if (CardenzaHAL::Audio::Init(I2S_SLOT_MODE_STEREO) && CardenzaHAL::Audio::GetTxChannel() != nullptr)
+  if (CardenzaHAL::Audio::Init() && CardenzaHAL::Audio::GetTxChannel() != nullptr)
     ESP_LOGI(kLogTag, "audio output restored");
 }
 
@@ -280,7 +285,7 @@ void AudioRenderTask(void*)
     }
 
     const int64_t renderStartUs = esp_timer_get_time();
-    CurrentAudioProvider().RenderStereo(buffer.data(), kRenderFrameCount);
+    RenderSynthFrames(buffer.data(), kRenderFrameCount);
     if (!held && BlockHasSound(buffer.data(), buffer.size())) device::presence::NoteSound();
     DropUnreadComputerAudio();
     const int64_t renderEndUs = esp_timer_get_time();
@@ -376,9 +381,10 @@ bool EnsureAudioPumpStarted()
   {
     return true;
   }
-  // The task starts even when the codec does not: it drains the engines' events (they pile up in memory otherwise) and tries the
-  // codec again once a second.
-  if (!CardenzaHAL::Audio::Init(I2S_SLOT_MODE_STEREO) || CardenzaHAL::Audio::GetTxChannel() == nullptr)
+  // Stereo, CardenzaHAL's default: interleaved left / right samples. The task starts even when the codec
+  // does not: it drains the engines' events (they pile up in memory otherwise) and tries the codec again
+  // once a second.
+  if (!CardenzaHAL::Audio::Init() || CardenzaHAL::Audio::GetTxChannel() == nullptr)
   {
     ESP_LOGW(kLogTag, "audio output not ready: trying again");
   }
@@ -650,6 +656,7 @@ void SetSynthAudioRenderProvider(SynthAudioRenderProvider provider)
 {
   std::lock_guard<std::mutex> lock(g_audioProviderMutex);
   g_audioProvider = provider;
+  g_audioRenderCallback.store(provider.renderStereoFrames, std::memory_order_release);
 }
 
 SynthAudioPipelineBinding ConnectSynthAudioPipeline(std::size_t engineIndex) {
@@ -657,7 +664,7 @@ SynthAudioPipelineBinding ConnectSynthAudioPipeline(std::size_t engineIndex) {
   binding.engineIndex = engineIndex;
   binding.backendName = "cardenza-i2s";
 
-  const bool codec = CardenzaHAL::Audio::Init(I2S_SLOT_MODE_STEREO);
+  const bool codec = CardenzaHAL::Audio::Init();
   // The render task runs whether or not the codec started (it tries again), so the engines always
   // have their output.
   binding.hasNativeOutput = EnsureAudioPumpStarted();

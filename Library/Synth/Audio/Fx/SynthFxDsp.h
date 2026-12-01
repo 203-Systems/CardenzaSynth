@@ -11,8 +11,10 @@
 // Effects DSP for the groovebox mixer (parameters in SynthFx.h). Pure single-precision code with
 // no AMY dependency, so every processor can be unit-tested on its own.
 //
-// Each channel uses float samples at 44.1 kHz in the runtime's mix units.
-// Processors take blocks of at most kMaxBlockFrames
+// Signal domain: float at 44.1 kHz in the runtime's mix units (each channel of AMY's output / 32768;
+// 1.0 is about 10 dB over full scale at the output stage). A track is mono up to its chorus (which
+// gives it two sides), the sends are mono, the returns and the master bus stereo. Processors take
+// blocks of at most kMaxBlockFrames
 // frames and update their coefficients once per block, or every 16..32 frames while a smoothed
 // control moves (DJ filter, chorus taps, master shelves and compressor), interpolating gains
 // within the block so knob moves do not zipper.
@@ -45,7 +47,7 @@ namespace synth::fx::dsp {
 inline constexpr float kSampleRate = 44100.0f;
 inline constexpr std::size_t kMaxBlockFrames = 256;
 
-inline constexpr std::size_t kChorusLineFrames = 512;  // int16, 11.6 ms: 1 KB per channel
+inline constexpr std::size_t kChorusLineFrames = 512;  // int16, 11.6 ms: 1 KB per track (both taps read it)
 inline constexpr int kBusDecimation = 4;                // delay and reverb run at 11.025 kHz
 inline constexpr float kBusRate = kSampleRate / static_cast<float>(kBusDecimation);
 inline constexpr std::size_t kDelayLineFrames = 8192;   // int16 at 11.025 kHz, 743 ms: 16 KB
@@ -145,9 +147,11 @@ class TrackInserts {
   bool HasChorus() const { return chorusLine_ != nullptr; }
   // Back to neutral (all stages bypassed), keeping the chorus memory.
   void Reset();
-  // Processes `frames` (<= kMaxBlockFrames) samples in place. A silent block on a quiet chain
-  // costs only the parameter update.
-  void Process(float* io, std::size_t frames, const TrackInsertSettings& settings, bool rightChannel);
+  // Processes `frames` (<= kMaxBlockFrames) samples of a mono track in place. A silent block on a
+  // quiet chain costs only the parameter update. While the chorus runs (or fades out) the track comes
+  // out stereo: true, its left channel in `io` and its right one in `right` (`frames` samples);
+  // otherwise false and `right` untouched.
+  bool Process(float* io, float* right, std::size_t frames, const TrackInsertSettings& settings);
   // Every stage has reached bypass and the chorus has faded out: the track may leave the effects path.
   bool Settled() const;
 
@@ -160,7 +164,7 @@ class TrackInserts {
   void ProcessCrush(float* io, std::size_t frames, float target);
   void ProcessFilter(float* io, std::size_t frames, float targetPosition, float targetResonance);
   void UpdateFilterCoefficients();
-  void ProcessChorus(float* io, std::size_t frames, int mode, bool rightChannel);
+  bool ProcessChorus(float* io, float* right, std::size_t frames, int mode);
   void ClearChorus();
   DriveStage DriveFor(float amount);
 
@@ -183,7 +187,7 @@ class TrackInserts {
   float chorusDepth_ = 0.0f; // 0..1 of the centre delay
   float chorusRate_ = 0.5f;  // Hz
   float chorusPhase_ = 0.0f;
-  float chorusLow_ = 0.0f;   // low-passed taps, subtracted to high-pass the wet signal
+  std::array<float, 2> chorusLow_{};  // low-passed taps, subtracted to high-pass the wet signal
   std::size_t chorusWrite_ = 0;
   std::unique_ptr<std::int16_t[]> chorusLine_;
   int quietBlocks_ = 0;
@@ -207,6 +211,7 @@ struct SendBusSettings {
 //   an 80 Hz high-pass, read-head glide on time changes.
 //   Reverb: 4-line feedback delay network (Householder) with three input allpass diffusers,
 //   per-line damping, decay gains from an RT60 and a one-pole LOCUT on its input; int16 storage.
+//   Its two sides are two orthogonal mixes of the four lines.
 class SendBuses {
  public:
   static constexpr std::size_t kDelayMemoryBytes = kDelayLineFrames * sizeof(std::int16_t);
@@ -218,8 +223,9 @@ class SendBuses {
   bool DelayAllocated() const { return delayFrames_ != 0; }
   bool AllocateReverb();
   bool ReverbAllocated() const { return reverbMemory_ != nullptr; }
-  // Feeds `frames` samples of both sends (all zero for a bus without memory) and adds the summed
-  // returns, each times its LEVEL gain, to both output channels.
+  // Feeds `frames` samples of both (mono) sends (all zero for a bus without memory) and adds the summed
+  // returns, each times its LEVEL gain, to the two channels: the delay the same to both, the reverb
+  // decorrelated (two outputs of its network).
   void Process(const float* delaySend, const float* reverbSend, float* left, float* right, std::size_t frames, const SendBusSettings& settings);
   // No input and a tail below -100 dBFS for a second: the bus may stop processing. The delay also waits
   // as long as its line holds: an echo longer than a second is silence until it comes out.
@@ -236,10 +242,10 @@ class SendBuses {
   std::size_t DelayIdleFrames() const { return kIdleFrames + static_cast<std::size_t>(delayFrames_) * kBusDecimation; }
   float DelayTick(float input);
   float DelayTickAt(float input, std::uint32_t distance);
-  float ReverbTick(float input);
+  void ReverbTick(float input, float& left, float& right);
   // Bus-rate loops over one block's ticks: write (delay) or add (reverb) the levelled returns.
   void RunDelay(const float* inputs, float* returns, std::size_t ticks, float levelTarget);
-  void RunReverb(const float* inputs, float* returns, std::size_t ticks, float levelTarget);
+  void RunReverb(const float* inputs, float* left, float* right, std::size_t ticks, float levelTarget);
   void RestartDelay();
   void RestartReverb();
   void UpdateDelay(const SendBusSettings& settings);
@@ -252,7 +258,8 @@ class SendBuses {
   int phase_ = 0;  // input frames into the current group of kBusDecimation
   std::array<float, kTaps> delayDecimator_{};
   std::array<float, kTaps> reverbDecimator_{};
-  std::array<float, kTaps> returns_{};  // summed returns at the bus rate, newest first
+  std::array<float, kTaps> returns_{};  // summed returns at the bus rate, newest first: the left side
+  std::array<float, kTaps> returnsRight_{};  // and the right one
 
   // Sample `index` ticks after the start of the line, wrapped.
   std::int16_t& DelaySample(std::uint32_t index)
@@ -291,23 +298,24 @@ class SendBuses {
 };
 
 // Master bus after the returns: low shelf (200 Hz) and high shelf (5 kHz) +-12 dB, feed-forward
-// compressor, tape saturation. Each stage is an exact bypass at its neutral value.
+// compressor (one gain for both channels), tape saturation. Each stage is an exact bypass at its
+// neutral value.
 class MasterChain {
  public:
   MasterChain();
-  void Process(float* io, std::size_t frames, int eqLow, int eqHigh, int compressor, int tape);
+  void Process(float* left, float* right, std::size_t frames, int eqLow, int eqHigh, int compressor, int tape);
   // Every stage is bypassed and has finished its fade.
   bool Bypassed() const;
 
  private:
-  Biquad low_, high_;
+  std::array<Biquad, 2> low_, high_;  // per channel
   float lowDb_ = 0.0f, highDb_ = 0.0f;
   float lowCosine_, lowSine_, highCosine_, highSine_;
   float compressor_ = 0.0f;
   float envelope_ = 0.0f;
   float compressorGain_ = 1.0f;
   float tape_ = 0.0f;
-  float tapeLow_ = 0.0f;
+  std::array<float, 2> tapeLow_{};
   float tapeCachedAmount_ = -1.0f;
   float tapeLowPass_ = 1.0f;
 };

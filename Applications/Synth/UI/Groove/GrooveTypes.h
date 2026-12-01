@@ -58,6 +58,13 @@ inline constexpr std::uint8_t kSetupSystem = 3;
 inline constexpr std::size_t kSetupPageCount = 4;
 
 // TAPE SENDS rows: the per-track effect each GRID row edits (columns are the tracks).
+// TAPE MIX: what ADD / SUB change on the focused track (UiState::mixLane).
+inline constexpr std::uint8_t kMixLevel = 0;
+inline constexpr std::uint8_t kMixPan = 1;
+// A track pan (Host::TrackPan): 0 hard left, 64 the centre, 128 hard right.
+inline constexpr int kPanLeft = 0;
+inline constexpr int kPanCenter = 64;
+inline constexpr int kPanRight = 128;
 inline constexpr std::array<const char*, 4> kSendIds{{"fx.filter", "fx.chorus", "fx.delay", "fx.reverb"}};
 inline constexpr std::array<const char*, 4> kSendTags{{"FLT", "CHO", "DLY", "REV"}};
 
@@ -209,5 +216,7 @@ std::string_view EngineCode(synth::SynthEngineKind kind);
 // Drum name for GM drum notes on the Drums engine, empty otherwise.
 std::string_view DrumName(int note);
 std::string NoteName(int note);
+// A track pan (0 left .. 64 centre .. 128 right) as MIX shows it: "C", "L12", "R64".
+std::string PanText(int pan);
 
 }  // namespace groove
