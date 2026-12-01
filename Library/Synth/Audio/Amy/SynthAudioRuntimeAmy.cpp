@@ -69,6 +69,21 @@
 #include <esp_task.h>
 #endif
 
+// The stress test's look at where the audio core's time goes (RenderProfile): the CPU's cycle count and
+// the Xtensa core's two performance counters, set to the cycles it stalls on instruction fetches and on
+// data. On the board's stress build only.
+#if defined(ESP_PLATFORM) && defined(CARDENZA_STRESS_TEST) && defined(__XTENSA__)
+#define SYNTH_RENDER_PROFILE 1
+#include <esp_cpu.h>
+extern "C" {
+#include "eri.h"
+}
+#include "xtensa-debug-module.h"
+#include "xtensa/xt_perf_consts.h"
+#else
+#define SYNTH_RENDER_PROFILE 0
+#endif
+
 namespace amy_embed {
 extern "C" {
 #include "amy.h"
@@ -137,6 +152,107 @@ constexpr float kChopLevel = 96.0f / 127.0f;
 constexpr std::uint8_t kChopWaitBlocks = 16;
 constexpr float kDx7MaxAmyVelocity = 88.0f / 127.0f;
 constexpr float kTwoPi = 6.28318530717958647692f;
+
+// RenderProfile's stages, in the order a render call runs them.
+enum class ProfileStage : std::uint8_t {
+  Events,   // the queue's events, the tracks' state, routing: everything before the sound
+  Deltas,   // AMY's own event queue (amy_execute_deltas)
+  Plan,     // the voice runs, the budget, waking the helper
+  Voices,   // the AMY voices this core renders
+  Helper,   // waiting for the helper's voices on the other core
+  Fill,     // amy_fill_buffer: AMY's buses and its block to int16
+  AmyMix,   // AMY's block into the float mix
+  Own,      // the tracks the runtime renders itself (sampler, chop, MACRO, SoundFont, Vocal)
+  Inserts,  // routed tracks through their inserts, pan and sends
+  Buses,    // delay and reverb
+  Master,   // EQ, compressor, tape
+  Output,   // line input, mono, limiter, to int16
+  Tail,     // meters, the notes published, the budget's learning
+  Count,
+};
+static_assert(static_cast<std::size_t>(ProfileStage::Count) == RenderProfile::kStages, "one name a stage");
+
+struct ProfileState {
+  bool on = false;  // the counters are set up on the core that renders
+  int core = -1;
+  bool open = false;  // inside a render call
+  ProfileStage stage = ProfileStage::Tail;
+  std::uint32_t cycles = 0;
+  std::uint32_t instructionStalls = 0;
+  std::uint32_t dataStalls = 0;
+  RenderProfile totals;
+};
+ProfileState g_profile;
+
+#if SYNTH_RENDER_PROFILE
+// What the counters say now, into the stage that ran since the last switch; `next` runs from here.
+inline void ProfileSwitch(ProfileStage next)
+{
+  if (!g_profile.open) return;
+  const std::uint32_t cycles = esp_cpu_get_cycle_count();
+  const std::uint32_t instructionStalls = eri_read(ERI_PERFMON_PM0);
+  const std::uint32_t dataStalls = eri_read(ERI_PERFMON_PM0 + sizeof(std::int32_t));
+  const auto stage = static_cast<std::size_t>(g_profile.stage);
+  g_profile.totals.cycles[stage] += cycles - g_profile.cycles;
+  g_profile.totals.instructionStalls[stage] += instructionStalls - g_profile.instructionStalls;
+  g_profile.totals.dataStalls[stage] += dataStalls - g_profile.dataStalls;
+  g_profile.cycles = cycles;
+  g_profile.instructionStalls = instructionStalls;
+  g_profile.dataStalls = dataStalls;
+  g_profile.stage = next;
+}
+
+// At the start of a render call (the lock held): the counters set up on this core the first time.
+void ProfileBegin(std::size_t frames)
+{
+  const int core = static_cast<int>(xPortGetCoreID());
+  if (!g_profile.on)
+  {
+    // Counter 0 the instruction-side stall cycles, counter 1 the data-side ones, at every interrupt level.
+    const auto control = [](std::uint32_t select, std::uint32_t mask) {
+      return ((0xFu & PMCTRL_TRACELEVEL_MASK) << PMCTRL_TRACELEVEL_SHIFT) | ((select & PMCTRL_SELECT_MASK) << PMCTRL_SELECT_SHIFT) |
+             ((mask & PMCTRL_MASK_MASK) << PMCTRL_MASK_SHIFT);
+    };
+    eri_write(ERI_PERFMON_PGM, 0);
+    eri_write(ERI_PERFMON_PM0, 0);
+    eri_write(ERI_PERFMON_PM0 + sizeof(std::int32_t), 0);
+    eri_write(ERI_PERFMON_PMCTRL0, control(XTPERF_CNT_I_STALL, XTPERF_MASK_I_STALL_ALL));
+    eri_write(ERI_PERFMON_PMCTRL0 + sizeof(std::int32_t), control(XTPERF_CNT_D_STALL, XTPERF_MASK_D_STALL_ALL));
+    eri_write(ERI_PERFMON_PGM, PGM_PMEN);
+    g_profile.on = true;
+    g_profile.core = core;
+  }
+  if (core != g_profile.core) return;
+  g_profile.open = true;
+  g_profile.stage = ProfileStage::Events;
+  g_profile.cycles = esp_cpu_get_cycle_count();
+  g_profile.instructionStalls = eri_read(ERI_PERFMON_PM0);
+  g_profile.dataStalls = eri_read(ERI_PERFMON_PM0 + sizeof(std::int32_t));
+  if (frames == kAmyFramesPerBlock) ++g_profile.totals.blocks;
+}
+
+void ProfileEnd()
+{
+  ProfileSwitch(ProfileStage::Tail);
+  g_profile.open = false;
+}
+#else
+inline void ProfileSwitch(ProfileStage) {}
+inline void ProfileBegin(std::size_t) {}
+inline void ProfileEnd() {}
+#endif
+
+// A stage for the rest of a scope, the one before back at its end.
+class ProfileScope {
+public:
+  explicit ProfileScope(ProfileStage stage) : previous_(g_profile.stage) { ProfileSwitch(stage); }
+  ~ProfileScope() { ProfileSwitch(previous_); }
+  ProfileScope(const ProfileScope&) = delete;
+  ProfileScope& operator=(const ProfileScope&) = delete;
+
+private:
+  ProfileStage previous_;
+};
 
 struct SamplerParams {
   int sampleStart = 0;
@@ -358,6 +474,9 @@ std::array<std::uint8_t, kAmyMaxOscs> g_amyOscTrack{};
 std::array<bool, kAmyMaxOscs> g_amyVoiceStart{};
 std::array<PublishedTrackMix, kSynthTrackCount> g_publishedMix;
 float g_outputPeakState = 0.0f;
+// The loudest the limiter let out in the render call in progress (full scale 1): the output meter's
+// reading, without another pass over the block.
+float g_blockOutputPeak = 0.0f;
 std::atomic<float> g_outputPeak{0.0f};
 
 // Effects (SynthFx.h, DSP in Fx/SynthFxDsp.h). An AMY track with an active insert or send leaves
@@ -2409,6 +2528,7 @@ float ReverbSendTarget(std::size_t track)
 SYNTH_FX_HOT void MixRoutedTrackNoLock(std::size_t track, float* samples, StereoMix mix, float* delaySend, float* reverbSend, std::size_t frames,
                                        float panFrom, float panTo)
 {
+  ProfileScope scope(ProfileStage::Inserts);
   FxCore& core = *g_fx.core;
   float* right = core.wide.data();
   const bool wide = core.inserts[track].Process(samples, right, frames, g_fx.tracks[track].inserts);
@@ -2916,6 +3036,14 @@ float g_outputAheadMicros = 0.0f;
 // kHeavyEventMaxWaitMicros it goes anyway: one late block rather than a track that never changes.
 std::int64_t g_heavyWaitingSince = 0;
 constexpr std::int64_t kHeavyEventMaxWaitMicros = 300000;
+// A heavy event was applied in the render call in progress: that call's time says nothing about what a
+// block costs besides the voices (g_overheadMicros).
+bool g_heavyEventApplied = false;
+// When the audio task last came back from a render call (render clock; 0 before the first), and how
+// long it may take before the next call for that to say its write waited for room: the queue was full
+// (the device's own test for a full queue).
+std::int64_t g_renderEndMicros = 0;
+constexpr std::int64_t kWriteWaitedMicros = 300;
 
 bool HeavyEventFitsNoLock()
 {
@@ -2990,7 +3118,11 @@ bool DrainPendingEvents(std::int64_t budgetMicros = std::numeric_limits<std::int
       event = std::move(g_pendingEvents[index]);
       g_pendingEvents.erase(g_pendingEvents.begin() + static_cast<std::ptrdiff_t>(index));
     }
-    if (HeavyEvent(event)) g_heavyWaitingSince = 0;
+    if (HeavyEvent(event))
+    {
+      g_heavyWaitingSince = 0;
+      g_heavyEventApplied = true;
+    }
     ApplyPendingEvent(event);
     // What the event still holds of a patch (the track has its own reference, or dropped it).
     LetGoOfProgramNoLock(event.program);
@@ -3102,16 +3234,12 @@ bool HasHeldNotes(const EngineState& engine)
 }
 
 // `destination` holds `frameCount` interleaved stereo frames.
-void UpdateMetersNoLock(const std::int16_t* destination, std::size_t frameCount)
+void UpdateMetersNoLock(std::size_t frameCount)
 {
-  const float decay = std::exp(-static_cast<float>(frameCount) / (kMeterDecaySeconds * static_cast<float>(kSampleRate)));
-
-  int peak = 0;
-  for (std::size_t index = 0; index < 2 * frameCount; ++index)
-  {
-    peak = (std::max)(peak, std::abs(static_cast<int>(destination[index])));
-  }
-  g_outputPeakState = (std::max)((std::min)(1.0f, static_cast<float>(peak) / 32767.0f), g_outputPeakState * decay);
+  static const float kBlockDecay = std::exp(-static_cast<float>(kAmyFramesPerBlock) / (kMeterDecaySeconds * static_cast<float>(kSampleRate)));
+  const float decay = frameCount == kAmyFramesPerBlock ? kBlockDecay
+                                                       : std::exp(-static_cast<float>(frameCount) / (kMeterDecaySeconds * static_cast<float>(kSampleRate)));
+  g_outputPeakState = (std::max)((std::min)(1.0f, g_blockOutputPeak), g_outputPeakState * decay);
   if (g_outputPeakState < kMeterFloor)
   {
     g_outputPeakState = 0.0f;
@@ -3320,6 +3448,30 @@ std::atomic<std::size_t> g_nextVoiceRun{0};
 constexpr float kBlockMicros = 1000000.0f * static_cast<float>(kAmyFramesPerBlock) / static_cast<float>(kSampleRate);
 constexpr float kVoiceBudgetShare = 0.92f;
 constexpr float kHeavyWaitBudgetShare = 0.6f;  // while a heavy event waits for the lead (g_heavyWaitingSince)
+// With fewer blocks than this ahead of the speaker the voices plan for less of a block (VoiceBudgetShareNoLock).
+constexpr float kLeadEasyBlocks = 4.0f;
+
+// How much of a block the voices may plan for: kVoiceBudgetShare while the output is well ahead of the
+// speaker (the device queues six blocks); with less in hand, after blocks that ran long or a burst of
+// notes and events, less, down to kHeavyWaitBudgetShare with a block or less left, so the voices give way
+// before the queue runs dry and the output wins its lead back. A block's own cost is a model (a voice's
+// note-on, a send waking the reverb, what other tasks take of the core come in bursts): its lead is what
+// the speaker hears, so it decides. (Planned against the average alone the voices ran the queue dry in
+// scenarios that only just fitted, the stress test 2026-12-01.)
+float VoiceBudgetShareNoLock()
+{
+  if (g_heavyWaitingSince != 0) return kHeavyWaitBudgetShare;
+#if defined(ESP_PLATFORM)
+  const float lead = g_outputAheadMicros / kBlockMicros;
+  if (lead < kLeadEasyBlocks)
+  {
+    const float easy = (std::clamp)((lead - 1.0f) / (kLeadEasyBlocks - 1.0f), 0.0f, 1.0f);
+    return kHeavyWaitBudgetShare + easy * (kVoiceBudgetShare - kHeavyWaitBudgetShare);
+  }
+#endif
+  return kVoiceBudgetShare;
+}
+
 // The helper shares core 0 with the UI: it renders voices for at most this long a block and leaves the
 // rest to the audio core, so the UI keeps more than half of its core however much plays (with no cap,
 // four DX7 tracks took 80% of it and the UI dropped a frame in four, the stress test, 2026-11-04).
@@ -3335,6 +3487,8 @@ static_assert(static_cast<std::size_t>(SynthEngineKind::Wave) == 7 && kKindCount
 std::array<std::array<float, kKindCount>, AMY_MAX_CORES> g_runCostSum{};
 std::array<std::array<std::uint16_t, kKindCount>, AMY_MAX_CORES> g_runCostCount{};
 float g_overheadMicros = 1500.0f;  // the rest of a block: deltas, effects, output
+constexpr float kOverheadRiseGain = 0.1f;
+constexpr float kOverheadFallGain = 0.03f;
 // The costs above are a model (the helper starts late, a voice cannot be split between the cores, the
 // events' cost comes in bursts): how long the blocks really take corrects it. While they take longer
 // than the budget's share on average the voices' allowance shrinks, and it grows back when there is
@@ -3659,11 +3813,12 @@ bool FadeOwnVoiceNoLock(bool costKnown = false)
 void KeepOwnVoicesWithinBudgetNoLock(float amyMainMicros)
 {
 #if defined(ESP_PLATFORM)
-  const float share = g_heavyWaitingSince != 0 ? kHeavyWaitBudgetShare : kVoiceBudgetShare;
-  // The floor is not scaled: the scale answers blocks that take longer than the model says, and these
-  // voices' cost is measured, not modelled.
+  const float share = VoiceBudgetShareNoLock();
+  // The floor is not scaled by g_budgetScale: the scale answers blocks that take longer than the model
+  // says, and these voices' cost is measured, not modelled. It shrinks with the share when the output's
+  // lead does (VoiceBudgetShareNoLock): then these voices give way as AMY's do.
   const float left = (share * kBlockMicros - g_overheadMicros - amyMainMicros) * g_budgetScale;
-  (void)FitOwnVoicesNoLock((std::max)(kOwnVoiceFloorMicros, left));
+  (void)FitOwnVoicesNoLock((std::max)(kOwnVoiceFloorMicros * (share / kVoiceBudgetShare), left));
 #else
   (void)amyMainMicros;
 #endif
@@ -3692,7 +3847,7 @@ void KeepVoicesWithinBudgetNoLock()
   // The MACRO, SoundFont and Vocal tracks' voices come after these on the audio core. They keep to what these
   // voices do not need there, never less than their floor; what they then still take is not AMY's.
   KeepOwnVoicesWithinBudgetNoLock(AmyMainMicros(total));
-  const float share = g_heavyWaitingSince != 0 ? kHeavyWaitBudgetShare : kVoiceBudgetShare;
+  const float share = VoiceBudgetShareNoLock();
   const float mainAllowed = (share * kBlockMicros - g_overheadMicros - OwnVoiceCostMicrosNoLock(false)) * g_budgetScale;
   const float helperAllowed = (std::min)(kHelperShareMicros, (std::max)(0.0f, mainAllowed - kHelperStartMicros));
   const float allowed = AMY_CORES > 1 ? mainAllowed + helperAllowed : mainAllowed;
@@ -3872,15 +4027,17 @@ void WaitForHelper()
 void RenderAmyVoicesNoLock()
 {
   const std::int64_t start = VoiceClockMicros();
+  ProfileSwitch(ProfileStage::Plan);
   const std::uint32_t total = PlanVoiceRunsNoLock();
   KeepVoicesWithinBudgetNoLock();
   const bool shared = total >= kNoSplitBelowWeight && g_voiceRunCount > 1 && StartHelper();
+  ProfileSwitch(ProfileStage::Voices);
   RenderClaimedRunsNoLock(0);
-
-
+  ProfileSwitch(ProfileStage::Helper);
   if (shared) WaitForHelper();
   // Whatever the second core left in its buffer last time must not sound again.
   else amy_embed::amy_render(0, 0, 1);
+  ProfileSwitch(ProfileStage::Plan);
   LearnVoiceCostsNoLock();
   g_voicePhaseMicros = VoiceClockMicros() - start;
 }
@@ -3896,6 +4053,7 @@ void RenderAmyVoicesNoLock()
 
 void FetchAmyBlockNoLock(bool effects = false)
 {
+  ProfileScope scope(ProfileStage::Plan);
   EnsureAmyInitialized();
   StepAmyTrackGainsNoLock();
   std::array<FxHookTrack, kSynthTrackCount> plan{};
@@ -3904,8 +4062,10 @@ void FetchAmyBlockNoLock(bool effects = false)
     plan = PlanFxAmyBlockNoLock();
     g_fxHook = plan;
   }
+  ProfileSwitch(ProfileStage::Deltas);
   amy_embed::amy_execute_deltas();
   RenderAmyVoicesNoLock();
+  ProfileSwitch(ProfileStage::Fill);
   const output_sample_type* block = amy_embed::amy_fill_buffer();
   if (block != nullptr)
   {
@@ -3918,6 +4078,7 @@ void FetchAmyBlockNoLock(bool effects = false)
   g_amyBlockCursor = 0;
   if (effects)
   {
+    ProfileSwitch(ProfileStage::AmyMix);
     g_fxHook = {};
     PrepareFxAmyBlockNoLock(plan, true);
   }
@@ -3932,6 +4093,7 @@ void FetchAmyBlockNoLock(bool effects = false)
 void RenderFxSamplerTracksNoLock(StereoMix mix, float* delaySend, float* reverbSend, std::size_t frames,
                                  const std::array<float, kSynthTrackCount>& targets)
 {
+  ProfileScope scope(ProfileStage::Own);
   for (std::size_t track = 0; track < g_engines.size(); ++track)
   {
     EngineState& engine = g_engines[track];
@@ -3943,13 +4105,8 @@ void RenderFxSamplerTracksNoLock(StereoMix mix, float* delaySend, float* reverbS
     const bool routed = g_fx.insertRouted[track];
     if (!routed && !HasActiveSamplerVoices(engine))
     {
-      for (std::size_t frame = 0; frame < frames; ++frame)
-      {
-        if (trackMix.samplerGain != targets[track])
-        {
-          trackMix.samplerGain = ApproachGain(trackMix.samplerGain, targets[track], kTrackGainStepPerFrame);
-        }
-      }
+      // Where the frame-by-frame ramp would have got to.
+      trackMix.samplerGain = ApproachGain(trackMix.samplerGain, targets[track], kTrackGainStepPerFrame * static_cast<float>(frames));
       (void)StepSamplerPanNoLock(trackMix, frames);
       continue;
     }
@@ -4029,6 +4186,7 @@ SYNTH_FX_HOT void LimitOutputNoLock(StereoMix mix, std::int16_t* out, std::size_
     out[2 * offset] = FloatToInt16(mix.left[offset] * next);
     out[2 * offset + 1] = FloatToInt16(mix.right[offset] * next);
   }
+  g_blockOutputPeak = (std::max)(g_blockOutputPeak, peak * (std::max)(g_outputGain, next));
   g_outputGain = next;
 }
 
@@ -4115,11 +4273,14 @@ void RenderFxFramesNoLock(std::int16_t* destination, std::size_t frameCount, boo
     float* reverbSend = core.reverbSend.data() + base;
     UpdateTrackRoutingNoLock();
     RenderFxSamplerTracksNoLock(mix, delaySend, reverbSend, frames, samplerTargets);
+    ProfileSwitch(ProfileStage::Buses);
     core.buses.Process(delaySend, reverbSend, mix.left, mix.right, frames, buses);
+    ProfileSwitch(ProfileStage::Master);
     core.master.Process(mix.left, mix.right, frames, value(fx::MasterParam::EqLow), value(fx::MasterParam::EqHigh),
                         value(fx::MasterParam::Compressor), value(fx::MasterParam::Tape));
+    ProfileSwitch(ProfileStage::Output);
     WriteOutputNoLock(mix, destination + 2 * frameIndex, frames);
-
+    ProfileSwitch(ProfileStage::Tail);
     UpdateFxMetersNoLock(frames, core.buses.DelayPeak(), core.buses.ReverbPeak());
 
     if (hasAmyEngines)
@@ -4149,6 +4310,7 @@ void RenderDryFramesNoLock(std::int16_t* destination, std::size_t frameCount, bo
         FetchAmyBlockNoLock();
       }
       frames = (std::min)(frames, kAmyFramesPerBlock - g_amyBlockCursor);
+      ProfileSwitch(ProfileStage::AmyMix);
       ReadAmyBlockNoLock(mix, g_amyBlockCursor, frames);
       g_amyBlockCursor += frames;
     }
@@ -4159,11 +4321,14 @@ void RenderDryFramesNoLock(std::int16_t* destination, std::size_t frameCount, bo
     }
     if (hasActiveSamplerVoices)
     {
+      ProfileSwitch(ProfileStage::Own);
       for (std::size_t index = 0; index < g_engines.size(); ++index)
         if (g_engines[index].configured && RendersOwnVoices(g_engines[index].kind))
           RenderSamplerTrackNoLock(g_engines[index], g_trackMix[index], samplerTargets[index], mix, frames);
     }
+    ProfileSwitch(ProfileStage::Output);
     WriteOutputNoLock(mix, destination + 2 * frameIndex, frames);
+    ProfileSwitch(ProfileStage::Tail);
     frameIndex += frames;
   }
 }
@@ -4174,6 +4339,7 @@ std::size_t RenderFramesNoLock(std::int16_t* destination, std::size_t frameCount
   {
     return 0;
   }
+  g_blockOutputPeak = 0.0f;
 
   // A SoundFont track's next patch, once the notes of the old one have faded (in the block before):
   // before the events, so the track's events that waited for it are played in this block.
@@ -4220,7 +4386,7 @@ std::size_t RenderFramesNoLock(std::int16_t* destination, std::size_t frameCount
   if (g_fx.floatPath)
   {
     if (done < frameCount) RenderFxFramesNoLock(destination + 2 * done, frameCount - done, hasAmyEngines);
-    UpdateMetersNoLock(destination, frameCount);
+    UpdateMetersNoLock(frameCount);
     return frameCount;
   }
   if (done < frameCount)
@@ -4232,7 +4398,7 @@ std::size_t RenderFramesNoLock(std::int16_t* destination, std::size_t frameCount
     else
       RenderDryFramesNoLock(rest, frameCount - done, hasAmyEngines, hasActiveSamplerVoices);
   }
-  UpdateMetersNoLock(destination, frameCount);
+  UpdateMetersNoLock(frameCount);
   return frameCount;
 }
 
@@ -4728,21 +4894,37 @@ std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount
     // A project is being built: silence, without the render lock; it costs nothing, so the queue fills.
     std::fill_n(destination, 2 * frameCount, std::int16_t{0});
     g_outputAheadMicros = kOutputQueueMicros;
+    g_renderEndMicros = RenderClockMicros();
     return frameCount;
+  }
+  // What the audio task did since the last block (wrote it, sent it to a computer, was kept from its core):
+  // time the queue lost, unless it was long enough to say the write waited for room in a full queue.
+  if (g_renderEndMicros != 0)
+  {
+    const std::int64_t outside = asked - g_renderEndMicros;
+    g_outputAheadMicros = outside >= kWriteWaitedMicros ? kOutputQueueMicros : (std::max)(0.0f, g_outputAheadMicros - static_cast<float>(outside));
   }
 #endif
   std::lock_guard<std::mutex> lock(g_renderMutex);
+  ProfileBegin(frameCount);
 
   const std::int64_t start = RenderClockMicros();
+  g_heavyEventApplied = false;
   const std::size_t rendered = RenderFramesNoLock(destination, frameCount);
-
+  ProfileSwitch(ProfileStage::Tail);
 
   const std::int64_t elapsed = RenderClockMicros() - start;
   const std::int64_t budget = static_cast<std::int64_t>(frameCount) * 1000000 / kSampleRate;
   // Everything but the voices (AMY's and the MACRO, SoundFont and Vocal tracks'), for the voice budget: one
-  // block per call is the case that tells.
-  if (g_voicePhaseMicros > 0 && frameCount == kAmyFramesPerBlock)
-    g_overheadMicros += 0.05f * (static_cast<float>(elapsed - g_voicePhaseMicros) - g_ownVoicePhaseMicros - g_overheadMicros);
+  // block per call is the case that tells, and one that applied a heavy event (an engine or a preset set
+  // up, 20 ms) says nothing about the next. Up quickly, down slowly: what a block costs besides the voices
+  // comes in bursts (notes set up, a send waking the reverb), and voices planned against a low estimate are
+  // what runs the queue dry; a block longer than a block counts as one.
+  if (frameCount == kAmyFramesPerBlock && !g_heavyEventApplied)
+  {
+    const float overhead = (std::min)(static_cast<float>(elapsed - g_voicePhaseMicros) - g_ownVoicePhaseMicros, kBlockMicros);
+    g_overheadMicros += (overhead > g_overheadMicros ? kOverheadRiseGain : kOverheadFallGain) * (overhead - g_overheadMicros);
+  }
   g_voicePhaseMicros = 0;
   g_ownVoicePhaseMicros = 0.0f;
   if (frameCount == kAmyFramesPerBlock)
@@ -4755,9 +4937,12 @@ std::size_t RenderStereoFrames(std::int16_t* destination, std::size_t frameCount
   PublishHeldNotesNoLock();
   ReleaseOrphanVoicesNoLock();
 
+  ProfileEnd();
+
 #if defined(ESP_PLATFORM)
   // What the output gained or lost on the speaker with this block, waiting for the lock included.
-  g_outputAheadMicros = (std::clamp)(g_outputAheadMicros + static_cast<float>(budget - (RenderClockMicros() - asked)), 0.0f, kOutputQueueMicros);
+  g_renderEndMicros = RenderClockMicros();
+  g_outputAheadMicros = (std::clamp)(g_outputAheadMicros + static_cast<float>(budget - (g_renderEndMicros - asked)), 0.0f, kOutputQueueMicros);
   // Into the hold: this block fades out, the next ones are silence. Out of it: the first fades in.
   const bool holdWanted = g_holdRequests.load(std::memory_order_acquire) > 0;
   const bool held = g_outputHeld.load(std::memory_order_relaxed);
@@ -4859,6 +5044,21 @@ RenderModel CurrentRenderModel()
   model.overheadMicros = g_overheadMicros;
   model.budgetScale = g_budgetScale;
   return model;
+}
+
+RenderProfile TakeRenderProfile()
+{
+  std::lock_guard<std::mutex> lock(g_renderMutex);
+  const RenderProfile profile = g_profile.totals;
+  g_profile.totals = RenderProfile{};
+  return profile;
+}
+
+const char* RenderProfileStageName(std::size_t stage)
+{
+  static constexpr std::array<const char*, RenderProfile::kStages> kNames{
+      {"ev", "dl", "pl", "vo", "hw", "fi", "am", "ow", "in", "bu", "ma", "ou", "tl"}};
+  return stage < kNames.size() ? kNames[stage] : "?";
 }
 
 void WaveCycle(int waveIndex, float position, std::int8_t* points, std::size_t count)
