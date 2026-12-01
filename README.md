@@ -40,20 +40,20 @@ A 240 × 135 screen over 56 keys. Every key has a fixed role and a light that sa
 
 In SEQ, hold a pad and tap steps to write its notes; tap a step to select it, then the pads add or remove notes, ENTER picks what ADD / SUB change (note, length, velocity, timing, hits). FN + S saves the project, FN + ESC stops everything. The side key HOME opens the system menu (back to the Launcher, restart, power off).
 
-## Four tracks, four engines
+## Four tracks, nine engines
 
 <p align="center">
-  <img src="docs/readme/engines.png" width="760" alt="One page of each engine: T1 Drums kit levels, T2 Juno filter, T3 DX7 operator levels, T4 Sampler waveform">
+  <img src="docs/readme/engines.png" width="760" alt="One page of each default engine: T1 DRUMS kit levels, T2 HERA filter, T3 FM7 operator levels, T4 SAMPLE waveform">
 </p>
 
 | Track | Engine | Sound |
 |---|---|---|
-| **T1** | Drums | An 808 kit of eight drums (BD SD CH OH CP TM CB MA), each with its level |
-| **T2** | Juno | A Juno-style analogue voice: DCO, filter, envelope, LFO, chorus; 128 factory patches |
-| **T3** | DX7 | Six-operator FM, 32 algorithms; the 128 ROM voices |
-| **T4** | Sampler | WAV files from the SD card (up to 5 minutes: long ones play from the card) or a recording from the microphone |
+| **T1** | DRUMS | An 808 kit of eight drums (BD SD CH OH CP TM CB MA), each with its level |
+| **T2** | HERA | An analogue voice drawn on the Juno-106: DCO, filter, envelope, LFO, chorus; 128 factory patches |
+| **T3** | FM7 | Six-operator FM drawn on the DX7, 32 algorithms; 128 ROM voices |
+| **T4** | SAMPLE | WAV files from the SD card (up to 5 minutes: long ones play from the card) or a recording from the microphone |
 
-Those are a new project's tracks: each track can run any of the four engines. Every track has its own chord and arpeggiator (the drums aside) and its own effects (drive, bit crush, DJ filter, chorus) with sends to a tempo-synced tape delay and a reverb; the master bus adds EQ, a compressor and tape saturation. The voices are rendered by [AMY](https://github.com/shorepine/amy) on both cores of the ESP32-S3.
+Those are a new project's tracks: each track can run any of the nine engines. The other five: **MACRO** (Plaits' 24 macro-oscillator models), **VOCAL** (a singer of voice packs, words on steps), **WAVE** (two wavetable or classic oscillators), **CHOP** (one sample cut into 8 or 16 slices) and **SFONT** (a patch of a `.sf2` SoundFont from the card). Every track has its own chord and arpeggiator (the drums and the chop aside), its own effects (drive, bit crush, DJ filter, stereo chorus) and its place in the stereo field (PAN), with sends to a tempo-synced tape delay and a stereo reverb; the master bus adds EQ, a compressor and tape saturation. The output is stereo (the 3.5 mm jack and USB audio). AMY's voices are rendered on both cores of the ESP32-S3 by [AMY](https://github.com/shorepine/amy). Projects with the new engines still open in older firmware (0.2.1 and later), with a stand-in sound on those tracks.
 
 ## Three scenes and a setup
 
@@ -175,7 +175,7 @@ The official firmware and every third-party firmware are released the same way: 
 ## Credits
 
 - **[M5Stack Cardputer](https://docs.m5stack.com/en/core/Cardputer)**: a wonderful project. It inspired the Cardenza and is why we set out to make it; thank you to the M5Stack team. The Cardenza is not compatible with M5Stack devices, and this firmware is built for the Cardenza only.
-- **[AMY](https://github.com/shorepine/amy)** (Brian Whitman and Daniel PW Ellis, MIT): the synthesis engine behind the four engines. We keep a branch of it, [203-Systems/amy](https://github.com/203-Systems/amy).
+- **[AMY](https://github.com/shorepine/amy)** (Brian Whitman and Daniel PW Ellis, MIT): the synthesis engine behind DRUMS, HERA, FM7 and WAVE. We keep a branch of it, [203-Systems/amy](https://github.com/203-Systems/amy).
 - **[Plaits](https://github.com/pichenettes/eurorack)** (Emilie Gillet, MIT): the sound engine of the MACRO engine, its 24 models as she wrote them (`Library/third_party/eurorack`).
 - **[ESP-IDF](https://github.com/espressif/esp-idf)** and **[TinyUSB](https://github.com/hathach/tinyusb)**: the frameworks the firmware and its USB are built on.
 - **[Emscripten](https://emscripten.org)**: runs the same code in a browser, which is what the web simulator is.

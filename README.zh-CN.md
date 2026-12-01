@@ -38,20 +38,20 @@
 
 在 SEQ 中，按住演奏键再点 step 写入它的音；点 step 选中后，用 PADS 加减音，ENTER 选择 ADD / SUB 调整的项（音高、时值、力度、微步、连击）。FN + S 保存工程，FN + ESC 全部停止。侧边的 HOME 键打开系统菜单（回到 Launcher、重启、关机）。
 
-## 四轨，四种音源
+## 四轨，九种音源
 
 <p align="center">
-  <img src="docs/readme/engines.png" width="760" alt="每种音源的一页：T1 鼓组电平，T2 Juno 滤波，T3 DX7 算子电平，T4 采样波形">
+  <img src="docs/readme/engines.png" width="760" alt="默认四种音源各一页：T1 DRUMS 鼓组电平，T2 HERA 滤波，T3 FM7 算子电平，T4 SAMPLE 采样波形">
 </p>
 
 | 轨道 | 音源 | 声音 |
 |---|---|---|
-| **T1** | Drums | 808 鼓组，八种鼓（BD SD CH OH CP TM CB MA），每种鼓有自己的电平 |
-| **T2** | Juno | Juno 式模拟音色：DCO、滤波、包络、LFO、Chorus；128 个出厂音色 |
-| **T3** | DX7 | 六算子 FM，32 种算法；128 个 ROM 音色 |
-| **T4** | Sampler | SD 卡上的 WAV 文件（最长 5 分钟，长采样从卡上边读边播），或用麦克风录一段 |
+| **T1** | DRUMS | 808 鼓组，八种鼓（BD SD CH OH CP TM CB MA），每种鼓有自己的电平 |
+| **T2** | HERA | 以 Juno-106 为蓝本的模拟音色：DCO、滤波、包络、LFO、Chorus；128 个出厂音色 |
+| **T3** | FM7 | 以 DX7 为蓝本的六算子 FM，32 种算法；128 个 ROM 音色 |
+| **T4** | SAMPLE | SD 卡上的 WAV 文件（最长 5 分钟，长采样从卡上边读边播），或用麦克风录一段 |
 
-这是新工程的四轨：每一轨都可以换成四种音源中的任何一种。每条轨道有自己的和弦与琶音器（鼓轨除外）和自己的效果（DRIVE、CRUSH、DJ 滤波、CHORUS），发送到按速度同步的磁带延迟和混响；总线上还有 EQ、压缩和磁带饱和。声音由 [AMY](https://github.com/shorepine/amy) 在 ESP32-S3 的两个核心上渲染。
+这是新工程的四轨：每一轨都可以换成九种音源中的任何一种。另外五种是 **MACRO**（Plaits 宏振荡器的 24 个模型）、**VOCAL**（按声库唱歌，每一步可以有自己的字）、**WAVE**（两个波表或经典波形振荡器）、**CHOP**（一个采样切成 8 或 16 片）和 **SFONT**（卡上 `.sf2` 音色库里的一个音色）。每条轨道有自己的和弦与琶音器（鼓轨和 CHOP 除外）、自己的效果（DRIVE、CRUSH、DJ 滤波、立体声 CHORUS）和自己的声像（PAN），发送到按速度同步的磁带延迟和立体声混响；总线上还有 EQ、压缩和磁带饱和。输出是立体声（3.5 mm 插孔和 USB 音频）。AMY 的音色由 [AMY](https://github.com/shorepine/amy) 在 ESP32-S3 的两个核心上渲染。用了新音源的工程在旧固件（0.2.1 起）里也能打开，那几条轨道换成代替的音色。
 
 ## 三个场景和设置
 
