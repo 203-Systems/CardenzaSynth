@@ -93,6 +93,8 @@ std::size_t EngineEstimateBytes(synth::SynthEngineKind kind)
     case synth::SynthEngineKind::Juno: return 6 * 1024;
     case synth::SynthEngineKind::Sampler: return 6 * 1024;
     case synth::SynthEngineKind::Drums: return 4 * 1024;
+    // 38 parameters, as the Juno's 29 take 6 KB; its presets are a table in flash.
+    case synth::SynthEngineKind::Wave: return 7 * 1024;
     // 90 parameters (sixteen slices of five) of about 100 bytes each.
     case synth::SynthEngineKind::Chop: return 10 * 1024;
     // The engine's parameters and presets only: its voices are the audio runtime's (PlaitsTrack, in
@@ -1242,6 +1244,11 @@ float GrooveApp::FxReturnLevel(std::size_t bus) const
 bool GrooveApp::FxBusAvailable(std::size_t bus) const
 {
   return synth::audio::FxBusAvailable(bus);
+}
+
+void GrooveApp::WaveCycle(int wave, float position, std::int8_t* points, std::size_t count) const
+{
+  synth::audio::WaveCycle(wave, position, points, count);
 }
 
 void GrooveApp::ApplyMasterFx(const std::array<std::uint8_t, synth::fx::kMasterParamCount>& values)

@@ -31,7 +31,9 @@ void Badge(Gfx& g, const Rect& rect, std::string_view text, bool active, Color a
 
 // Graphs. All values are normalized 0..1.
 void Envelope(Gfx& g, const Rect& rect, const std::array<float, 5>& times, const std::array<float, 5>& levels, Color color);
-void FilterCurve(Gfx& g, const Rect& rect, float cutoff, float resonance, Color color);
+// The filter's response, in the order of the WAVE engine's TYPE (HERA's and the sampler's are 24 dB lowpasses).
+enum class FilterShape : std::uint8_t { Lowpass24, Lowpass12, Bandpass, Highpass };
+void FilterCurve(Gfx& g, const Rect& rect, float cutoff, float resonance, Color color, FilterShape shape = FilterShape::Lowpass24);
 // A negative `pulseWidth` leaves the pulse wave out.
 void OscillatorScope(Gfx& g, const Rect& rect, bool saw, float pulseWidth, float sub, float noise, float lfoRate, Color color,
                      float phase = 0.0f);
