@@ -1407,6 +1407,17 @@ void TestEngineFile() {
            older.engines[3].basePresetId == "sampler.loop");
     WriteText(path, text);
   }
+  // Older firmware that only opened and saved the project writes the fallback's parameters its own way
+  // (0.2.2: all of them, in format 7): the entry still matches.
+  {
+    std::string resaved = text;
+    const std::string bare = "\"break.wav\"\nPARAM 0\n";
+    resaved.replace(resaved.find(bare), bare.size(), "\"break.wav\"\nPARAM 2\n\"amp.level\" 96\n\"sample.start\" 0\n");
+    WriteText(path, resaved);
+    ProjectData opened;
+    assert(LoadProjectFile("engines", opened) == ProjectResult::Ok && opened.kinds[3] == SynthEngineKind::Chop);
+    WriteText(path, text);
+  }
   // An engine file of a later format, or a broken one, changes nothing.
   for (const char* broken : {"CARDENZA_ENGINES 2\nEND\n", "CARDENZA_ENGINES 1\nTRACK 3 8 \"chop.16\"", "garbage"}) {
     WriteText(engines, broken);

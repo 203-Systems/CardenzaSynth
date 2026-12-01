@@ -120,10 +120,15 @@ void WriteTrackText(std::ostream& file, std::size_t index, const StoredTrack& tr
   for (const auto& parameter : state.values) file << std::quoted(parameter.first) << ' ' << parameter.second << '\n';
 }
 
-// FNV-1a of a track's text in the .ccproj: ties an engine file's entry to the fallback it goes with.
+// Ties an engine file's entry to the fallback it goes with: FNV-1a of what the fallback is, its track,
+// kind, presets, name and sample, not its parameters. Older firmware writes a sound's parameters its
+// own way (0.2.2 saved the fallback sampler with all 18, in format 7), so a project it only opened and
+// saved keeps its chop; one where it put another sound or file on the track keeps that instead (a
+// parameter it changed on the fallback itself is the one thing the engine file then overrides).
 std::uint32_t TrackHash(std::size_t index, const StoredTrack& track) {
   std::ostringstream text;
-  WriteTrackText(text, index, track);
+  text << index << ' ' << track.kind << ' ' << std::quoted(track.state.basePresetId) << ' ' << std::quoted(track.state.presetId) << ' '
+       << std::quoted(track.state.presetName) << ' ' << std::quoted(track.sample);
   std::uint32_t hash = 2166136261u;
   for (const unsigned char c : text.str()) hash = (hash ^ c) * 16777619u;
   return hash;

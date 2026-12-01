@@ -104,9 +104,12 @@ PARAM <n>
 END
 ```
 
-`<hash>` is the FNV-1a of that track's `TRACK` and `PARAM` lines in the `.ccproj`. A reader takes an
-entry only while the `.ccproj` still holds the fallback it was written with: an older firmware that
-changed the track (or saved the project with it changed) keeps its version, and a project saved as
+`<hash>` is the FNV-1a of what that track's fallback in the `.ccproj` is: `<track> <kind> "<base preset>"
+"<preset>" "<name>" "<sample>"` (quoted as in the file), not its parameters, which older firmware writes
+its own way (0.2.2 saves the fallback sampler with all its parameters, in format 7). A reader takes an
+entry only while the `.ccproj` still holds that fallback: a project older firmware only opened and saved
+keeps its new-engine tracks, one where it put another sound, file or engine on the track keeps that
+(a parameter changed on the fallback sound itself is overridden by the engine file), and a project saved as
 another name by older firmware has no engine file (its fallbacks play). An entry of an engine the
 reader does not know stays the fallback it came with and is written back unchanged while that
 track is unchanged. A project without such tracks has no engine file (a stale one is removed when it

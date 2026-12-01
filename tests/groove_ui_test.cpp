@@ -3372,9 +3372,14 @@ void TestChop(Harness& h)
     synth::audio::RenderFrames(block.data(), block.size());
   }
   h.Render();
+  // Stopped, with the audio running as it does on the device (the note-offs reach the voices at the
+  // next block; a wait without rendering left the safety net looking at notes still held, 2026-12-01).
   h.Tap(kPlay);
-  h.Wait(600);
-  synth::audio::RenderFrames(block.data(), block.size());
+  for (int frame = 0; frame < 60; ++frame)
+  {
+    h.Frames(1);
+    synth::audio::RenderFrames(block.data(), block.size());
+  }
   assert(app.EndedOrphanNotes() == orphans);
 
   // A project keeps the engine, its sample and its slices: the engine file holds the chop, the
