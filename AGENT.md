@@ -156,7 +156,7 @@ Concrete rules:
 ### Build Entrypoints
 
 - Cardenza firmware: open an exported ESP-IDF shell, then run `make DEVICE=Cardenza build`. The Makefile changes into `Devices/Cardenza` and invokes `idf.py` directly.
-- Desktop simulator: `make DEVICE=CardenzaSim build`. On Linux, `CardenzaSimShot` replays key scripts headlessly and writes PNG screenshots (`tests/groove/tour.script`).
+- Desktop simulator: `make DEVICE=CardenzaSim build`. On Linux, `CardenzaSimShot` replays key scripts headlessly and writes PNG screenshots (`tests/groove/tour.script`); `--audio` renders the synth as the frames go by (the sound is dropped), so what the audio publishes to the screen moves (meters, the word a vocal track sings).
 - Browser simulator: `make web` (`DEVICE=CardenzaWeb`, Emscripten from `~/emsdk`), then `make web-serve`. `Devices/CardenzaWeb` hosts the CardenzaSim facade in a page; the build has no threads, so its one coupling to the app is pumping the groove sequencer clock (`SynthSequencer::PumpClock`, `__EMSCRIPTEN__` only).
 - Architecture guardrail check: `make validate-architecture`.
 
