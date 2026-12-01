@@ -68,9 +68,9 @@ void ApplyDeviceSettings()
   (void)Values();
 }
 
-void SetOutputVolume(std::uint8_t percent)
+void SetOutputVolume(std::uint8_t level)
 {
-  Device::Audio::SetOutputVolume(std::min<std::uint8_t>(percent, 100));
+  Device::Audio::SetOutputVolume(std::min(level, kMaxOutputVolume));
 }
 
 std::uint8_t OutputVolume()

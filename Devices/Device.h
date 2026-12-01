@@ -123,16 +123,22 @@ enum class InputStatus {
   Overflow,
 };
 
-// The board's default volume (CardenzaHAL's settings): about -10 dB.
-inline constexpr std::uint8_t kDefaultOutputVolume = 70;
-
-// The output volume, 0 (silent) to 100 by ear: -60 (1 - v / 100)^1.5 dB, about -59 dB at 1, -21 dB at
-// 50, 0 dB at 100. On a Cardenza it is the board's setting (CardenzaHAL's Volume: the HOME menu's, the
-// same in every firmware, kept in the board's flash by the HAL a second after the last change, held
-// under the board's volume limit); simulators keep it for the run. The device output stage applies it
-// after the synth mix, so it never changes what the synth renders.
-void SetOutputVolume(std::uint8_t percent);
+// The output volume: a level, 0 (silent) to 127, each one step of the codec's volume from CardenzaHAL's table
+// (system/settings_logic.h kVolumeRegisters, measured by ear on 2026-12-01): 1 the quietest heard (-78 dB), 1 dB a
+// level to 31 (-48 dB), then 0.5 dB a level to 127 (0 dB, the DAC's full scale). The default, 43 (-42 dB), is the
+// comfortable level on headphones with this firmware's output (music at about -10 dBFS RMS). On a Cardenza it is
+// the board's setting (CardenzaHAL's Volume: the HOME menu's, the same in every firmware, kept in the board's flash
+// by the HAL a second after the last change, held under the board's volume limit); simulators keep it for the run.
+// The device output stage applies it after the synth mix, so it never changes what the synth renders.
+inline constexpr std::uint8_t kMaxOutputVolume = 127;
+inline constexpr std::uint8_t kDefaultOutputVolume = 43;
+void SetOutputVolume(std::uint8_t level);
 std::uint8_t OutputVolume();
+// A level in dB at the codec: -78 at 1, -42 at 43, 0 at 127 (0 is silent: -95.5, the codec's lowest).
+float OutputVolumeDb(std::uint8_t level);
+// The value nearest a level on the 0-100 curve the volume had until 2026-12-01 (-60 (1 - v/100)^1.5 dB): project
+// files still carry it (MASTER) so that older firmware reads a value in its range.
+std::uint8_t LegacyOutputVolume(std::uint8_t level);
 
 InputStreamInfo InputInfo();
 InputStatus StartInput();

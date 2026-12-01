@@ -17,6 +17,7 @@
 #include "Devices/Cardenza/DeviceUsbStats.h"
 #include "mic/mic.h"
 #include "system/settings.h"
+#include "system/settings_logic.h"
 
 #include <esp_log.h>
 #include <esp_attr.h>
@@ -459,12 +460,22 @@ std::atomic<int> g_inputGainDb{0};
 
 namespace Device::Audio {
 
-void SetOutputVolume(std::uint8_t percent)
+void SetOutputVolume(std::uint8_t level)
 {
-  // The board's volume (CardenzaHAL's settings, the HOME menu's): its curve is the one this firmware had,
-  // -60 (1 - v / 100)^1.5 dB at the codec, and it holds the value under the board's volume limit. The HAL
-  // writes it to the flash a second after the last change, the speaker faded out around the write.
-  (void)CardenzaHAL::Settings::Set(CardenzaHAL::Settings::Id::Volume, (std::min)(percent, std::uint8_t{100}));
+  // The board's volume (CardenzaHAL's settings, the HOME menu's): a level of its table, applied at the codec's
+  // register, held under the board's volume limit. The HAL writes it to the flash a second after the last change,
+  // the speaker faded out around the write.
+  (void)CardenzaHAL::Settings::Set(CardenzaHAL::Settings::Id::Volume, (std::min)(level, kMaxOutputVolume));
+}
+
+float OutputVolumeDb(std::uint8_t level)
+{
+  return CardenzaHAL::Settings::detail::VolumeDb(level);
+}
+
+std::uint8_t LegacyOutputVolume(std::uint8_t level)
+{
+  return static_cast<std::uint8_t>(CardenzaHAL::Settings::detail::LegacyVolumeFromLevel(level));
 }
 
 ComputerAudioStats ComputerStats()

@@ -232,5 +232,7 @@ std::string SliceName(int note);
 std::string NoteName(int note);
 // A track pan (0 left .. 64 centre .. 128 right) as MIX shows it: "C", "L12", "R64".
 std::string PanText(int pan);
+// The board's volume in dB as the screen writes it: "-42 DB", "-41.5 DB", "0 DB"; level 0 is "OFF".
+std::string VolumeDbText(int level, float db);
 
 }  // namespace groove

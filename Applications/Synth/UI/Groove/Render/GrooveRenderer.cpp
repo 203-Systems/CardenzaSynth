@@ -449,9 +449,10 @@ void DrawFooter(Gfx& g, const Controller& controller, Animator& animator)
     const bool focused = state.mixFocus >= kTrackCount;
     g.Text(kFooterX, kFooterY, "MASTER", focused ? kInk : kDim);
     if (focused) fx::MarchingAnts(g, Rect{kFooterX - 2, kFooterY - 2, Gfx::Measure("MASTER") + 4, 11}, kInk, now);
-    const float master = animator.Smooth(Animator::Key("master"), static_cast<float>(host.MasterVolume()) / 100.0f);
+    // The board's volume: a level 0-127 (its dB in the HUD while it changes).
+    const float master = animator.Smooth(Animator::Key("master"), static_cast<float>(host.MasterVolume()) / static_cast<float>(os::storage::kMaxOutputVolume));
     widgets::LevelBar(g, Rect{kFooterX + 44, kFooterY + 1, 88, 5}, master, focused ? kInk : kDim, kFaint);
-    g.Text(kFooterX + 134, kFooterY, std::to_string(host.MasterVolume()) + "%", focused ? kInk : kDim);
+    g.Text(kFooterX + 134, kFooterY, std::to_string(host.MasterVolume()), focused ? kInk : kDim);
     g.Text(kFooterX + 160, kFooterY, "OUT", kFaint);
     const float peak = animator.OutputPeakHold();
     const Rect meter{kFooterX + 180, kFooterY + 1, kFooterRight - kFooterX - 180, 5};

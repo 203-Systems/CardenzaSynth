@@ -22,13 +22,13 @@
 namespace fs = std::filesystem;
 
 namespace {
-std::uint8_t outputVolume = 70;
+std::uint8_t outputVolume = 43;
 }  // namespace
 
 // The board's volume (CardenzaHAL's settings on a Cardenza): DeviceSettings passes it through.
 namespace Device {
 namespace Audio {
-void SetOutputVolume(std::uint8_t percent) { outputVolume = percent; }
+void SetOutputVolume(std::uint8_t level) { outputVolume = level; }
 std::uint8_t OutputVolume() { return outputVolume; }
 }
 }  // namespace Device
@@ -261,8 +261,8 @@ void TestDeviceSettings()
   outputVolume = 70;
   ApplyDeviceSettings();
   assert(OutputVolume() == 70 && outputVolume == 70);  // the board's, not the card's 33
-  SetOutputVolume(140);  // clamped
-  assert(OutputVolume() == 100 && outputVolume == 100);
+  SetOutputVolume(140);  // clamped to the board's top level (127, 0 dB)
+  assert(OutputVolume() == 127 && outputVolume == 127 && kMaxOutputVolume == 127 && kDefaultOutputVolume == 43);
   SetOutputVolume(0);
   assert(outputVolume == 0);
   SetOutputVolume(60);

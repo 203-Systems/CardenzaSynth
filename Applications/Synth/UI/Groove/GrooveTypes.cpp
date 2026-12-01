@@ -3,6 +3,7 @@
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 namespace groove {
@@ -248,6 +249,14 @@ std::string SliceName(int note)
 {
   const int slice = synth::ChopNoteSlice(note);
   return slice < 0 ? std::string() : std::to_string(slice + 1);
+}
+
+std::string VolumeDbText(int level, float db)
+{
+  if (level <= 0) return "OFF";
+  const long half = std::lround(-db * 2.0f);  // the codec's half decibels
+  if (half <= 0) return "0 DB";
+  return "-" + std::to_string(half / 2) + (half % 2 != 0 ? ".5" : "") + " DB";
 }
 
 std::string PanText(int pan)

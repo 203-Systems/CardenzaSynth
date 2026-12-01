@@ -90,8 +90,9 @@ public:
   void SetTrackSoloed(std::size_t track, bool soloed) override;
   bool TrackSoloed(std::size_t track) const override;
   bool TrackAudible(std::size_t track) const override;
-  void SetMasterVolume(std::uint8_t percent) override;
+  void SetMasterVolume(std::uint8_t level) override;
   std::uint8_t MasterVolume() const override;
+  float MasterVolumeDb() const override;
   float TrackActivity(std::size_t track) const override;
   float OutputPeak() const override;
   std::int32_t ChopPlayhead(std::size_t track) const override;

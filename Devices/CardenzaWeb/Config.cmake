@@ -16,3 +16,7 @@ cardenza_collect_sim_device_audio_cpp_sources(${CMAKE_SOURCE_DIR} cardenza_web_d
 target_sources(CardenzaDeviceAudio PRIVATE
     ${cardenza_web_device_audio_sources}
 )
+# CardenzaHAL's pure system/settings_logic (the volume's table) includes from the HAL's root.
+target_include_directories(CardenzaDeviceAudio PRIVATE
+    ${CMAKE_SOURCE_DIR}/Devices/Cardenza/CardenzaHAL
+)

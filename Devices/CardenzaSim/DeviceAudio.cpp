@@ -3,6 +3,8 @@
 #include "Devices/DeviceAudio.h"
 // CardenzaHAL's gain, pure (no ESP-IDF): the same multiply and clamp as on the board.
 #include "Devices/Cardenza/CardenzaHAL/mic/gain.h"
+// CardenzaHAL's volume table and its conversions, pure (built here: cmake/CardenzaSynthSourceLists.cmake).
+#include "system/settings_logic.h"
 
 #include <algorithm>
 #include <array>
@@ -47,16 +49,15 @@ constexpr std::size_t kWaveInputMaxChannels = 2;
 constexpr std::size_t kWaveBufferCount = 4;
 std::mutex g_waveInCaptureMutex;
 
-// Same integer scaling as the firmware output task; 100% leaves the samples untouched.
+// The output volume (CardenzaSim::Input::OutputGain) in integers; unity leaves the samples untouched.
 void ApplyOutputVolume(std::int16_t* samples, std::size_t sampleCount)
 {
-  const std::int32_t volume = g_outputVolume.load(std::memory_order_relaxed);
-  if (volume >= 100)
+  const std::int32_t gain = static_cast<std::int32_t>(CardenzaSim::Input::OutputGain() * 32768.0f + 0.5f);
+  if (gain >= 32768)
   {
     return;
   }
 
-  const std::int32_t gain = (volume * 32768 + 50) / 100;
   for (std::size_t index = 0; index < sampleCount; ++index)
   {
     samples[index] = static_cast<std::int16_t>((static_cast<std::int32_t>(samples[index]) * gain) / 32768);
@@ -504,10 +505,20 @@ Device::Audio::InputStatus ReadWaveInFrames(std::int16_t*,
 
 namespace Device::Audio {
 
-void SetOutputVolume(std::uint8_t percent)
+void SetOutputVolume(std::uint8_t level)
 {
   // Linux builds have no audio output; the value is still kept for the UI and project settings.
-  g_outputVolume.store((std::min)(percent, std::uint8_t{100}), std::memory_order_relaxed);
+  g_outputVolume.store((std::min)(level, kMaxOutputVolume), std::memory_order_relaxed);
+}
+
+float OutputVolumeDb(std::uint8_t level)
+{
+  return CardenzaHAL::Settings::detail::VolumeDb(level);
+}
+
+std::uint8_t LegacyOutputVolume(std::uint8_t level)
+{
+  return static_cast<std::uint8_t>(CardenzaHAL::Settings::detail::LegacyVolumeFromLevel(level));
 }
 
 std::size_t ReadComputerAudio(std::int16_t*, std::size_t) { return 0; }
@@ -619,6 +630,15 @@ namespace CardenzaSim::Input {
 
 void SetMicrophonePresent(bool present) { g_microphone = present ? Microphone::Simulated : Microphone::Absent; }
 void FeedMicrophone(std::size_t frames) { g_simulatedMicrophoneFrames += frames; }
+
+float OutputGain()
+{
+  namespace volume = CardenzaHAL::Settings::detail;
+  const int level = g_outputVolume.load(std::memory_order_relaxed);
+  if (level >= volume::kVolumeDefaultLevel) return 1.0f;
+  // VolumeGain is 0 at level 0 and the table's dB above it: relative to the default's.
+  return volume::VolumeGain(level) / volume::VolumeGain(volume::kVolumeDefaultLevel);
+}
 
 void RenderAudio(std::size_t frames)
 {
