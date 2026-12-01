@@ -257,7 +257,7 @@ PADS 与四周按键上的第二功能：
 
 ### 场景与子页面
 
-四个场景，分两类，编号就是屏幕上的编号。最前面是 **0 SETUP**（工程与全局设置：工程、文件、键盘、系统），不在循环里，只能按住 ESC + GRID 第一列进入（或 FN 菜单的 SETUP 项），在里面单击 ESC 回到进来之前的场景。后面三个是音乐本身，单击 ESC 按 1 → 2 → 3 循环：**1 INSTR 乐器**（当前轨的声音，包括它自己的和弦与琶音器）、**2 SEQ 音序器**（当前轨弹什么）、**3 TAPE 走带**（四轨合在一起：Clip、整首歌的编排、混音、发送和总线效果）。按住 ESC + GRID 列切换场景；CTRL 单击在场景内循环子页面，按住 CTRL 打开页面地图直接跳页。页签显示在屏幕底部；页面放不下时只显示当前页附近的一段，两端用 `<` `>` 提示，右侧显示「当前 / 总数」。开机进入 **1 INSTR** 的第一页 VOICE，当前轨是 T1（鼓机，`kDefaultActiveTrack`）；NEW 和载入的工程也从 T1 开始。新机器第一次开机（卡上没有这个应用的任何东西，或者没有卡）打开演示工程 LOFI RAIN，按 PLAY 就播（见 Storage Rules 的 first start）；以后的开机回到自动保存。旋律轨（T2 起）的演奏区是钢琴排列：白键、黑键，缺口不亮。默认四轨为 T1 DRUMS、T2 JUNO、T3 DX7、T4 SAMPLER；NEW 也使用这一组合。每条轨道各自记住自己停在 INSTR 的哪一页。
+四个场景，分两类，编号就是屏幕上的编号。最前面是 **0 SETUP**（工程与全局设置：工程、文件、键盘、系统），不在循环里，只能按住 ESC + GRID 第一列进入（或 FN 菜单的 SETUP 项），在里面单击 ESC 回到进来之前的场景。后面三个是音乐本身，单击 ESC 按 1 → 2 → 3 循环：**1 INSTR 乐器**（当前轨的声音，包括它自己的和弦与琶音器）、**2 SEQ 音序器**（当前轨弹什么）、**3 TAPE 走带**（四轨合在一起：Clip、整首歌的编排、混音、发送和总线效果）。按住 ESC + GRID 列切换场景；CTRL 单击在场景内循环子页面，按住 CTRL 打开页面地图直接跳页。页签显示在屏幕底部；页面放不下时只显示当前页附近的一段，两端用 `<` `>` 提示，右侧显示「当前 / 总数」。开机进入 **1 INSTR** 的第一页 VOICE，当前轨是 T1（鼓机，`kDefaultActiveTrack`）；NEW 和载入的工程也从 T1 开始。新机器第一次开机（卡上没有这个应用的任何东西，或者没有卡）打开演示工程 LOFI RAIN，按 PLAY 就播（见 Storage Rules 的 first start）；以后的开机回到自动保存。旋律轨（T2 起）的演奏区是钢琴排列：白键、黑键，缺口不亮。默认四轨为 T1 DRUMS、T2 HERA、T3 FM7、T4 SAMPLE；NEW 也使用这一组合。每条轨道各自记住自己停在 INSTR 的哪一页。
 
 #### 0 SETUP（工程与全局设置）
 
@@ -307,11 +307,11 @@ PADS 与四周按键上的第二功能：
 - CHORD：CHORD OFF / TRIAD / 7TH / MAJ / MIN / SUS4 / MAJ7 / MIN7 / DOM7 / POWER / OCTAVE；VOICING ROOT / INV1 / INV2 / SPREAD。TRIAD / 7TH 在音阶内叠三度（音阶外的键借用大三和弦 / 属七）；其余为固定和弦。VOICING 的转位把最低的音升高八度，SPREAD 把第二个音升高八度。
 - ARP：ARP OFF / UP / DOWN / UP-DN / RANDOM / ORDER；RATE 1/4 / 1/8 / 1/8T / 1/16 / 1/16T / 1/32；RANGE 1–4 个八度；GATE 10–100 %；HOLD 松手后继续。按住的键（含和弦展开后的每个音）按顺序轮流发声，最多 16 个音。第一下立刻发声；停止时按 BPM 自由运行，播放时对齐节拍（1/16 跟随 Swing），按 PLAY / 停止不会断拍。UP / DOWN / UP-DN 从刚弹过的音继续走，到两端不重复；ORDER 按按下的顺序；RANGE 向上扩展八度。HOLD 打开时松手继续，全部松开后再按会换成新的一组。REC 打开且在播放时，ARP 弹出的音按 GATE 长度录进它那条轨道的 Pattern。ARP 的音在演奏区和屏幕键盘上同样留下余光。换轨不会停下别的轨道的 ARP；全部停止和载入工程时所有 ARP 停下。
 
-引擎参数页（括号内是 CTRL 地图上的说明）：
+引擎参数页（括号内是 CTRL 地图上的说明）。屏幕上的引擎名（用户 2026-11-23、2026-12-01 定的，`EngineShortName` / `EngineCode`）：FM7（FM7）、HERA（HRA）、SAMPLE（SMP）、DRUMS（DRM）；只有屏幕这么叫，代码、音色文件夹（`Presets/DX7`、`Juno`、`Sampler`）、音色 id（`dx7.*`、`juno.*`）和工程文件里的引擎编号都不变（兼容旧工程和旧固件）。
 
-- DX7，共 13 页：VOICE、CHORD、ARP、ALGO（算法、反馈、移调，附算法图）、LEVELS（六个算子输出，附电平柱：实心是能听到的载波，dither 是调制器）、OP1–OP6（OUT、CRS、FINE、DTN / MODE（RATIO / FIXED）、AMOD / R1–R4 / L1–L4，附这一算子的包络与 CAR / MOD 标记）、LFO（SPEED、WAVE、PMD、AMD、P SENS，附波形）、FX。
-- Juno，共 8 页：VOICE、CHORD、ARP、DCO（RANGE、SAW、PULSE、PWM、PW SRC、SUB、NOISE、LFO，附示波器）、VCF（CUTOFF、RESO、ENV、POL、LFO、KBD，附滤波曲线）、ENV（ADSR、VCA 模式 ENV / GATE、LEVEL，附包络）、LFO（RATE、DELAY，附延迟渐入的波形）、FX。Juno 预设自带的 Chorus I / II 映射到 FX 页的 CHORUS。
-- Sampler，共 6 页：VOICE、CHORD、ARP、SAMPLE（文件、录音、裁剪、根音、循环、增益，附波形）、TONE（滤波、包络、电平）、FX。
+- FM7（以 DX7 为蓝本的六算子 FM，代码里仍叫 Dx7），共 13 页：VOICE、CHORD、ARP、ALGO（算法、反馈、移调，附算法图）、LEVELS（六个算子输出，附电平柱：实心是能听到的载波，dither 是调制器）、OP1–OP6（OUT、CRS、FINE、DTN / MODE（RATIO / FIXED）、AMOD / R1–R4 / L1–L4，附这一算子的包络与 CAR / MOD 标记）、LFO（SPEED、WAVE、PMD、AMD、P SENS，附波形）、FX。
+- HERA（以 Juno-106 为蓝本，代码里仍叫 Juno），共 8 页：VOICE、CHORD、ARP、DCO（RANGE、SAW、PULSE、PWM、PW SRC、SUB、NOISE、LFO，附示波器）、VCF（CUTOFF、RESO、ENV、POL、LFO、KBD，附滤波曲线）、ENV（ADSR、VCA 模式 ENV / GATE、LEVEL，附包络）、LFO（RATE、DELAY，附延迟渐入的波形）、FX。Juno 预设自带的 Chorus I / II 映射到 FX 页的 CHORUS。
+- SAMPLE（采样器，代码里仍叫 Sampler），共 6 页：VOICE、CHORD、ARP、SAMPLE（文件、录音、裁剪、根音、循环、增益，附波形）、TONE（滤波、包络、电平）、FX。
 - Drums，共 3 页：VOICE、KIT（八鼓电平 + Master，附鼓垫）、FX（没有 CHORD / ARP）。VOICE 和 KIT 上的鼓垫是一排八个小格（BD SD CH OH CP TM CB MA），和键盘上演奏区的八列一一对应（2026-11-03，用户要求；以前是两排四个，对不上键盘）。
 
 Sampler 文件与录音流程沿用原规则：录音前确认、未保存草稿阻止替换、命名重名时确认覆盖、被其它轨引用的文件不能删除。

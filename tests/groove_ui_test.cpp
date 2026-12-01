@@ -501,7 +501,7 @@ void TestInstrument(Harness& h)
   assert(app.Engine(1)->HasEdits());
   h.Tap(Grid(0));
   assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm && h.Modal()->confirmPurpose == groove::ConfirmPurpose::ChangeEngine);
-  assert(h.Modal()->title == "SWITCH TO DX7?" && app.EngineKind(1) == synth::SynthEngineKind::Juno);
+  assert(h.Modal()->title == "SWITCH TO FM7?" && app.EngineKind(1) == synth::SynthEngineKind::Juno);
   h.Render();
   h.Tap(kEsc);
   assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::EnginePicker && app.EngineKind(1) == synth::SynthEngineKind::Juno);
