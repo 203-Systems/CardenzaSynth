@@ -18,11 +18,12 @@ entries:
     amy:freq_of_logfreq (noflash_text)
     envelope (noflash_text)
     oscillators (noflash_text)
-    # Not per block, or not used by our engines (Juno, DX7, drums): flash, not IRAM.
+    # Not per block, or not used by our engines (Juno, DX7, drums, WAVE): flash, not IRAM. WAVE's
+    # wavetables run per block and oscillator (render_wavetable stays with the rest of oscillators, its
+    # table looked up below; its per-sample loop is render_lut); unison copies start at note-on only.
     oscillators:unison_note_on (default)
     oscillators:ks_note_on (default)
     oscillators:render_ks (default)
-    oscillators:render_wavetable (default)
     oscillators:render_audio_in (default)
     oscillators:render_external_audio_in (default)
     algorithms:render_algo (noflash_text)
@@ -33,6 +34,8 @@ entries:
     filters:scan_max (noflash_text)
     filters:reset_filter (noflash_text)
     pcm:render_pcm (noflash_text)
+    pcm:pcm_get_sample_ram_for_preset (noflash_text)
+    pcm:get_preset_for_preset_number (noflash_text)
     log2_exp2 (noflash_text)
 
 # The single-precision math those call every block.

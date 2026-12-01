@@ -4,6 +4,7 @@
 #include "Library/Synth/Core/Engines/Juno/JunoSynthEngine.h"
 #include "Library/Synth/Core/Engines/Sampler/SamplerSynthEngine.h"
 #include "Library/Synth/Core/Engines/Drums/DrumsSynthEngine.h"
+#include "Library/Synth/Core/Engines/Wave/WaveSynthEngine.h"
 #include "Library/Synth/Core/Engines/Chop/ChopSynthEngine.h"
 #include "Library/Synth/Core/Engines/Plaits/PlaitsSynthEngine.h"
 #include "Library/Synth/Core/Engines/SoundFont/SoundFontSynthEngine.h"
@@ -24,6 +25,8 @@ std::unique_ptr<ISynthEngine> CreateSynthEngine(SynthEngineKind kind)
       return std::make_unique<DrumsSynthEngine>();
     case SynthEngineKind::Plaits:
       return std::make_unique<PlaitsSynthEngine>();
+    case SynthEngineKind::Wave:
+      return std::make_unique<WaveSynthEngine>();
     case SynthEngineKind::Chop:
       return std::make_unique<ChopSynthEngine>();
     case SynthEngineKind::SoundFont:
@@ -48,6 +51,8 @@ std::string ToString(SynthEngineKind kind)
       return "Drums";
     case SynthEngineKind::Plaits:
       return "Plaits";
+    case SynthEngineKind::Wave:
+      return "Wave";
     case SynthEngineKind::Chop:
       return "Chop";
     case SynthEngineKind::SoundFont:

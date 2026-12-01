@@ -27,6 +27,7 @@ This reference defines paths, formats, ownership and compatibility. Code: `OS/St
     Sampler/user.ccpreset
     Drums/user.ccpreset
     Plaits/user.ccpreset       (MACRO on screen)
+    Wave/user.ccpreset
     Chop/user.ccpreset
     SoundFont/user.ccpreset
   Samples/
@@ -98,13 +99,13 @@ the pans.
 SFONT as they come; this firmware has 5 MACRO, the `Plaits` engine, 8 CHOP and 9 SFONT). The `.ccproj` never names such a kind (older readers refuse a project with an
 engine they do not know): its `TRACK` line holds a fallback every reader since 0.2.1 opens — a chop's
 file on the sampler (`sampler.empty`, the whole file a key a pitch), any other engine a HERA pad
-(`juno.a11`, a SoundFont track's too: its `.sf2` is no sample a sampler could play, so the `.ccproj` has no
-file for it) — with the sound's name and no parameters. The engine file holds the track as it is (a
-SoundFont track's `<sample>` is its file in `SoundFonts/`, its preset the patch `sf.<bank>.<program>` with
-the numbers the file gives it, `sf.none` for none, and its `PARAM` lines what the track adds to the patch,
-`tone.cutoff`, `tone.reso`, `env.attack`, `env.release`, `tune.coarse`, `tune.fine`, `amp.level`,
-`amp.velocity`, and its effects; nothing of the file is copied, and a file changed on a computer plays
-as it is then):
+(`juno.a11`: a WAVE or MACRO track's, a SoundFont track's too: its `.sf2` is no sample a sampler could
+play, so the `.ccproj` has no file for it) — with the sound's name and no parameters. The engine file holds
+the track as it is (a SoundFont track's `<sample>` is its file in `SoundFonts/`, its preset the patch
+`sf.<bank>.<program>` with the numbers the file gives it, `sf.none` for none, and its `PARAM` lines what the
+track adds to the patch, `tone.cutoff`, `tone.reso`, `env.attack`, `env.release`, `tune.coarse`,
+`tune.fine`, `amp.level`, `amp.velocity`, and its effects; nothing of the file is copied, and a file changed
+on a computer plays as it is then):
 
 ```text
 CARDENZA_ENGINES 1
@@ -248,7 +249,7 @@ wrong.
 | What | Where |
 |---|---|
 | projects `<name>.ccproj` | `Projects/` |
-| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Plaits,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file) |
+| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Plaits,Wave,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file) |
 | samples (WAV) | `Samples/` |
 | SoundFont files (`.sf2`) for SoundFont tracks | `SoundFonts/` (created with the layout, filled by the user; listed and opened with `synth::ListSoundFonts`, `synth::OpenSoundFont`, the folder from `synth::storage::SoundFontDirectory`) |
 | app preferences (SELECT, the recording gain `rec.gain`: 0-24 dB, default 12, applied by the device as the microphone is read) | `Settings/synth.cfg` |

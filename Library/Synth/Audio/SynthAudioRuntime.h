@@ -68,6 +68,7 @@ struct RenderModel {
   float dx7Micros = 0.0f;
   float junoMicros = 0.0f;
   float drumsMicros = 0.0f;
+  float waveMicros = 0.0f;
   // A voice of the dearest MACRO track (each track learns its own: its model decides it); 0 with none.
   float plaitsMicros = 0.0f;
   // A voice of the dearest SoundFont track (each track learns its own: its patch decides it); 0 with none.
@@ -76,6 +77,10 @@ struct RenderModel {
   float budgetScale = 1.0f;
 };
 RenderModel CurrentRenderModel();
+// One cycle of a Wave engine oscillator's wave (wave::Wave, WaveParameters.h: the wavetables, then the
+// classic shapes) at a POSITION of 0..1, as `count` points of -127..127: what the screen draws. Read
+// from AMY's tables as AMY plays them (render_wavetable), no audio state: any thread.
+void WaveCycle(int waveIndex, float position, std::int8_t* points, std::size_t count);
 // The notes a track holds, one bit per MIDI note, as of the last rendered block: played and not let
 // go, tails not counted. A drum track holds nothing, its hits end by themselves.
 using NoteSet = std::array<std::uint32_t, 4>;

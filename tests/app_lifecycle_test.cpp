@@ -800,6 +800,29 @@ int main(int argc, char** argv)
     fs::remove(chopFile);
   }
 
+  // A WAVE track the same: the autosave's .ccproj holds a HERA pad with the sound's name, its engine file
+  // the WAVE track and its edits.
+  {
+    std::string error;
+    assert(groove->SwitchEngine(1, synth::SynthEngineKind::Wave, error));
+    assert(groove->Engine(1)->SetParameterValue("osc1.unison", 6) && groove->Engine(1)->SetParameterValue("vcf.type", 3));
+    Tap(1, 1);
+    Frames(140);
+    const fs::path waveEngines = sessionFolder / "autosave.ccx";
+    assert(fs::exists(waveEngines) && Contains(ReadText(waveEngines), "\nTRACK 1 7 \"wave.ppg\" \"wave.ppg\" \"PPG Sweep\" \"\" "));
+    assert(Contains(ReadText(autosave), "\nTRACK 1 2 \"juno.a11\" \"juno.a11\" \"PPG Sweep\" \"\"\nPARAM 0\n"));
+    powerCut();
+    restart();
+    assert(groove->EngineKind(1) == synth::SynthEngineKind::Wave && groove->Engine(1)->CurrentPresetId() == "wave.ppg");
+    synth::SynthParameterInfo info;
+    assert(groove->Engine(1)->GetParameterInfo("osc1.unison", info) && info.value == 6);
+    assert(groove->Engine(1)->GetParameterInfo("vcf.type", info) && info.value == 3);
+    assert(groove->SwitchEngine(1, synth::SynthEngineKind::Juno, error));
+    Tap(1, 1);
+    Frames(140);
+    assert(!fs::exists(waveEngines));
+  }
+
   // A large project is kept whole: every pattern of every track.
   {
     auto& sequencer = groove->Sequencer();
