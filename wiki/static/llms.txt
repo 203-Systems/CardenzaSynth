@@ -1,6 +1,6 @@
 # Cardenza (鸣片)
 
-> Cardenza is a pocket synthesizer from 203 Systems built around an ESP32-S3, featuring 56 backlit keys, a 240×135 color display, speaker, microphone, SD card slot, and USB. It ships with the 203 Launcher for installing community firmware using 6-character codes. This site (cardenza.203.io) hosts the guide and manual; the firmware community is at https://stage.203.io.
+> Cardenza is a pocket synthesizer from 203 Systems built around an ESP32-S3, featuring 56 backlit keys, a 240×135 color display, speaker, microphone, SD card slot, and USB. It ships with the 203 Launcher, which installs community firmware from its Store, over USB from the community website, or sent over Wi-Fi to a bound device. This site (cardenza.203.io) hosts the guide and manual; the firmware community is at https://stage.203.io.
 
 ## Developing firmware for Cardenza
 

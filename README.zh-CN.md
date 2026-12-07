@@ -75,15 +75,15 @@
 Cardenza Synth 通过 203 Launcher（启动器，每台鸣片都有）安装和更新。
 
 <p align="center">
-  <img src="docs/readme/install-zh.png" width="760" alt="在启动器里安装：1 应用商店，2 搜索 V6QK28，3 安装，4 启动">
+  <img src="docs/readme/install-zh.png" width="760" alt="在启动器里安装：1 应用商店，2 选择 Cardenza Synth，3 安装，4 启动">
 </p>
 
 1. 在启动器主屏幕打开 **应用商店**（要连 Wi-Fi；第一次会先请你选网络）。
-2. 输入代码 **V6QK28**（启动器 0.3.1 起），或在列表里选 Cardenza Synth，按 OK。
+2. 在列表里选 **Cardenza Synth**（在搜索框里输入名字或代码 V6QK28 也能找到），按 OK。
 3. 选择渠道（稳定版是正式发布的那一版），按 OK。已经装过时，它会问要不要替换。
 4. 按 **启动** 打开。
 
-没有 Wi-Fi 时，在 Chrome 或 Edge 里打开它的[社区页面](https://cardenza.203.io/community/V6QK28)，用 USB 线连上鸣片，点「用 USB 线安装」。新版本可以用应用商店里的「更新」工具安装，也可以在同一个页面安装。回到启动器：按 HOME，选「返回启动器」。
+也可以用电脑装，不用 Wi-Fi：在 Chrome 或 Edge 里打开它的[社区页面](https://cardenza.203.io/community/V6QK28)，用 USB 线连上鸣片，点「用 USB 线安装」。新版本可以用应用商店里的「更新」工具安装，也可以在同一个页面安装。回到启动器：按 HOME，选「返回启动器」。
 
 工程、音色、采样和设置都在 SD 卡的 `CardenzaSynth/` 目录里，所以新版本打开时接着你上次的工程。工作状态会在按键停下后不久自动存到卡上，下次开机恢复：随时拔电都可以。开机时没插 SD 卡，这次运行不保存任何数据；插卡后需重启。目录结构见[存储协议](docs/app-storage-protocol.md)。
 

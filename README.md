@@ -77,15 +77,15 @@ A tap on ESC goes round 1 → 2 → 3. The drum machine, playing:
 Cardenza Synth is installed and updated from the 203 Launcher, which every Cardenza has.
 
 <p align="center">
-  <img src="docs/readme/install-en.png" width="760" alt="Installing in the Launcher: 1 Store, 2 search V6QK28, 3 install, 4 launch">
+  <img src="docs/readme/install-en.png" width="760" alt="Installing in the Launcher: 1 Store, 2 pick Cardenza Synth, 3 install, 4 launch">
 </p>
 
 1. On the Launcher's home screen open the **Store** (on Wi-Fi; the first time it asks for your network).
-2. Type the code **V6QK28** (Launcher 0.3.1 or newer), or pick Cardenza Synth from the list, and press OK.
+2. Pick **Cardenza Synth** in the list (typing in the search box finds it by name, or by its code V6QK28) and press OK.
 3. Choose a channel (stable is the released one) and press OK. When it is installed already, it asks whether to replace it.
 4. **Launch** opens it.
 
-Without Wi-Fi, open its [community page](https://stage.203.io/V6QK28) in Chrome or Edge, connect the Cardenza with a USB cable and press **Install over USB**. Newer versions come from the Store's Updates tool or the same page. To get back to the Launcher, press HOME and choose Back to Launcher.
+From a computer, without Wi-Fi: open its [community page](https://stage.203.io/V6QK28) in Chrome or Edge, connect the Cardenza with a USB cable and press **Install over USB**. Newer versions come from the Store's Updates tool or the same page. To get back to the Launcher, press HOME and choose Back to Launcher.
 
 Projects, presets, samples and settings are on the SD card, below `CardenzaSynth/`, so a new version opens on your last project. Your working state is saved to the card by itself, shortly after the keys come to rest, and comes back at the next start: the power can be pulled at any time. A run started without a card saves nothing: put one in and restart. The layout is the [storage protocol](docs/app-storage-protocol.md).
 

@@ -32,13 +32,11 @@ const HERO = ['.fwp-hero', '.fwp-mid'];
 const PROMPT = [['.lfl-pop', '#nav .acct']];
 const SHOTS = [
   ['official-usb', '/V6QK28', [], HERO, ['.fwp-hero .fwa-go']],
-  ['official-code', '/V6QK28', [], HERO, ['.fwp-hero .fwp-coderow']],
   ['official-usb-dialog', '/V6QK28', [['click', '.fwp-hero .fwa-go']], ['dialog[open]:not(.signin-auto)'], ['dialog[open] button.cta']],
   ['official-bin', '/V6QK28', [['click', '.fwp-hero .fwa-caret']], HERO, ['.item-menu [role=menuitem]:nth-child(2)']],
   ['official-wifi', '/V6QK28', [['click', '.fwp-hero .fwa-caret']], HERO, ['.item-menu [role=menuitem]:nth-child(1)']],
   ['firmware-list', '/firmware', [], ['.cards-firmware'], ['.fw-card:has(a.fw-name[href$="B6S4QV"])'], 400],
   ['glide-usb', '/B6S4QV', [], HERO, ['.fwp-hero .fwa-go']],
-  ['glide-code', '/B6S4QV', [], HERO, ['.fwp-hero .fwp-coderow']],
   ['glide-usb-dialog', '/B6S4QV', [['click', '.fwp-hero .fwa-go']], ['dialog[open]:not(.signin-auto)'], ['dialog[open] button.cta']],
   ['glide-bin', '/B6S4QV', [['click', '.fwp-hero .fwa-caret']], HERO, ['.item-menu [role=menuitem]:nth-child(2)']],
   ['recover', '/recover', [['click-text', 'Cardenza']], ['.rcv-body'], ['.rcv-step.on .rcv-way:last-child'], 640],

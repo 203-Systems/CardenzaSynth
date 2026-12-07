@@ -10,7 +10,7 @@
 //           "wire:<name>": a line drawing of what is not the device or the community (the computer's browser on
 //           the community, the browser's port chooser), drawn here (WIRES), in the reader's language.
 //   action: null; a key pressed as the frame ends ("OK", "/"); "hold:FN" held through the frame;
-//           "type:V6QK28" typed key by key through it; "cable:in" / "cable:out" the USB cable in the
+//           "type:GLIDE" typed key by key through it; "cable:in" / "cable:out" the USB cable in the
 //           device's port or pulled out of it from this frame on (a board step).
 //           Parts go together with a space: "hold:HOME cable:in". HOME (the side key, GPIO0) shows on the
 //           whole board.

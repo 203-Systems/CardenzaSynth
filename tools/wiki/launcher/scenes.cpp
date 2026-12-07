@@ -282,19 +282,19 @@ static void scenes() {
       store(newer, 0, button);
       shot("store-tool-" + std::to_string(button));
     }
-    // A code typed on the keyboard: while the keys come, then that firmware first.
-    UiStorePage code;
-    code.tools = tools(code, "V6Q");
-    code.items = list.items;
-    code.searching = true;
+    // A name typed on the keyboard: while the keys come, then what it found (a code typed there finds its firmware too).
+    UiStorePage search;
+    search.tools = tools(search, "SYN");
+    search.items = list.items;
+    search.searching = true;
     pageTitle = T("Store");
-    store(code, 1);
-    shot("store-typing");
-    code.tools = tools(code, "V6QK28");
-    code.items = {featured()[0]};
-    code.searching = false;
-    store(code, 1);
-    shot("store-code");
+    store(search, 1);
+    shot("store-search-typing");
+    search.tools = tools(search, "SYNTH");
+    search.items = {featured()[0]};
+    search.searching = false;
+    store(search, 1);
+    shot("store-search");
   }
 
   // Cardenza Synth's page: its channels (the community's answer for V6QK28), then installing it.
@@ -454,18 +454,18 @@ static void scenes() {
     depth = 1;
     store(list, 2);
     shot("store-glide");
-    UiStorePage code;
-    code.tools = tools(code, "B6S");
-    code.items = list.items;
-    code.searching = true;
+    UiStorePage search;
+    search.tools = tools(search, "GLI");
+    search.items = list.items;
+    search.searching = true;
     pageTitle = T("Store");
-    store(code, 1);
-    shot("glide-typing");
-    code.tools = tools(code, "B6S4QV");
-    code.items = {featured()[1]};
-    code.searching = false;
-    store(code, 1);
-    shot("glide-code");
+    store(search, 1);
+    shot("glide-search-typing");
+    search.tools = tools(search, "GLIDE");
+    search.items = {featured()[1]};
+    search.searching = false;
+    store(search, 1);
+    shot("glide-search");
   }
   std::vector<Option> glide = {
       {T("Stable") + " 3.9", [] {}, NO_COLOR, T("Released by the author when it is ready")},
