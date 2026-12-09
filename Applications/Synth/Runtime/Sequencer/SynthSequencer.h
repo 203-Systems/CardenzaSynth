@@ -25,6 +25,13 @@ public:
   ~SynthSequencer();
 
   void SetMidiSink(MidiSink sink, void* context);
+  // The transport for a computer following the device (MIDI real time, one byte): Start (FA) on the
+  // first pulse of a Play(), clock (F8, 24 a quarter) on every 4th pulse while playing, Stop (FC) when
+  // it stops (Stop() or a song's end). Called from the clock task; a Play() or Stop() with
+  // tellComputer false (the computer's own Start / Stop) sends nothing, and the clock waits for the
+  // next Play() that does.
+  using TransportSink = void (*)(void* context, std::uint8_t realTime);
+  void SetTransportSink(TransportSink sink, void* context);
   void SetActiveTrack(std::size_t trackIndex);
 
   // A vocal track's steps carry words: `count` is how many the singer has (0: the track has none).
@@ -45,9 +52,18 @@ public:
   // another engine, which would play the word keys as very low notes. True when any was there.
   bool ClearWords(std::size_t track);
 
-  void Play();
-  void Resume();
-  void Stop();
+  // atMicros (the low 32 bits of the clock's microseconds, 0 = now): when the Start / Continue came.
+  // While an outside clock leads (FollowingExternalClock), playback starts on its first clock from then.
+  void Play(bool tellComputer = true, std::uint32_t atMicros = 0);
+  void Resume(std::uint32_t atMicros = 0);
+  void Stop(bool tellComputer = true);
+  // MIDI clock in (F8, 24 a quarter note) and when it arrived (low 32 bits of the microseconds): from
+  // any task, lock-free. Once three clocks come evenly the sequencer follows them, until none came for
+  // 2 s: the clock task steers its pulses to them (a phase-locked loop, so their jitter does not reach
+  // the notes; never more than two clocks ahead of the last one), the tempo is theirs (SetTempo waits),
+  // and nothing goes back to the computer (no Start, clock or Stop). Then the last tempo stays.
+  void ExternalClock(std::uint32_t receivedMicros);
+  bool FollowingExternalClock() const;
   void TogglePlayback();
   bool Playing() const;
 #if defined(__EMSCRIPTEN__)
@@ -482,6 +498,12 @@ private:
   static void ClockTaskEntry(void* context);
 #endif
   void ClockLoop();
+  // The clock task's side of MIDI clock in: reads the clocks that came, steers the model, decides
+  // whether to follow, publishes the tempo, and anchors a waiting start on its first clock.
+  void ServiceExternalClock(std::uint64_t now);
+  void TakeExternalClockLocked(std::uint32_t index, std::uint64_t micros);
+  // When pulse absolutePulse_ is due under the outside clock; false while there is none to place it by.
+  bool ExternalPulseDueLocked(std::uint64_t& dueMicros) const;
   // Whether the clock must run pulses (transport playing or arp in use). Also hands over, once,
   // when an arp started from idle wants its first pulse (0 = none).
   bool ClockNeeded(std::uint64_t& startMicros);
@@ -496,6 +518,12 @@ private:
                       std::size_t& count,
                       std::size_t trackIndex,
                       const midi::MidiPacket& packet) const;
+  struct TransportBytes {
+    std::uint8_t bytes[3] = {};
+    std::size_t count = 0;
+  };
+  void TakeTransportStopLocked(TransportBytes& out);
+  void EmitTransport(const TransportBytes& out) const;
   void EmitPendingMidi(const std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events, std::size_t count) const;
   bool ScheduleNoteOffLocked(std::size_t trackIndex, std::uint8_t note, std::uint64_t offPulse);
   void CollectDueNoteOffsLocked(std::uint64_t pulse,
@@ -686,11 +714,39 @@ private:
   std::uint64_t clockStartMicros_ = 0;
   MidiSink midiSink_ = nullptr;
   void* midiSinkContext_ = nullptr;
+  TransportSink transportSink_ = nullptr;
+  void* transportSinkContext_ = nullptr;
+  // The computer's view of the transport: a Start to send on the next pulse, whether it was told the
+  // device plays (so clocks go out), a Stop to send.
+  bool transportStartDue_ = false;
+  bool transportTold_ = false;
+  bool transportStopDue_ = false;
   std::atomic<bool> clockWorkerRunning_{false};
   std::atomic<std::uint32_t> clockPulses_{0};
   std::atomic<std::uint32_t> clockLatestMicros_{0};
   std::atomic<std::uint32_t> clockLatePulses_{0};
   std::atomic<bool> clockWorkerExited_{true};
+  // MIDI clock in: arrival times of the last 32 clocks (low 32 bits of the microseconds), written by
+  // ExternalClock alone, and how many came.
+  static constexpr std::uint32_t kExternalClockRing = 32;
+  std::array<std::atomic<std::uint32_t>, kExternalClockRing> externalClockTimes_{};
+  std::atomic<std::uint32_t> externalClockWrites_{0};
+  // Under mutex_: whether the outside clock leads, a start waiting for its first clock (from when),
+  // which clock and pulse playback is anchored on, the last clock read, the model (the time of clock
+  // modelClock_ and the clock period), and the period of a pulse for everything else (the arps).
+  bool externalFollowing_ = false;
+  bool externalStartWaiting_ = false;
+  std::uint64_t externalStartMicros_ = 0;
+  std::uint32_t externalAnchorClock_ = 0;
+  std::uint64_t externalAnchorPulse_ = 0;
+  std::uint32_t externalRead_ = 0;
+  std::uint32_t externalLastClock_ = 0;
+  std::uint64_t externalLastMicros_ = 0;
+  std::uint32_t externalSteady_ = 0;
+  std::uint32_t externalModelClock_ = 0;
+  double externalModelMicros_ = 0.0;
+  double externalPeriodMicros_ = 0.0;
+  std::uint64_t externalPulseMicros_ = 0;
 
 #if defined(ESP_PLATFORM)
   void* clockTimer_ = nullptr;

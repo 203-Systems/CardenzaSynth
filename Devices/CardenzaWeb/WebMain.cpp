@@ -53,6 +53,8 @@ std::array<std::int16_t, 2 * kMaxRenderFrames> g_renderPcm{};
 std::array<float, 2 * kMaxRenderFrames> g_renderFloat{};
 std::string g_sampleDirectory;
 std::string g_projectDirectory;
+std::string g_exportPath;
+std::string g_exportMessage;
 
 // On every other target the sequencer runs on its own clock thread. Here the host drives it, on
 // the audio timeline: the time of the frame about to be rendered. Pulses then land on exact block
@@ -160,6 +162,27 @@ EMSCRIPTEN_KEEPALIVE int cardenza_web_open_project(const char* name)
   return 1;
 }
 
+// The project as it is now, unsaved edits too, for the page's Export: written to MEMFS's /tmp under
+// the project's name (UNTITLED before it has one) and the path returned; the page reads it, offers it
+// as a download and deletes it. "" when it could not be written: cardenza_web_export_message says why.
+EMSCRIPTEN_KEEPALIVE const char* cardenza_web_export_project()
+{
+  g_exportPath.clear();
+  g_exportMessage.clear();
+  auto* groove = dynamic_cast<apps::GrooveApp*>(os::system::ActiveApplication());
+  if (!g_booted || groove == nullptr)
+  {
+    g_exportMessage = "NOT RUNNING";
+    return g_exportPath.c_str();
+  }
+  const std::string& name = groove->Ui().State().projectName;
+  const std::string path = "/tmp/" + (name.empty() ? std::string("UNTITLED") : name) + ".ccproj";
+  if (groove->ExportProject(path, g_exportMessage)) g_exportPath = path;
+  return g_exportPath.c_str();
+}
+
+EMSCRIPTEN_KEEPALIVE const char* cardenza_web_export_message() { return g_exportMessage.c_str(); }
+
 // Writes pending settings and the groovebox's autosave now instead of after the next quiet moment.
 // The page calls it when it is hidden or closed; IDBFS (autoPersist) then commits the files to
 // IndexedDB.
@@ -210,6 +233,39 @@ EMSCRIPTEN_KEEPALIVE const char* cardenza_web_app_take()
   static std::string message;
   if (!CardenzaSim::Input::TakeDeviceApp(message)) message.clear();
   return message.c_str();
+}
+
+// Web MIDI (the page's MIDI ports stand in for a computer on the device's USB MIDI). Connected, the
+// firmware reads what the page sends and writes what it plays (Device::USB::ReadMidi / WriteMidi);
+// disconnecting is unplugging the cable: the computer's notes end and its controllers reset.
+EMSCRIPTEN_KEEPALIVE void cardenza_web_midi_connect(int connected)
+{
+  CardenzaSim::Input::SetComputerConnected(connected != 0);
+}
+
+// One complete MIDI message from the page: a channel message (status 0x80-0xEF) or a one-byte system
+// real time message (0xF8-0xFF). Others (SysEx, system common) are not passed on, as the firmware
+// reads neither. Packed as USB-MIDI 1.0 on cable 0: the code index number, then the three bytes.
+EMSCRIPTEN_KEEPALIVE void cardenza_web_midi_in(int status, int data1, int data2)
+{
+  std::uint8_t packet[4] = {0, static_cast<std::uint8_t>(status), static_cast<std::uint8_t>(data1 & 0x7F),
+                            static_cast<std::uint8_t>(data2 & 0x7F)};
+  if (status >= 0x80 && status <= 0xEF)
+    packet[0] = static_cast<std::uint8_t>(status >> 4);
+  else if (status >= 0xF8 && status <= 0xFF)
+    packet[0] = 0x0F, packet[2] = 0, packet[3] = 0;
+  else
+    return;
+  CardenzaSim::Input::SendComputerMidi(packet);
+}
+
+// The oldest message the firmware sent (its notes, track n on channel n) as status << 16 | data1 << 8
+// | data2, or 0 when there is none.
+EMSCRIPTEN_KEEPALIVE int cardenza_web_midi_out()
+{
+  std::uint8_t packet[4];
+  if (!CardenzaSim::Input::TakeDeviceMidi(packet)) return 0;
+  return (packet[1] << 16) | (packet[2] << 8) | packet[3];
 }
 
 // Focus loss: nothing may stay held.

@@ -179,6 +179,14 @@ RenderTiming Timing();
 namespace USB {
 bool Connected();
 bool ReadMidi(std::uint8_t packet[4]);
+// The same, with when the message arrived (the low 32 bits of the microsecond clock the sequencer runs
+// on; 0 where the device does not know).
+bool ReadMidi(std::uint8_t packet[4], std::uint32_t* receivedMicros);
+// MIDI clock (F8) from the computer, as it arrives: the board calls the handler within a millisecond,
+// from a timer task (keep it short and lock-free), and those clocks never reach ReadMidi. The simulators
+// have no such timing: they call nothing, and F8 waits in ReadMidi like any message.
+using MidiClockHandler = void (*)(void* context, std::uint32_t receivedMicros);
+void SetMidiClockHandler(MidiClockHandler handler, void* context);
 bool WriteMidi(const std::uint8_t packet[4]);
 // Messages between the firmware and a page or tool on the computer (the guide link in Applications/Synth/GrooveAppGuide.cpp):
 // short 7-bit ASCII, over HID or as SysEx F0 23 7F <bytes> F7 (CardenzaHAL's app channel). Read takes

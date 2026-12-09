@@ -143,6 +143,15 @@ bool Connected()
   return g_usbConnected;
 }
 
+bool ReadMidi(std::uint8_t packet[4], std::uint32_t* receivedMicros)
+{
+  if (receivedMicros != nullptr) *receivedMicros = 0;
+  return ReadMidi(packet);
+}
+
+// No arrival times here: clocks stay in ReadMidi (and the app does not follow them).
+void SetMidiClockHandler(MidiClockHandler, void*) {}
+
 bool ReadMidi(std::uint8_t packet[4])
 {
   std::lock_guard<std::mutex> lock(g_usbMutex);

@@ -57,6 +57,9 @@ public:
   // Writes the autosave now if something changed (not during a sample recording). The web host calls
   // it when the page is hidden or closed, where waiting for the changes to settle would lose them.
   void FlushSession();
+  // Writes the project as it is now, unsaved edits too, to path (the browser simulator's Export).
+  // False with the reason in message (NO MEMORY, an unsaved sampler take, the file).
+  bool ExportProject(const std::string& path, std::string& message) const;
 
   groove::Controller& Ui() { return controller_; }
   const groove::Controller& Ui() const { return controller_; }
@@ -138,7 +141,12 @@ private:
   void SendGuideState(std::uint32_t now, bool always);
   void SendGuideLeds(std::uint32_t now);
   void ReleaseComputerNotes(std::size_t onlyTrack = synth::kSynthTrackCount);
+  void ReleaseSustainedNotes(std::size_t track);
+  void ReleaseDeviceSustained(std::size_t track);
+  void MidiEdited();
+  void ResetComputerControllers(std::size_t track);
   static void SendComputerMidi(std::uint8_t status, std::size_t track, std::uint8_t data1, std::uint8_t data2);
+  static void SendSequencerTransport(void* context, std::uint8_t realTime);
   std::uint32_t NowMs() const;
   void ApplyMix();
   void ApplyMasterFx(const std::array<std::uint8_t, synth::fx::kMasterParamCount>& values);
@@ -236,7 +244,20 @@ private:
   std::array<synth::audio::NoteSet, synth::kSynthTrackCount> orphanNotes_{};
   // Notes a computer plays over USB MIDI and has not let go yet.
   std::array<synth::audio::NoteSet, synth::kSynthTrackCount> computerNotes_{};
+  // The computer's sustain pedal (CC 64) per track, and the notes it let go while the pedal held them
+  // (still in computerNotes_: they sound and are owned until the pedal lifts).
+  std::array<bool, synth::kSynthTrackCount> computerSustain_{};
+  std::array<synth::audio::NoteSet, synth::kSynthTrackCount> computerSustained_{};
+  // The device's own notes (pads, step auditions) let go while that pedal is down: their note-off
+  // waits for the pedal (GrooveApp::NoteOff), and they are owned until then.
+  std::array<synth::audio::NoteSet, synth::kSynthTrackCount> deviceSustained_{};
+  // The computer's bank select (CC 0) per track: a program change picks preset bank * 128 + program.
+  std::array<std::uint8_t, synth::kSynthTrackCount> computerBank_{};
+  // How far the computer's expression (CC 11) lowers each track below its fader: 127 - the value, so
+  // 0 (zeroed) is full.
+  std::array<std::uint8_t, synth::kSynthTrackCount> computerExpressionCut_{};
   bool computerConnected_ = false;
+  bool followingClock_ = false;
   bool orphanCandidates_ = false;
   std::uint32_t endedOrphanNotes_ = 0;
   std::uint32_t sessionChangedAt_ = 0;

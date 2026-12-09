@@ -207,6 +207,8 @@ struct SequencerUiState {
   // Row a pending jump lands on at the next bar line; kSongMaxRows when none is pending.
   std::size_t songCueRow = kSongMaxRows;
   std::uint16_t bpm = 120;
+  // An outside MIDI clock sets the tempo (SynthSequencer::FollowingExternalClock).
+  bool externalClock = false;
   std::uint8_t swing = 50;
   bool trackEnabled = true;
   bool trackMuted = false;
