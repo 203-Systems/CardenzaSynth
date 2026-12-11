@@ -2010,6 +2010,17 @@ bool GrooveApp::LoadProject(const std::string& name, groove::ProjectUiSettings& 
   return true;
 }
 
+#if defined(CARDENZA_STRESS_TEST)
+bool GrooveApp::OpenProjectData(const std::string& name, synth::ProjectData& project, groove::ProjectUiSettings& settings, std::string& message)
+{
+  if (!ReplaceSession(name, project, false, message)) return false;
+  settings = controller_.Settings();
+  settings.activeTrack = synth::kDefaultActiveTrack;
+  ApplyPlaySettings(project, settings);
+  return true;
+}
+#endif
+
 bool GrooveApp::NewProject(groove::ProjectUiSettings& settings, std::string& message)
 {
   synth::ProjectData project;

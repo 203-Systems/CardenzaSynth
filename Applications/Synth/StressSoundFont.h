@@ -99,6 +99,25 @@ inline std::array<SampleSpec, 7> Samples()
   return samples;
 }
 
+// sin(x) without libm's double precision sine, which nothing else in the firmware links (4.7 KB the
+// stress image has no room for): to the nearest turn, then the series to x^27, within 1e-13 of the
+// library's for these phases, so the font's samples are the same bytes.
+inline double Sine(double x)
+{
+  constexpr double kTwoPi = 6.283185307179586476925;
+  const double turns = x / kTwoPi;
+  x -= kTwoPi * static_cast<double>(static_cast<long long>(turns < 0.0 ? turns - 0.5 : turns + 0.5));
+  const double square = x * x;
+  double term = x;
+  double sum = x;
+  for (int n = 1; n <= 13; ++n)
+  {
+    term *= -square / static_cast<double>((2 * n) * (2 * n + 1));
+    sum += term;
+  }
+  return sum;
+}
+
 inline std::int16_t SampleFrame(const SampleSpec& sample, std::uint32_t frame)
 {
   const double phase = 2.0 * 3.14159265358979323846 * static_cast<double>(frame) / sample.period;
@@ -106,12 +125,12 @@ inline std::int16_t SampleFrame(const SampleSpec& sample, std::uint32_t frame)
   {
     // A band-limited ramp: eight harmonics.
     double value = 0.0;
-    for (int harmonic = 1; harmonic <= 8; ++harmonic) value += std::sin(phase * harmonic) / harmonic;
+    for (int harmonic = 1; harmonic <= 8; ++harmonic) value += Sine(phase * harmonic) / harmonic;
     return static_cast<std::int16_t>(std::lround(9000.0 * value));
   }
   // A struck tone settling to a third of its level before the loop.
   const double settle = frame < sample.loopStart ? 1.0 - 0.7 * static_cast<double>(frame) / sample.loopStart : 0.3;
-  const double value = std::sin(phase) + 0.5 * std::sin(2.0 * phase) + 0.25 * std::sin(3.0 * phase);
+  const double value = Sine(phase) + 0.5 * Sine(2.0 * phase) + 0.25 * Sine(3.0 * phase);
   return static_cast<std::int16_t>(std::lround(14000.0 * settle * value));
 }
 

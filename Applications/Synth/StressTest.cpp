@@ -15,6 +15,7 @@
 #include "Library/Synth/Audio/SynthVocal.h"
 #include "Library/Synth/Core/Engines/Vocal/VocalBuiltinPack.h"
 #include "Library/Synth/Core/SynthStorage.h"
+#include "OS/Storage/Storage.h"
 
 #include <algorithm>
 #include <array>
@@ -22,7 +23,6 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
-#include <fstream>
 #include <map>
 #include <string>
 #include <string_view>
@@ -502,10 +502,7 @@ synth::ProjectData MakeProject(Variant variant)
 
 bool WriteFixture(const std::string& name, std::string_view text)
 {
-  const std::string path = synth::storage::ProjectDirectory() + "/" + name + ".ccproj";
-  std::ofstream file(path, std::ios::trunc);
-  file << text;
-  return file.good();
+  return os::storage::WriteFileAtomic(synth::storage::ProjectDirectory() + "/" + name + ".ccproj", text);
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -716,6 +713,16 @@ bool Load(GrooveApp& app, const std::string& name, std::string& message)
 {
   groove::ProjectUiSettings settings;
   if (!app.LoadProject(name, settings, message)) return false;
+  app.Ui().Restore(settings, name);
+  return true;
+}
+
+// A run without a card opens what it made in memory: the scenarios that play only what they generate
+// still measure the board (the ones that need files on the card fail with "needs a card").
+bool LoadData(GrooveApp& app, const std::string& name, synth::ProjectData& project, std::string& message)
+{
+  groove::ProjectUiSettings settings;
+  if (!app.OpenProjectData(name, project, settings, message)) return false;
   app.Ui().Restore(settings, name);
   return true;
 }
@@ -1265,16 +1272,30 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
     case Kind::Fixture:
     case Kind::Card:
     {
+      bool loaded = false;
       if (scenario.kind == Kind::Fixture)
       {
         // By the project's name, which a repeated scenario (`old-v1#2`) keeps.
         const std::string& project = scenario.project;
-        (void)WriteFixture(project, project == std::string(kPrefix) + "OLD-V1" ? std::string_view(kStressFixtureV1)
-                                    : project == std::string(kPrefix) + "DEMO" ? synth::demo::ProjectText()
-                                                                               : std::string_view(kStressFixtureRelease));
+        const std::string_view text = project == std::string(kPrefix) + "OLD-V1" ? std::string_view(kStressFixtureV1)
+                                      : project == std::string(kPrefix) + "DEMO" ? synth::demo::ProjectText()
+                                                                                 : std::string_view(kStressFixtureRelease);
+        if (os::storage::CardMissingThisRun())
+        {
+          synth::ProjectData data;
+          if (synth::LoadProjectText(text, data) == synth::ProjectResult::Ok)
+            Operation([&] { loaded = LoadData(app, project, data, message); });
+          else
+            message = "INVALID PROJECT";
+        }
+        else
+        {
+          (void)WriteFixture(project, text);
+          Operation([&] { loaded = Load(app, project, message); });
+        }
       }
-      bool loaded = false;
-      Operation([&] { loaded = Load(app, scenario.project, message); });
+      else
+        Operation([&] { loaded = Load(app, scenario.project, message); });
       if (!loaded)
       {
         // Refusing an old file cleanly is a pass for stability, but worth reading.
@@ -1290,6 +1311,13 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
     case Kind::Worst:
     {
       if (scenario.variant == Variant::MacroModels) g_model = -1;
+      const bool noCard = os::storage::CardMissingThisRun();
+      if (noCard && (scenario.variant == Variant::SoundFont || scenario.variant == Variant::Sampler || scenario.variant == Variant::Chop ||
+                     scenario.variant == Variant::Vocal || scenario.kind == Kind::LiveOps || scenario.kind == Kind::Worst))
+      {
+        CopyNote(result, "needs a card");
+        return false;
+      }
       // The font for the SoundFont tracks, and for the live operations' switch to a SoundFont track.
       if ((scenario.variant == Variant::SoundFont || scenario.kind == Kind::LiveOps) && !WriteStressFont())
       {
@@ -1322,6 +1350,18 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
         project.play[1].arp.rate = 5;
         project.play[1].arp.octaves = 4;
       }
+      bool loaded = false;
+      if (noCard)
+      {
+        Operation([&] { loaded = LoadData(app, scenario.project, project, message); });
+        if (!loaded)
+        {
+          CopyNote(result, "load: " + message);
+          return false;
+        }
+        app.Sequencer().Play();
+        return true;
+      }
       const std::uint32_t start = NowMs();
       const synth::ProjectResult saved = synth::SaveProjectFile(scenario.project, project, true);
       std::printf("stress: %s written: %d in %u ms\n", scenario.project.c_str(), static_cast<int>(saved), static_cast<unsigned>(NowMs() - start));
@@ -1335,7 +1375,6 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
         synth::ProjectData pads = MakeProject(Variant::JunoPads);
         (void)synth::SaveProjectFile(ProjectName(Variant::JunoPads), pads, true);
       }
-      bool loaded = false;
       Operation([&] { loaded = Load(app, scenario.project, message); });
       if (!loaded)
       {
@@ -1399,7 +1438,7 @@ void Summary(std::uint32_t now)
 void StressTestTick(GrooveApp& app)
 {
   Runner& runner = g_runner;
-  ++runner.frames;
+  runner.frames = runner.frames + 1;  // volatile: no ++ (deprecated)
   // The USB console starts after the boot banner: how this start came about, where it can be read.
   static bool bootReported = false;
   if (!bootReported && esp_timer_get_time() > 3000000)

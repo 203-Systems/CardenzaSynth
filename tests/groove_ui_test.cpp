@@ -2877,7 +2877,9 @@ void TestNoStuckNotes(Harness& h)
     if (kind < 90) return Key{random() % 4, 9 + random() % 4};   // GRID.
     return Key{random() % 4, 13};                                // ADD, SUB, ENTER, PLAY.
   };
-  for (int round = 0; round < 60; ++round)
+  const char* roundsText = std::getenv("CARDENZA_FUZZ_ROUNDS");
+  const int rounds = roundsText != nullptr && std::atoi(roundsText) > 0 ? std::atoi(roundsText) : 60;
+  for (int round = 0; round < rounds; ++round)
   {
     for (int event = 0; event < 300; ++event)
     {
@@ -5934,6 +5936,17 @@ int main()
   app->UseClock(&FakeClock);
   Harness h(*app);
   h.Frames(4);
+
+  // Another seed (CARDENZA_FUZZ_SEED, rounds CARDENZA_FUZZ_ROUNDS) runs the key storm alone: the workflows
+  // after it expect what the default seed's storm leaves (views, the recording gain, user presets).
+  if (std::getenv("CARDENZA_FUZZ_SEED") != nullptr)
+  {
+    TestNoStuckNotes(h);
+    std::filesystem::current_path(std::filesystem::temp_directory_path());
+    std::filesystem::remove_all(root);
+    std::cout << "Key storm passed\n";
+    return 0;
+  }
 
   TestPresetBrowsers(h);
   TestBoot(h);

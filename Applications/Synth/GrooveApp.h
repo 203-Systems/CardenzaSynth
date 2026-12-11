@@ -110,6 +110,11 @@ public:
   bool LoadProject(const std::string& name, groove::ProjectUiSettings& settings, std::string& message,
                    groove::MissingProjectFiles* missing = nullptr) override;
   bool NewProject(groove::ProjectUiSettings& settings, std::string& message) override;
+#if defined(CARDENZA_STRESS_TEST)
+  // The stress test's way in for a project it made in memory, in a run without a card: what LoadProject
+  // does once the file is read.
+  bool OpenProjectData(const std::string& name, synth::ProjectData& project, groove::ProjectUiSettings& settings, std::string& message);
+#endif
   void SetLogging(bool on) override;
   bool Logging() const override;
   void SetScreenTheme(os::storage::Theme theme) override;
