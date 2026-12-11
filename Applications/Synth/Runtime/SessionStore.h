@@ -41,6 +41,12 @@ public:
   // that crashes the start is not tried forever. False: skip it this time.
   static bool BeginRestore();
   static void FinishRestore();
+
+  // The autosave a start did not restore (skipped, unreadable, too big, an engine that would not build)
+  // becomes a named project, Projects/RECOVERED <n>, with its backup and engine file, before the first
+  // autosave of the run would write over it: FILES lists it and LOAD opens it. `name` says which. False
+  // when there was no project file to keep or it could not be moved (then it is still where it was).
+  static bool SetAside(std::string& name);
 };
 
 }  // namespace synth

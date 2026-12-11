@@ -433,13 +433,16 @@ void DrawFooter(Gfx& g, const Controller& controller, Animator& animator)
       }
       std::string detail = seq.valueLabel.empty() ? notes : seq.valueLabel;
       if (seq.editLane == synth::SequencerEditLane::Note) detail = notes;
+      bool inherited = false;
       if (seq.editLane == synth::SequencerEditLane::Word && vocal != nullptr)
       {
-        // The step's word by name; a step without one sings the track's own.
+        // The step's word by name; a step without one sings the track's own, dim, as "T2'S MI": after
+        // six lanes there is room for nine letters, and "TRACK'S " alone took eight of them.
         const int word = sequencer.StepWord(state.track, seq.primaryHeldStep);
-        detail = word < 0 ? "TRACK'S " + vocal->WordName(vocal->Word()) : vocal->WordName(word);
+        inherited = word < 0;
+        detail = inherited ? "T" + std::to_string(state.track + 1) + "'S " + vocal->WordName(vocal->Word()) : vocal->WordName(word);
       }
-      g.TextFit(x + 4, kFooterY, kFooterRight - x - 4, detail, kInk);
+      g.TextFit(x + 4, kFooterY, kFooterRight - x - 4, detail, inherited ? kDim : kInk);
       return;
     }
   }

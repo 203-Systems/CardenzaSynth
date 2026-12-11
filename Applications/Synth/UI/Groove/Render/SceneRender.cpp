@@ -305,9 +305,11 @@ void DrawVoice(Gfx& g, const Controller& controller, Animator& animator, const R
     const KeyboardSettings& keys = state.keyboard;
     std::string detail = std::string(kLayoutNames[static_cast<std::size_t>(keys.layout)]);
     if (keys.layout != KeyboardLayout::Piano) detail += std::string(" ") + kNoteNames[static_cast<std::size_t>(keys.root)];
-    if (keys.layout == KeyboardLayout::Scale) detail += std::string(" ") + kScales[keys.scale].label;
+    if (keys.layout == KeyboardLayout::Scale) detail += std::string(" ") + kScales[std::min(keys.scale, kScales.size() - 1)].label;
     detail += "  OCT " + std::string(keys.octave > 0 ? "+" : "") + std::to_string(keys.octave);
-    g.Text(x + 8, infoY, detail, kDim);
+    // After a MACRO model, USER and a long scale it would run past the content's edge: cut it as the
+    // other engines' lines are.
+    g.TextFit(x + 8, infoY, area.x + area.width - x - 8, detail, kDim);
   }
   const int pianoTop = area.y + 33;
   const Rect lower{area.x, pianoTop, area.width, area.y + area.height - pianoTop};
@@ -821,9 +823,24 @@ void DrawWordTable(Gfx& g, const Controller& controller, const Rect& area)
       if (sung) g.Fill(cell, TrackColor(track));
       else if (chosen) g.Fill(cell, kInk);
       else g.Stroke(cell, kFaint);
+      // A glyph is 5 pixels and a gap, so four fit inside the frame (the last gap falls on it); a longer
+      // name takes a second line where the cell is tall enough (the table over the whole screen), else
+      // it is cut.
       const std::string_view name = pack.EntryNameAt(static_cast<unsigned>(entry));
-      const int width = std::min(cell.width - 2, Gfx::Measure(name));
-      g.TextFit(cell.x + 1 + (cell.width - 2 - width) / 2, cell.y + (cell.height - 7) / 2, cell.width - 2, name, sung || chosen ? kBlack : kInk);
+      const Color ink = sung || chosen ? kBlack : kInk;
+      const int inner = cell.width - 1;
+      const std::size_t perLine = static_cast<std::size_t>(std::max(1, inner / Gfx::Advance(Font::Micro)));
+      const auto line = [&](std::string_view text, int y) {
+        const int width = std::min(inner, Gfx::Measure(text));
+        g.TextFit(cell.x + 1 + (inner - width) / 2, y, inner, text, ink);
+      };
+      if (name.size() > perLine && cell.height >= 17)
+      {
+        const int top = cell.y + (cell.height - 16) / 2;
+        line(name.substr(0, perLine), top);
+        line(name.substr(perLine), top + 9);
+      }
+      else line(name, cell.y + (cell.height - 7) / 2);
     }
 }
 
@@ -1362,26 +1379,26 @@ void DrawWordPicker(Gfx& g, const Controller& controller)
   const int current = controller.WordPickCurrent();
   const std::size_t page = controller.WordPickPage();
   const std::size_t pages = controller.WordPickPageCount();
-  // What is being given a word: the selected steps, or the track (SING's WORD cell).
+  // What is being given a word: the selected steps, or the track (SING's WORD cell). A long word is cut
+  // short of the page count, and the hint goes when there is no room left for it.
+  const std::string count = pages > 1 ? std::to_string(page + 1) + "/" + std::to_string(pages) : std::string();
+  const int right = count.empty() ? kContentRight : kContentRight - Gfx::Measure(count) - 6;
   int x = kContentX;
   if (controller.StepWordPickerActive())
   {
     const auto seq = controller.HostView().Sequencer().BuildUiState(state.track);
     const std::string steps = seq.heldStepCount > 1 ? std::to_string(seq.heldStepCount) + " STEPS" : "STEP " + std::to_string(seq.primaryHeldStep + 1);
     x = g.Text(x, kContentY, steps, kCtrl);
-    x = g.Text(x + 6, kContentY, current < 0 ? "TRACK'S " + vocal->WordName(vocal->Word()) : vocal->WordName(current), current < 0 ? kDim : kInk);
+    x = g.TextFit(x + 6, kContentY, right - x - 6, current < 0 ? "TRACK'S " + vocal->WordName(vocal->Word()) : vocal->WordName(current),
+                  current < 0 ? kDim : kInk);
   }
   else
   {
     x = g.Text(x, kContentY, "WORD", kCtrl);
-    x = g.Text(x + 6, kContentY, vocal->WordName(current), kInk);
+    x = g.TextFit(x + 6, kContentY, right - x - 6, vocal->WordName(current), kInk);
   }
-  g.Text(x + 8, kContentY, "PADS PICK", kFaint);
-  if (pages > 1)
-  {
-    const std::string count = std::to_string(page + 1) + "/" + std::to_string(pages);
-    g.Text(kContentRight - Gfx::Measure(count), kContentY, count, kFn);
-  }
+  if (x + 8 + Gfx::Measure("PADS PICK") <= right) g.Text(x + 8, kContentY, "PADS PICK", kFaint);
+  if (!count.empty()) g.Text(kContentRight - Gfx::Measure(count), kContentY, count, kFn);
   g.DottedHLine(kContentX, kContentY + 10, kContentWidth, kFaint);
   const int top = kContentY + 14;
   DrawWordTable(g, controller, Rect{kContentX, top, kContentWidth, kContentY + kContentHeight - top});
@@ -1424,11 +1441,12 @@ void DrawPianoRoll(Gfx& g, const Controller& controller, Animator& animator, con
   const int top = kContentY + 1;
   const int bottom = kContentBottom - kStrip - 2;
 
-  // Every note of the pattern, to fit the pitch range around them.
+  // Every note of the page, to fit the pitch range around them: only the steps the pattern has (notes
+  // left past its end after it was shortened are not drawn, so they widen nothing).
   std::array<std::array<synth::SynthSequencer::StepNoteView, 8>, kGridCount> notes{};
   std::array<std::size_t, kGridCount> counts{};
   int low = 128, high = -1;
-  for (std::size_t step = 0; step < kGridCount; ++step)
+  for (std::size_t step = 0; step < steps; ++step)
   {
     counts[step] = sequencer.StepNoteEvents(state.track, first + step, notes[step]);
     for (std::size_t index = 0; index < counts[step]; ++index)
@@ -1732,7 +1750,8 @@ void DrawStepMachine(Gfx& g, const Controller& controller, Animator& animator, c
   }
   std::array<std::array<synth::SynthSequencer::StepNoteView, 8>, kGridCount> notes{};
   std::array<std::size_t, kGridCount> counts{};
-  for (std::size_t step = 0; step < kGridCount; ++step) counts[step] = sequencer.StepNoteEvents(state.track, first + step, notes[step]);
+  // The steps the pattern has: notes left past its end (it was shortened) are neither drawn nor fitted.
+  for (std::size_t step = 0; step < kGridCount && first + step < length; ++step) counts[step] = sequencer.StepNoteEvents(state.track, first + step, notes[step]);
   // The drum or note the GRID shows: the one the pads chose last.
   const int picked = drums ? kDrumNotes[controller.DrumLane()]
                      : chop  ? synth::ChopSliceNote(controller.ChopSlice())

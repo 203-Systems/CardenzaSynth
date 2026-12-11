@@ -92,6 +92,16 @@ int main() {
   Put32(malformed, 4, static_cast<std::uint32_t>(malformed.size() - 8));
   Put32(malformed, 40, static_cast<std::uint32_t>(malformed.size() - 44)); reject(malformed);
 
+  // Bytes after the RIFF chunk (metadata some recorders append) are not the sample's: it still reads.
+  {
+    auto trailing = valid;
+    trailing.insert(trailing.end(), {'i', 'd', '3', ' ', 9, 9});
+    const auto trailingPath = (testDirectory / "trailing.wav").string();
+    { std::ofstream file(trailingPath, std::ios::binary); file.write(trailing.data(), trailing.size()); }
+    assert(sampler::ReadMono16Wav(trailingPath, loaded, rate) && loaded->frameCount == original.size());
+    assert(std::equal(original.begin(), original.end(), loaded->frames.get()));
+  }
+
   // Padded unknown chunks and data preceding fmt are valid RIFF layouts.
   std::vector<char> unusual(valid.begin(), valid.begin() + 12);
   unusual.insert(unusual.end(), {'J', 'U', 'N', 'K', 1, 0, 0, 0, 42, 0});
@@ -103,11 +113,17 @@ int main() {
   assert(sampler::ReadMono16Wav(unusualPath, loaded, rate));
   assert(std::equal(original.begin(), original.end(), loaded->frames.get()));
 
-  // Failed replacement preserves both the original and an earlier recovery backup.
-  { std::ofstream backup(path + ".bak", std::ios::binary); backup << "recover me"; }
-  assert(!sampler::WriteMono16Wav(path, original.data(), 2, 44100));
-  assert(Bytes(path) == valid && Bytes(path + ".bak").size() == 10);
-  std::filesystem::remove(path + ".bak");
+  // A refused replacement leaves the file as it was.
+  assert(!sampler::WriteMono16Wav(path, original.data(), 0, 44100));
+  assert(Bytes(path) == valid && !std::filesystem::exists(path + ".tmp"));
+  // A power cut while a file was replaced: the old one renamed to .bak and the new one not in place
+  // yet. Reading it puts the backup back; a backup beside the file is what a finished replacement left.
+  std::filesystem::rename(path, path + ".bak");
+  assert(sampler::ReadMono16Wav(path, loaded, rate) && Bytes(path) == valid && !std::filesystem::exists(path + ".bak"));
+  std::filesystem::copy_file(path, path + ".bak");
+  assert(sampler::WriteMono16Wav(path, original.data(), original.size(), 22050));
+  assert(!std::filesystem::exists(path + ".bak") && !std::filesystem::exists(path + ".tmp"));
+  std::filesystem::rename(path, path + ".bak");
   assert(sampler::WriteMono16Wav(path, original.data(), original.size(), 22050));
   assert(!std::filesystem::exists(path + ".bak") && !std::filesystem::exists(path + ".tmp"));
 

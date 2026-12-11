@@ -58,13 +58,19 @@ std::string FreePresetName(const synth::ISynthEngine& engine)
     for (const auto& preset : page.items) taken.push_back(preset.name);
     if (page.items.empty() || offset + kPage >= page.totalCount) break;
   }
+  // A name is at most 48 characters (PagedSynthEngine refuses longer ones): a long name is cut to
+  // leave room for its number.
+  constexpr std::size_t kMaxName = 48;
   const std::string base = engine.CurrentPresetName();
   for (int number = 2; number < 100; ++number)
   {
-    const std::string name = base + " " + std::to_string(number);
+    const std::string suffix = " " + std::to_string(number);
+    std::string name = base.substr(0, kMaxName - suffix.size());
+    while (!name.empty() && name.back() == ' ') name.pop_back();
+    name += suffix;
     if (std::find(taken.begin(), taken.end(), name) == taken.end()) return name;
   }
-  return base;
+  return base.substr(0, kMaxName);
 }
 
 }  // namespace
@@ -665,7 +671,8 @@ bool Controller::LyricPageActive() const
 
 int Controller::LyricPlaceHeld() const
 {
-  if (!LyricPageActive() || !state_.cellPress.down) return -1;
+  // A word's key held on this track's LYRIC (not one held over from another track or page).
+  if (!LyricPageActive() || !state_.cellPress.down || state_.cellPress.place != HeldPlaceNow()) return -1;
   const std::size_t place = state_.cellPress.index;
   return place < ActiveVocal()->LyricLength() ? static_cast<int>(place) : -1;
 }
@@ -953,7 +960,9 @@ void Controller::SetCellParameter(std::size_t index, int value)
 bool Controller::CellPickerActive() const
 {
   const CellPress& press = state_.cellPress;
-  if (!press.down || TopModal() != nullptr) return false;
+  // Only on the screen it was pressed on: held through ESC, CTRL or TAB it would hand the pads the
+  // cell in its place on another page or track, a parameter the user never touched.
+  if (!press.down || TopModal() != nullptr || press.place != HeldPlaceNow()) return false;
   for (const auto& left : state_.left)
     if (left.down) return false;
   if (!press.picked && state_.now - press.at < kCellPickMs) return false;
@@ -1691,7 +1700,12 @@ void Controller::SongGrid(std::size_t index)
   const std::size_t track = index / kGridColumns;
   const std::size_t row = state_.songScroll + index % kGridColumns;
   const std::size_t length = sequencer.SongLength();
-  if (row > length || row >= synth::kSongMaxRows) return;
+  if (row > length) return;
+  if (row >= synth::kSongMaxRows)
+  {
+    SongRowRefused();
+    return;
+  }
   if (row == length)
   {
     // The first empty column appends a row: a copy of the last row, or every track on its active pattern.
@@ -1699,7 +1713,11 @@ void Controller::SongGrid(std::size_t index)
     if (length > 0) fresh = sequencer.SongRowAt(length - 1);
     else
       for (std::size_t t = 0; t < kTrackCount; ++t) fresh.patterns[t] = static_cast<std::int8_t>(sequencer.ActivePattern(t));
-    if (!sequencer.InsertSongRow(length, fresh)) return;
+    if (!sequencer.InsertSongRow(length, fresh))
+    {
+      SongRowRefused();
+      return;
+    }
     MarkDirty();
     ShowToast("ROW " + std::to_string(row + 1) + " ADDED");
   }
@@ -1711,6 +1729,14 @@ void Controller::SongGrid(std::size_t index)
   }
   state_.songRow = row;
   state_.songTrack = track;
+}
+
+// A song row that could not go in says why: the song has all its rows, or the row names a pattern a
+// track does not have (InsertSongRow checks every one).
+void Controller::SongRowRefused()
+{
+  if (host_.Sequencer().SongLength() >= synth::kSongMaxRows) ShowToast("SONG FULL: " + std::to_string(synth::kSongMaxRows) + " ROWS", ToastKind::Error);
+  else ShowToast("ROW HAS MISSING PATTERNS", ToastKind::Error);
 }
 
 void Controller::SongAdjust(int delta, bool coarse)
@@ -2130,6 +2156,7 @@ void Controller::Paste()
       MarkDirty();
       ShowToast("PASTED ROW " + std::to_string(at + 1), ToastKind::Ok);
     }
+    else SongRowRefused();
     return;
   }
   if (state_.scene != Scene::Sequence || !ClipboardUsable())
@@ -2321,6 +2348,14 @@ void Controller::DeleteEmptyPattern(std::size_t pattern)
     if (state_.clipboardPattern == pattern) state_.clipboardValid = false;
     else if (state_.clipboardPattern > pattern) --state_.clipboardPattern;
   }
+  // A copied song row follows too, as the song's own rows do: silent on this track where it named the
+  // deleted pattern, the later ones a number down (it would paste the wrong patterns, or none at all).
+  if (state_.songClipboardValid)
+  {
+    std::int8_t& copied = state_.songClipboard.patterns[state_.track];
+    if (copied == static_cast<std::int8_t>(pattern)) copied = -1;
+    else if (copied > static_cast<std::int8_t>(pattern)) --copied;
+  }
   // What went in the footer, where the track is now as a pattern switch says it.
   ShowToast(PatternLabel(pattern) + " DELETED");
   const std::size_t count = sequencer.PatternCount(state_.track);
@@ -2353,6 +2388,7 @@ void Controller::Duplicate()
       MarkDirty();
       ShowToast("ROW DUPLICATED", ToastKind::Ok);
     }
+    else SongRowRefused();
     return;
   }
   const auto ui = sequencer.BuildUiState(state_.track);

@@ -987,7 +987,9 @@ bool SamplerManager::ValidateSampleReference(std::string_view id)
   {
     return false;
   }
-  std::ifstream file(JoinPath(storage::SampleDirectory(), name), std::ios::binary);
+  const std::string path = JoinPath(storage::SampleDirectory(), name);
+  (void)sampler::RecoverWavBackup(path);
+  std::ifstream file(path, std::ios::binary);
   sampler::WavInfo info;
   return file && sampler::InspectMono16Wav(file, info);
 }

@@ -89,6 +89,9 @@ std::string NormalizePresetName(std::string_view name)
   return normalized;
 }
 
+// The folded names of the factory presets are sorted in one block; it leaves this much PSRAM.
+constexpr std::size_t kFoldedNamesSlowReserveBytes = 128 * 1024;
+
 std::string FoldAscii(std::string_view text)
 {
   std::string folded;
@@ -395,7 +398,12 @@ bool PagedSynthEngine::SavePreset(const std::string& presetId, const std::string
     std::remove(temporary.c_str());
     return false;
   }
-  if (exists) std::remove(backup.c_str());
+  // A bank some entries of which were left out is kept as it was beside the new one (once: an older
+  // copy is not written over), so nothing on the card is lost by saving.
+  const std::string kept = path + ".old";
+  if (exists && userBankPartial_ && !std::ifstream(kept, std::ios::binary).good() && std::rename(backup.c_str(), kept.c_str()) == 0)
+    std::printf("presets: %s bank kept as it was in %s\n", descriptor_.id.c_str(), kept.c_str());
+  else if (exists) std::remove(backup.c_str());
   (void)ReadUserPresets();
   currentPresetId_ = saved.presetId;
   currentPresetName_ = saved.presetName;
@@ -527,6 +535,9 @@ bool PagedSynthEngine::ReadUserPresets()
   if (!(file >> std::setw(16) >> magic >> version) || !ReadQuoted(file, engineId, 16) ||
       magic != "CARDENZA_PRESETS" || version != 1 || engineId != descriptor_.id) return false;
   PresetStates loaded;
+  bool partial = false;
+  std::size_t dropped = 0;
+  std::size_t skipped = 0;
   while (file >> std::ws && file.peek() != std::char_traits<char>::eof())
   {
     // A bank that does not fit is not read (and SavePreset, which rewrites the whole bank, refuses
@@ -540,21 +551,58 @@ bool PagedSynthEngine::ReadUserPresets()
     }
     SynthEngineState state;
     std::size_t count = 0;
+    // A line that does not read ends the reading there; what came before stays.
     if (loaded.size() >= kMaxUserPresets || !ReadQuoted(file, state.presetId, 16) || !ReadQuoted(file, state.presetName, 48) ||
-        !ReadQuoted(file, state.basePresetId, 64) || !(file >> count) ||
-        count > parameters_.size() || !IsUserPresetId(state.presetId)) return false;
-    for (std::size_t i = 0; i < count; ++i)
+        !ReadQuoted(file, state.basePresetId, 64) || !(file >> count) || count > 1024)
+    {
+      partial = true;
+      break;
+    }
+    bool readable = true;
+    for (std::size_t i = 0; i < count && readable; ++i)
     {
       std::string id;
       int value;
-      if (!ReadQuoted(file, id, 64) || !(file >> value) || !state.values.emplace(id, value).second) return false;
+      if (!ReadQuoted(file, id, 64) || !(file >> value))
+      {
+        readable = false;
+        break;
+      }
+      // A parameter this build does not have is dropped, a value out of range clamped (a bank written
+      // by a newer firmware).
+      const auto* parameter = FindParameter(id);
+      if (parameter == nullptr)
+      {
+        ++dropped;
+        continue;
+      }
+      if (value < parameter->minValue || value > parameter->maxValue) ++dropped;
+      state.values[id] = std::clamp(value, parameter->minValue, parameter->maxValue);
     }
-    if (!ValidState(state) || std::any_of(loaded.begin(), loaded.end(), [&](const PresetState& p) { return p.info.id == state.presetId; })) return false;
+    if (!readable)
+    {
+      partial = true;
+      break;
+    }
+    // An entry that cannot be used (its base sound is gone, a bad name, a second one of an id) is
+    // left out; the next one is read.
+    if (!IsUserPresetId(state.presetId) || !ValidState(state) ||
+        std::any_of(loaded.begin(), loaded.end(), [&](const PresetState& p) { return p.info.id == state.presetId; }))
+    {
+      partial = true;
+      ++skipped;
+      continue;
+    }
     PresetState preset{{state.presetId, state.presetName, true, false}, {}, state.basePresetId};
     if (!CompactValues(state.values, preset.values)) return false;
     loaded.push_back(std::move(preset));
   }
   if (file.bad()) return false;
+  if (partial || dropped != 0)
+    std::printf("presets: %s bank: %u entries read, %u left out%s, %u values dropped or clamped\n", descriptor_.id.c_str(),
+                static_cast<unsigned>(loaded.size()), static_cast<unsigned>(skipped), partial && skipped == 0 ? " (a line did not read)" : "",
+                static_cast<unsigned>(dropped));
+  userBankPartial_ = partial;
   presets_.erase(std::remove_if(presets_.begin(), presets_.end(), [](const PresetState& p) { return p.info.writable; }), presets_.end());
   for (auto& preset : loaded) presets_.push_back(std::move(preset));
   return true;
@@ -670,7 +718,36 @@ void PagedSynthEngine::IndexFactoryPresets()
   {
     factoryOrder_[index] = static_cast<std::uint16_t>(index);
   }
-  // Same order RegisterPreset keeps: folded display name, then ID.
+  // Same order RegisterPreset keeps: folded display name, then ID. Each name is folded once, into one
+  // block (PSRAM): a SoundFont has up to 4096 presets, and folding both names in every comparison made
+  // some hundred thousand small allocations on the UI thread when a font was chosen. Without the room
+  // for that block the names are folded as they are compared, as before.
+  std::size_t nameBytes = 0;
+  for (std::size_t index = 0; index < count; ++index) nameBytes += FactoryPresetDisplayName(index).size();
+  if (count > 1 && memory::SlowRoom(nameBytes + (count + 1) * sizeof(std::uint32_t), kFoldedNamesSlowReserveBytes))
+  {
+    std::vector<char, memory::SlowAllocator<char>> names;
+    std::vector<std::uint32_t, memory::SlowAllocator<std::uint32_t>> starts;
+    names.reserve(nameBytes);
+    starts.reserve(count + 1);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+      starts.push_back(static_cast<std::uint32_t>(names.size()));
+      for (char character : FactoryPresetDisplayName(index))
+        names.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(character))));
+    }
+    starts.push_back(static_cast<std::uint32_t>(names.size()));
+    const auto folded = [&](std::uint16_t index) {
+      return std::string_view(names.data() + starts[index], starts[index + 1u] - starts[index]);
+    };
+    std::sort(factoryOrder_.begin(), factoryOrder_.end(), [&](std::uint16_t left, std::uint16_t right) {
+      const std::string_view leftName = folded(left);
+      const std::string_view rightName = folded(right);
+      if (leftName != rightName) return leftName < rightName;
+      return FactoryPresetId(left) < FactoryPresetId(right);
+    });
+    return;
+  }
   std::sort(factoryOrder_.begin(), factoryOrder_.end(), [&](std::uint16_t left, std::uint16_t right) {
     const std::string leftName = FoldAscii(FactoryPresetDisplayName(left));
     const std::string rightName = FoldAscii(FactoryPresetDisplayName(right));

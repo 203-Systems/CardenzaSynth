@@ -117,7 +117,14 @@ private:
   std::string FactoryPresetDisplayName(std::size_t index) const;
   std::string NextUserPresetId() const;
   bool ValidState(const SynthEngineState& state) const;
+  // Reads the engine's user bank, one entry at a time: an unknown parameter is dropped and a value out
+  // of range clamped (a bank a newer firmware wrote), an entry that cannot be used (its base sound is
+  // gone, a damaged line) is left out and the rest still read. False only when nothing can be read
+  // (no memory, another engine's file).
   bool ReadUserPresets();
+  // Some entries of the bank on the card were left out (ReadUserPresets): the next save keeps the file
+  // as it was beside it (<bank>.old) before it rewrites the bank without them.
+  bool userBankPartial_ = false;
   bool HasBinding() const override;
   RuntimeBinding TakeBinding() override;
 

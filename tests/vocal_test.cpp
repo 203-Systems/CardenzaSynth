@@ -592,6 +592,44 @@ void TestTrack()
 
 }  // namespace
 
+// Nothing a track holds outlives its keys: the same key struck again before its note-off (a long step
+// meeting the next of the same pitch), and a POLY chord held while the track turns MONO.
+void TestNoStuckVoices()
+{
+  Track track;
+  track.SetPack(Pack::Builtin());
+  for (const int mode : {0, 1})
+  {
+    track.AllNotesOff();
+    assert(track.SetParameter("voice.mode", mode));
+    // On, on again, one off: nothing holds.
+    track.NoteOn(60, 1.0f);
+    track.NoteOn(60, 1.0f);
+    assert(HeldVoices(track) == 1);
+    track.NoteOff(60);
+    assert(HeldVoices(track) == 0 && !track.Held());
+    // A later note of the track ends with its own note-off.
+    track.NoteOn(64, 1.0f);
+    track.NoteOff(64);
+    assert(HeldVoices(track) == 0);
+  }
+  // A chord in POLY, then MONO: the keys going up one by one end every voice.
+  assert(track.SetParameter("voice.mode", 1));
+  track.NoteOn(60, 1.0f);
+  track.NoteOn(64, 1.0f);
+  track.NoteOn(67, 1.0f);
+  assert(HeldVoices(track) == 3);
+  assert(track.SetParameter("voice.mode", 0));
+  assert(HeldVoices(track) == 1);
+  track.NoteOff(64);
+  track.NoteOff(60);
+  track.NoteOff(67);
+  assert(HeldVoices(track) == 0 && !track.Held());
+  track.NoteOn(62, 1.0f);
+  track.NoteOff(62);
+  assert(HeldVoices(track) == 0);
+}
+
 int main()
 {
   TestBuiltinPack();
@@ -601,6 +639,7 @@ int main()
   TestOscillator();
   TestWordKeys();
   TestTrack();
+  TestNoStuckVoices();
   std::puts("vocal_test: ok");
   return 0;
 }

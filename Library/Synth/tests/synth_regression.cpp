@@ -2560,6 +2560,30 @@ int main()
       return OwnVoicesNoLock(track, false);
     };
 
+    // A voice given up fades over 256 frames however the renders are cut: in pieces of 16 frames it
+    // still sounds after the first piece, without a jump, and is gone by the end of the fade.
+    {
+      auto track = PlaitsTrack::Create();
+      assert(track && track->VoiceCount() != 0);
+      track->SetParameter("osc.model", 8);  // ANALOG: a held tone that does not decay
+      track->NoteOn(60, 1.0f);
+      std::vector<float> mix(4096, 0.0f);
+      for (std::size_t frame = 0; frame < mix.size(); frame += 256) track->Render(mix.data() + frame, 256);
+      float level = 0.0f;
+      for (std::size_t frame = 3072; frame < mix.size(); ++frame) level = (std::max)(level, std::fabs(mix[frame]));
+      assert(level > 0.0f && track->FadeVoice() == PlaitsTrack::Faded::Held && track->FadingVoices() == 1);
+      std::vector<float> fade(512, 0.0f);
+      track->Render(fade.data(), 16);
+      assert(track->SoundingVoices() == 1 && track->FadingVoices() == 1);
+      for (std::size_t frame = 16; frame < fade.size(); frame += 16) track->Render(fade.data() + frame, 16);
+      assert(track->SoundingVoices() == 0);
+      float jump = std::fabs(fade[0] - mix.back());
+      for (std::size_t frame = 1; frame < fade.size(); ++frame) jump = (std::max)(jump, std::fabs(fade[frame] - fade[frame - 1]));
+      for (std::size_t frame = 256; frame < fade.size(); ++frame) assert(fade[frame] == 0.0f);
+      if (jump > level * 0.5f) std::cerr << "MACRO fade jumps " << jump << " of " << level << "\n";
+      assert(jump <= level * 0.5f);
+    }
+
     PlaitsSynthEngine plaits;
     assert(plaits.Init({0, 0x4105, "regression-plaits"}));
     assert(loudest(2) < 4);

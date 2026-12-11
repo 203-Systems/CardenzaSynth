@@ -278,6 +278,11 @@ void Controller::ShowNoCardNotice()
   std::printf("ui: no SD card: nothing will be saved\n");
 }
 
+void Controller::ShowRecoveredNotice(const std::string& name, const std::string& title)
+{
+  OpenConfirm(ConfirmPurpose::Notice, title, "KEPT AS " + name + "\nLOAD IT IN SETUP > FILES", false);
+}
+
 bool Controller::ShowMissingFiles(const MissingProjectFiles& missing, bool restored)
 {
   Modal notice;
@@ -490,7 +495,8 @@ void Controller::ModalAdjust(int delta, bool coarse)
       // Vertical lists: ADD (the upper key, drawn as an up arrow) moves up, SUB down. The engine
       // picker is a row: ADD moves right.
       const int direction = modal->kind == ModalKind::EnginePicker ? delta : -delta;
-      const int step = direction * (coarse ? 8 : 1);
+      // FN: a page of the list at a time, as many rows as it shows.
+      const int step = direction * (coarse ? static_cast<int>(kListVisibleRows) : 1);
       const std::size_t before = modal->cursor;
       modal->cursor = static_cast<std::size_t>(std::clamp(static_cast<int>(modal->cursor) + step, 0, count - 1));
       if (modal->kind == ModalKind::PresetBrowser)
@@ -543,6 +549,23 @@ void Controller::ModalEnter()
       const ListItem* row = modal->Row(modal->cursor);
       if (engine == nullptr || row == nullptr) return;
       const std::string id = row->id;
+      // A SoundFont patch is kept only once it is read: until then the track's own sound must stay set
+      // aside, since a read that fails puts back the sound before it (the last one on trial). ENTER on
+      // a row not tried yet starts its trial; the browser stays open and says so.
+      if (const auto* font = synth::SoundFontSynthEngine::From(engine))
+      {
+        if (!font->Loading() && id != engine->CurrentPresetId())
+        {
+          state_.presetAudition.dueAt = state_.now;
+          PresetAuditionTick();
+          if (engine->CurrentPresetId() != id) return;  // it could not be loaded: the toast says why
+        }
+        if (font->Loading())
+        {
+          ShowToast("LOADING PATCH");
+          return;
+        }
+      }
       // The current preset too: loading it again drops its edits.
       if (ConfirmLosingEdits(ConfirmPurpose::ChangePreset, "LOAD " + row->label + "?", id)) return;
       CloseModal();

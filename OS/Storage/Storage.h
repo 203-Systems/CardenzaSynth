@@ -124,8 +124,9 @@ bool HoldsFile(const std::string& path, int depth = 0);
 // Writes `contents` to `path` without ever leaving it half written: <path>.tmp is written and
 // closed first; an existing file stays as <path>.bak until the new one is in place, because FAT and
 // Windows cannot rename over a file. The parent folder must exist. A failure is reported to the
-// device (ReportCardIoError).
-bool WriteFileAtomic(const std::string& path, std::string_view contents);
+// device (ReportCardIoError), unless `report` is false: a caller off the system loop (the device's
+// background task) leaves the report to the system loop.
+bool WriteFileAtomic(const std::string& path, std::string_view contents, bool report = true);
 // Reads `path`, or <path>.bak when an interrupted write left only the backup. Fails for files over
 // `maxBytes`.
 bool ReadFileWithBackup(const std::string& path, std::string& contents, std::size_t maxBytes);

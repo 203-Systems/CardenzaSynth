@@ -21,16 +21,18 @@ void Track::NoteOn(unsigned key, unsigned velocity)
   const std::size_t count = program_->Find(key, velocity > 127 ? 127 : velocity, layers, kMaxLayers);
   if (count == 0) return;
 
-  // The same key again: the note it played goes quickly, as a struck string is damped.
+  // The same key again: the note it played goes quickly, as a struck string is damped. A voice still
+  // fading for a note that waits counts by that note (Key and ExclusiveClass are the waiting one's):
+  // Choke drops it, or it would start after the fade and ring beside the new one.
   for (Voice& voice : voices_)
-    if (voice.Active() && !voice.Fading() && voice.Key() == key) voice.Choke(kQuickFadeSteps);
+    if (voice.Active() && (voice.Waiting() || !voice.Fading()) && voice.Key() == key) voice.Choke(kQuickFadeSteps);
   // An exclusive class: every other note of it ends (an open hi-hat closing).
   for (std::size_t layer = 0; layer < count; ++layer)
   {
     const unsigned exclusive = layers[layer]->exclusiveClass;
     if (exclusive == 0) continue;
     for (Voice& voice : voices_)
-      if (voice.Active() && !voice.Fading() && voice.ExclusiveClass() == exclusive) voice.Choke(kQuickFadeSteps);
+      if (voice.Active() && (voice.Waiting() || !voice.Fading()) && voice.ExclusiveClass() == exclusive) voice.Choke(kQuickFadeSteps);
   }
 
   ++order_;

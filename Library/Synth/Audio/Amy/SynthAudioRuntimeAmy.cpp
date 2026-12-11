@@ -2148,6 +2148,26 @@ void LetGoOfProgramNoLock(std::shared_ptr<const sf2::Program>& program)
   g_letGoHead.store(head + 1, std::memory_order_release);
 }
 
+// Voice packs go the same way (up to 128 KB of PSRAM each): the render thread drops one when a track
+// gets another singer, stops being a vocal track, or a pack's event comes too late for its track.
+constexpr std::uint32_t kLetGoPacks = 16;
+std::array<vocal::PackRef, kLetGoPacks> g_letGoPacks;
+std::atomic<std::uint32_t> g_letGoPackHead{0};
+std::atomic<std::uint32_t> g_letGoPackTail{0};
+
+void LetGoOfPackNoLock(vocal::PackRef& pack)
+{
+  if (!pack) return;
+  const std::uint32_t head = g_letGoPackHead.load(std::memory_order_relaxed);
+  if (head - g_letGoPackTail.load(std::memory_order_acquire) >= kLetGoPacks)
+  {
+    pack.reset();
+    return;
+  }
+  g_letGoPacks[head % kLetGoPacks] = std::move(pack);
+  g_letGoPackHead.store(head + 1, std::memory_order_release);
+}
+
 // The patch that waits takes over once the track's voices have faded out (sf2::Track::Silence, a
 // control step), or at once when `now` (nothing is heard: the output holds while a project is built,
 // and nothing renders that could fade them).
@@ -2322,6 +2342,12 @@ void ResetEngineNoLock(EngineState& engine, std::size_t engineIndex, SynthEngine
   {
     LetGoOfProgramNoLock(engine.soundFont->program);
     LetGoOfProgramNoLock(engine.soundFont->next);
+  }
+  // A vocal track's pack too (its singer's voices go with the track below: they point into it).
+  if (engine.vocal)
+  {
+    vocal::PackRef pack = engine.vocal->SetPack(nullptr);
+    LetGoOfPackNoLock(pack);
   }
 
   engine = EngineState{};
@@ -2828,7 +2854,11 @@ void ApplyPendingEvent(const PendingEvent& event)
       break;
     case PendingEventType::SetVocalPack:
       // A pack on its way to a track that is no vocal track any more is dropped.
-      if (engine.kind == SynthEngineKind::Vocal && engine.vocal) engine.vocal->SetPack(event.pack);
+      if (engine.kind == SynthEngineKind::Vocal && engine.vocal)
+      {
+        vocal::PackRef before = engine.vocal->SetPack(event.pack);
+        LetGoOfPackNoLock(before);
+      }
       break;
     case PendingEventType::SetSamplerFrames:
       engine.sampler.sampleFrames = event.frames;
@@ -3181,8 +3211,9 @@ bool DrainPendingEvents(std::int64_t budgetMicros = std::numeric_limits<std::int
       g_heavyEventApplied = true;
     }
     ApplyPendingEvent(event);
-    // What the event still holds of a patch (the track has its own reference, or dropped it).
+    // What the event still holds of a patch or a pack (the track has its own reference, or dropped it).
     LetGoOfProgramNoLock(event.program);
+    LetGoOfPackNoLock(event.pack);
 #if defined(ESP_PLATFORM)
     // One heavy event a call: the output has to win its time back before the next. (Hosts have no
     // output to run dry, and tests count on what they queued sounding in the next block.)
@@ -3227,6 +3258,7 @@ bool HasActiveSamplerVoices(const EngineState& engine)
 struct PublishedReader {
   const SampleStream* stream = nullptr;
   std::uint32_t block = 0;
+  std::uint32_t reachBlock = 0;
 };
 std::array<PublishedReader, kMaxStreamReaders> g_publishedReaders{};
 std::array<PublishedReader, kSynthTrackCount> g_publishedStarts{};
@@ -3265,10 +3297,17 @@ void PublishSampleStreamsNoLock()
       const SampleStream* readerStream = voice.active ? stream : nullptr;
       const auto frame = static_cast<std::size_t>(voice.sampleCursor >> 32);
       const auto block = readerStream != nullptr ? static_cast<std::uint32_t>(frame / kStreamBlockFrames) : 0u;
+      // Where it can get to in the next two blocks: a voice pitched more than two octaves up crosses
+      // more than one stream block in one render block (cursorStep is 32.32), and a pump that started
+      // before this publish still works from the one before.
+      const auto reach = readerStream != nullptr
+                             ? frame + static_cast<std::size_t>((voice.cursorStep * (2u * kAmyFramesPerBlock)) >> 32) + 1u
+                             : std::size_t{0};
+      const auto reachBlock = readerStream != nullptr ? static_cast<std::uint32_t>(reach / kStreamBlockFrames) : 0u;
       PublishedReader& published = g_publishedReaders[reader];
-      if (!all && published.stream == readerStream && published.block == block) continue;
-      SampleStream::PublishReader(reader, readerStream, frame);
-      published = PublishedReader{readerStream, block};
+      if (!all && published.stream == readerStream && published.block == block && published.reachBlock == reachBlock) continue;
+      SampleStream::PublishReader(reader, readerStream, frame, reach);
+      published = PublishedReader{readerStream, block, reachBlock};
     }
   }
 }
@@ -4691,6 +4730,13 @@ void CollectSoundFontPrograms()
     g_letGoPrograms[tail % kLetGoPrograms].reset();
     g_letGoTail.store(tail + 1, std::memory_order_release);
   }
+  std::uint32_t packTail = g_letGoPackTail.load(std::memory_order_relaxed);
+  const std::uint32_t packHead = g_letGoPackHead.load(std::memory_order_acquire);
+  for (; packTail != packHead; ++packTail)
+  {
+    g_letGoPacks[packTail % kLetGoPacks].reset();
+    g_letGoPackTail.store(packTail + 1, std::memory_order_release);
+  }
 }
 
 void SetVocalPack(std::size_t engineIndex, vocal::PackRef pack)
@@ -4901,6 +4947,17 @@ void SuspendEffects()
   g_fx.core.reset();
 }
 
+// While the output holds nothing renders, so a patch waiting for its track's voices to fade would wait
+// the whole hold, and the track's events with it (DrainPendingEvents keeps them behind the swap): the
+// new project's engine and settings for that track would come only after the hold, as heavy events
+// with the output live. Nothing is heard now, so the patch takes over at once.
+static void SwapHeldSoundFontsNoLock()
+{
+  if (!g_outputHeld.load(std::memory_order_acquire)) return;
+  for (EngineState& engine : g_engines)
+    if (engine.soundFont) SwapSoundFontProgramNoLock(*engine.soundFont, true);
+}
+
 void ResumeEffects()
 {
 
@@ -4910,6 +4967,7 @@ void ResumeEffects()
   for (bool more = true; more;)
   {
     std::lock_guard<std::mutex> lock(g_renderMutex);
+    SwapHeldSoundFontsNoLock();
     more = DrainPendingEvents(kEventBlockMicros);
   }
   std::lock_guard<std::mutex> lock(g_renderMutex);
@@ -4933,6 +4991,7 @@ void WarmUp()
   for (bool more = true; more;)
   {
     std::lock_guard<std::mutex> lock(g_renderMutex);
+    SwapHeldSoundFontsNoLock();
     more = DrainPendingEvents(kEventBlockMicros);
   }
 #else

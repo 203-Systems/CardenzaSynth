@@ -300,6 +300,23 @@ void TestFirstRun(const fs::path& root)
   assert(Contains(kept, "\nSEQ 82 62\n"));
   startWith({{"Session/autosave.ccproj", kept}, {"Session/autosave.txt", keptInfo}});
   assert(IsDemo(*groove) && !fs::exists(copy));
+  // A sound a newer firmware wrote (a parameter this one does not have, a value past its range): the
+  // working state keeps the rest of it, the preset and its other edits.
+  {
+    std::string newer = kept;
+    const auto track = newer.find("\nTRACK 1 ");
+    const auto param = newer.find("\nPARAM ", track);
+    const auto lineEnd = newer.find('\n', param + 1);
+    assert(track != std::string::npos && param != std::string::npos && lineEnd != std::string::npos);
+    const int count = std::stoi(newer.substr(param + 7, lineEnd - param - 7));
+    newer.replace(param, lineEnd - param, "\nPARAM " + std::to_string(count + 1) + "\n\"zz.future\" 5");
+    const auto drive = newer.find("\"fx.drive\" ", param);
+    assert(drive != std::string::npos && drive < newer.find("\nTRACK 2 ", param));
+    newer.replace(drive, newer.find('\n', drive) - drive, "\"fx.drive\" 900");
+    startWith({{"Session/autosave.ccproj", newer}, {"Session/autosave.txt", keptInfo}});
+    synth::SynthParameterInfo info;
+    assert(IsDemo(*groove) && groove->Engine(1)->GetParameterInfo("fx.drive", info) && info.value == info.maxValue);
+  }
   // The app's settings alone, a project alone, a preset alone, a sample take alone: an empty project.
   startWith({{"Settings/synth.cfg", "keys.select=1\n"}});
   assert(emptyProject() && groove->Ui().Settings().keyboard.multiSelect);
@@ -307,6 +324,38 @@ void TestFirstRun(const fs::path& root)
   assert(emptyProject() && ReadText(product / "Projects" / "MINE.ccproj") == "CARDENZA_PROJECT 4\n");
   startWith({{"Presets/DX7/user.ccpreset", "x"}});
   assert(emptyProject());
+  // A user preset bank a newer firmware wrote (a parameter this one does not have, a value past its
+  // range) with an entry this one cannot use: the others are listed, and the first save keeps the
+  // bank as it was beside the new one, once.
+  {
+    const std::string bank = "CARDENZA_PRESETS 1 \"dx7\"\n"
+                             "\"user.1\" \"NEWER\" \"dx7.rom1a.11\" 2\n\"zz.future\" 3\n\"fx.drive\" 900\n"
+                             "\"user.2\" \"GONE\" \"dx7.nowhere\" 0\n"
+                             "\"user.3\" \"PLAIN\" \"dx7.rom1a.11\" 0\n";
+    startWith({{"Presets/DX7/user.ccpreset", bank}});
+    synth::ISynthEngine* fm = groove->Engine(2);
+    assert(fm != nullptr && fm->Descriptor().kind == synth::SynthEngineKind::Dx7 && fm->RefreshPresetCatalog());
+    const auto userNames = [&]() {
+      std::vector<std::string> names;
+      for (const auto& preset : fm->ListPresets({0, 4096}).items)
+        if (preset.writable) names.push_back(preset.name);
+      return names;
+    };
+    assert((userNames() == std::vector<std::string>{"NEWER", "PLAIN"}));
+    assert(fm->LoadPreset("user.1"));
+    synth::SynthParameterInfo info;
+    assert(fm->GetParameterInfo("fx.drive", info) && info.value == info.maxValue);
+    const fs::path bankPath = product / "Presets" / "DX7" / "user.ccpreset";
+    assert(fm->SavePreset("", "MINE"));
+    assert(ReadText(fs::path(bankPath.string() + ".old")) == bank && !fs::exists(bankPath.string() + ".bak"));
+    assert((userNames() == std::vector<std::string>{"NEWER", "PLAIN", "MINE"}));
+    const std::string saved = ReadText(bankPath);
+    assert(!Contains(saved, "zz.future") && !Contains(saved, "GONE") && Contains(saved, "\"fx.drive\" " + std::to_string(info.maxValue)));
+    // The bank reads whole now: a second save keeps no other copy.
+    assert(fm->SavePreset("", "MORE"));
+    assert(ReadText(fs::path(bankPath.string() + ".old")) == bank && !fs::exists(bankPath.string() + ".bak"));
+    assert(userNames().size() == 4);
+  }
   startWith({{"Session/take-2.wav", "RIFF not really a wave"}});
   assert(emptyProject());
   // A file of that name is never replaced.
@@ -937,6 +986,12 @@ int main(int argc, char** argv)
   WriteText(cut / "session" / "autosave.ccproj", "CARDENZA_PROJECT 7\nnonsense\n");
   restart();
   assert(groove->Sequencer().Tempo() == 120);
+  // It is kept as a project before the next autosave could write over it, and the screen says so.
+  const fs::path recovered = sessionFolder.parent_path() / "Projects" / "RECOVERED 1.ccproj";
+  assert(fs::exists(recovered) && ReadText(recovered) == "CARDENZA_PROJECT 7\nnonsense\n");
+  assert(groove->Ui().TopModal() != nullptr && groove->Ui().TopModal()->title == "AUTOSAVE NOT OPENED");
+  Tap(2, 13);  // ENTER: seen
+  assert(groove->Ui().TopModal() == nullptr);
   // A state that keeps crashing the start is not tried forever: two starts that did not finish are
   // tried once more, three are skipped, and the count goes.
   groove->Sequencer().SetTempo(146);
@@ -949,6 +1004,11 @@ int main(int argc, char** argv)
   WriteText(cut / "session" / "restoring.txt", "starts=3\n");
   restart();
   assert(groove->Sequencer().Tempo() == 120 && !fs::exists(sessionFolder / "restoring.txt"));
+  // Skipped, it is kept too: the state that crashed the start opens again only when asked for.
+  synth::ProjectData kept;
+  assert(synth::LoadProjectFile("RECOVERED 2", kept) == synth::ProjectResult::Ok && kept.sequence && kept.sequence->bpm == 146);
+  assert(!fs::exists(sessionFolder / "autosave.ccproj"));
+  Tap(2, 13);
   groove->Sequencer().SetTempo(133);
 
   // A sample recording survives too: at most the last second is gone, and its screen comes back.

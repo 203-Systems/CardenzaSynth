@@ -114,8 +114,9 @@ add_test(NAME CardenzaUiTests COMMAND CardenzaUiTests)
 
 cardenza_collect_synth_app_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_app_sources)
 # The synth's storage folders are stubbed by the test (a flat scratch layout).
-# The SoundFont files on the card are the groovebox's (the previous UI has no SoundFont tracks).
-list(FILTER project_workflow_app_sources EXCLUDE REGEX "Renderer\\.cpp$|/UI/Render/|/Runtime/SynthStorage\\.cpp$|/Runtime/SoundFont/")
+# The SoundFont files and voice packs on the card are the groovebox's (the previous UI has no SoundFont or
+# vocal tracks).
+list(FILTER project_workflow_app_sources EXCLUDE REGEX "Renderer\\.cpp$|/UI/Render/|/Runtime/SynthStorage\\.cpp$|/Runtime/SoundFont/|/Runtime/Vocal/")
 cardenza_collect_synth_core_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_engine_sources)
 cardenza_collect_midi_framework_cpp_sources(${PROJECT_SOURCE_DIR} project_workflow_midi_sources)
 add_executable(CardenzaProjectTests
@@ -187,7 +188,7 @@ set_tests_properties(CardenzaSimShotRejectsUnknownKey PROPERTIES
   PASS_REGULAR_EXPRESSION "shot-unknown-key\\.script:2: unknown key target 'nosuchkey'"
 )
 
-foreach(target CardenzaCoreTests CardenzaStorageTests CardenzaSettingsSdOnlyTests CardenzaSamplerTests ${cardenza_ui_tests} CardenzaLedTests)
+foreach(target CardenzaCoreTests CardenzaStorageTests CardenzaSettingsSdOnlyTests CardenzaSampleStreamTests CardenzaSamplerTests ${cardenza_ui_tests} CardenzaLedTests)
   if(MSVC)
     target_compile_options(${target} PRIVATE /UNDEBUG)
     target_compile_definitions(${target} PRIVATE _CRT_SECURE_NO_WARNINGS)

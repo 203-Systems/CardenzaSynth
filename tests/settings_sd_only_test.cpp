@@ -128,8 +128,10 @@ void ReadFailureAndWriteFailureKeepEdits()
   fs::remove(path);
   const std::string oversized(os::storage::kMaxSettingsFileBytes + 1, 'x');
   Write(path, oversized);
+  const auto checksBefore = writeFailureChecks;
   Require(!settings.Flush() && settings.Dirty() && Read(path) == oversized,
           "oversized existing file must not be overwritten");
+  Require(writeFailureChecks == checksBefore, "an oversized settings file is no card error");
   // A conflicting parent produces ENOTDIR on POSIX (or an equivalent failure on Windows).
   const std::string parent = Path("blocked");
   Write(parent, "not a folder");

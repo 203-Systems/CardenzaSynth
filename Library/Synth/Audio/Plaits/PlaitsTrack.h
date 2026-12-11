@@ -55,7 +55,7 @@ public:
   void AllNotesOff();
 
   // Voices that render: held or ringing out. FadingVoices: those of them on their way out (FadeVoice),
-  // gone after the next Render call.
+  // gone after their fade (a block of 256 frames, which may take more than one Render call).
   std::size_t SoundingVoices() const;
   std::size_t FadingVoices() const;
   bool Sounding() const { return SoundingVoices() != 0; }
@@ -69,8 +69,8 @@ public:
   // it was stopped while ringing): that call took longer than rendering does.
   bool ModelSetUpInLastRender() const { return modelSetUp_; }
 
-  // The voice missed least fades out over the next Render call and stops: a let-go one first (the
-  // one let go longest), then the quietest held one. What it was, None when nothing sounds.
+  // The voice missed least fades out over the next 256 frames and stops: a let-go one first (the one
+  // let go longest), then the quietest held one. What it was, None when nothing sounds.
   enum class Faded : std::uint8_t { None, Tail, Held };
   Faded FadeVoice();
 

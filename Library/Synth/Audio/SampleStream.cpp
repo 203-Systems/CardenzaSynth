@@ -32,6 +32,10 @@ constexpr std::size_t kMaxStreams = 8;       // four tracks, plus a project bein
 constexpr std::size_t kMaxOpenFiles = 2;     // the card driver has five file slots for everything
 constexpr std::size_t kBlocksPerStream = 8;
 constexpr std::size_t kMaxBlocks = 16;
+// Blocks past its next one a reader keeps at most: its reach covers two render blocks (a pump that
+// began before the last publish still keeps what the voice reads now), which is four stream blocks
+// past the next for a voice about three and a half octaves up.
+constexpr std::uint32_t kMaxReachBlocks = 4;
 constexpr std::size_t kMinBlocks = 4;
 // The blocks stay in internal RAM, which the card reads into by DMA (into PSRAM the driver would fetch
 // one sector per command). They stop where internal RAM is down to this.
@@ -79,6 +83,9 @@ struct Pool {
   std::array<std::atomic<Block*>, kMaxBlocks> blocks{};
   std::atomic<std::size_t> blockCount{0};
   std::array<std::atomic<std::uint32_t>, kMaxStreamReaders> readers{};
+  // Blocks past a reader's next one it can get to before it is published again (0 but for a voice
+  // pitched more than two octaves up), at most kMaxReachBlocks.
+  std::array<std::atomic<std::uint8_t>, kMaxStreamReaders> readerReach{};
   std::uint32_t nextId = 1;
   std::uint32_t clock = 0;
 #if defined(ESP_PLATFORM)
@@ -251,7 +258,7 @@ void Pump(Pool& pool)
   };
   // What is needed, most urgent first: each voice's block and the next, the start of every sample,
   // then one more ahead for each voice. A wanted block is never evicted.
-  std::array<std::uint32_t, kMaxStreamReaders * 3 + kMaxStreams * 2> needs{};
+  std::array<std::uint32_t, kMaxStreamReaders * (3 + kMaxReachBlocks) + kMaxStreams * 2> needs{};
   std::size_t needCount = 0;
   auto need = [&](std::uint32_t id, std::uint32_t block) {
     const StreamState* stream = stateOf(id);
@@ -281,13 +288,26 @@ void Pump(Pool& pool)
     const std::uint32_t key = reader.load(std::memory_order_acquire);
     if (key != 0) need(KeyStream(key), KeyBlock(key) + 1);
   }
+  // A fast voice's blocks up to where it can get before its next publish: one of them it found cached
+  // is read through a pointer, and must not be filled with other frames under it. These come last and
+  // give way only to a block a voice needs now or next, when nothing else is left to take.
+  const std::size_t firmCount = needCount;
+  for (std::size_t reader = 0; reader < pool.readers.size(); ++reader)
+  {
+    const std::uint32_t key = pool.readers[reader].load(std::memory_order_acquire);
+    const std::uint32_t reach = pool.readerReach[reader].load(std::memory_order_relaxed);
+    for (std::uint32_t ahead = 2; key != 0 && ahead <= 1 + reach; ++ahead) need(KeyStream(key), KeyBlock(key) + ahead);
+  }
 
   const std::size_t count = pool.blockCount.load(std::memory_order_relaxed);
-  auto isNeeded = [&](std::uint32_t key) { return std::find(needs.begin(), needs.begin() + needCount, key) != needs.begin() + needCount; };
+  auto neededAt = [&](std::uint32_t key) {
+    return static_cast<std::size_t>(std::find(needs.begin(), needs.begin() + needCount, key) - needs.begin());
+  };
   for (std::size_t index = 0; index < needCount; ++index)
   {
     const std::uint32_t key = needs[index];
     Block* victim = nullptr;
+    Block* reachVictim = nullptr;
     bool cached = false;
     for (std::size_t blockIndex = 0; blockIndex < count; ++blockIndex)
     {
@@ -299,10 +319,16 @@ void Pump(Pool& pool)
         cached = true;
         break;
       }
-      if (isNeeded(held)) continue;
+      const std::size_t at = neededAt(held);
+      if (at < needCount)
+      {
+        if (index < firmCount && at >= firmCount && (reachVictim == nullptr || block->lastUse < reachVictim->lastUse)) reachVictim = block;
+        continue;
+      }
       if (victim == nullptr || held == 0 || (victim->key.load(std::memory_order_relaxed) != 0 && block->lastUse < victim->lastUse)) victim = block;
     }
     if (cached) continue;
+    if (victim == nullptr) victim = reachVictim;
     if (victim == nullptr) break;  // every block is in use: the rest waits
     StreamState* stream = stateOf(KeyStream(key));
     if (stream == nullptr || stream->failed) continue;
@@ -450,11 +476,15 @@ void SampleStream::PublishStart(std::size_t frame) const
   if (pool.streams[slot_].startBlock.exchange(block, std::memory_order_relaxed) != block) Wake(pool);
 }
 
-void SampleStream::PublishReader(std::size_t reader, const SampleStream* stream, std::size_t frame)
+void SampleStream::PublishReader(std::size_t reader, const SampleStream* stream, std::size_t frame, std::size_t reach)
 {
   Pool& pool = ThePool();
   if (reader >= pool.readers.size()) return;
-  const std::uint32_t key = stream != nullptr ? BlockKey(stream->id_, static_cast<std::uint32_t>(frame / kStreamBlockFrames)) : 0;
+  const std::size_t block = frame / kStreamBlockFrames;
+  const std::size_t reachBlock = reach / kStreamBlockFrames;
+  const std::size_t past = stream != nullptr && reachBlock > block + 1 ? reachBlock - block - 1 : 0;
+  pool.readerReach[reader].store(static_cast<std::uint8_t>(std::min<std::size_t>(past, kMaxReachBlocks)), std::memory_order_relaxed);
+  const std::uint32_t key = stream != nullptr ? BlockKey(stream->id_, static_cast<std::uint32_t>(block)) : 0;
   if (pool.readers[reader].exchange(key, std::memory_order_acq_rel) != key && key != 0) Wake(pool);
 }
 

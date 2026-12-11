@@ -715,6 +715,19 @@ void TestTrack()
   for (std::size_t frame = 1; frame < out.size(); ++frame) jump = (std::max)(jump, std::fabs(out[frame] - out[frame - 1]));
   CHECK(pads.StolenHeld() == 1 && !pads.Holds(60) && pads.Holds(80) && pads.SoundingVoices() == 8, "a voice taken: %u stolen", pads.StolenHeld());
   CHECK(jump <= 600.0, "taking a voice moves the output by %g at most", jump);
+  // The same key again while its first note still waits for a voice: the waiting note is dropped and
+  // the key takes that voice again, not one more held note (a doubled note, a second note stolen).
+  {
+    sf2::Track again;
+    again.SetProgram(padProgram.get());
+    for (unsigned key = 60; key < 68; ++key) again.NoteOn(key, 127);
+    RenderTrack(again, 1024);
+    again.NoteOn(80, 127);
+    again.NoteOn(80, 127);
+    RenderTrack(again, 1024);
+    CHECK(again.StolenHeld() == 1 && again.Holds(61) && again.Holds(80) && again.SoundingVoices() == 8,
+          "the same key while waiting: %u stolen, 61 %s", again.StolenHeld(), again.Holds(61) ? "held" : "lost");
+  }
   // A key let go before its note started (it waited for a voice) still ends.
   pads.NoteOn(81, 127);
   pads.NoteOff(81);

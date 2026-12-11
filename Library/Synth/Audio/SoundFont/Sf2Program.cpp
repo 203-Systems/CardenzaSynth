@@ -300,8 +300,18 @@ Program::Result Program::Build(File& file, std::size_t position, std::size_t bud
   Zone instrumentGlobal;
   Zone instrumentZone;
   bool hasPresetGlobal = false;
+  // Every zone visited counts, kept or not: zones that never become regions (no sample, ranges that
+  // never meet) would otherwise let a damaged or hostile file walk 65535 preset zones times 65535
+  // instrument zones, card reads that held the loading task for hours. A real preset visits far fewer.
+  constexpr std::uint32_t kMaxZonesVisited = 16 * kMaxRegions;
+  std::uint32_t visited = 0;
   for (std::uint32_t bag = bagFirst; bag < bagEnd; ++bag)
   {
+    if (++visited > kMaxZonesVisited)
+    {
+      result.status = Status::TooLarge;
+      return result;
+    }
     std::uint32_t first = 0;
     std::uint32_t generators = 0;
     result.status = file.BagGenerators(kPbag, bag, first, generators);
@@ -336,6 +346,11 @@ Program::Result Program::Build(File& file, std::size_t position, std::size_t bud
     bool hasInstrumentGlobal = false;
     for (std::uint32_t zone = zoneFirst; zone < zoneEnd; ++zone)
     {
+      if (++visited > kMaxZonesVisited)
+      {
+        result.status = Status::TooLarge;
+        return result;
+      }
       result.status = file.BagGenerators(kIbag, zone, first, generators);
       if (result.status == Status::Ok) result.status = file.ReadZone(kIgen, first, generators, kSampleId, instrumentZone);
       if (result.status != Status::Ok) return result;

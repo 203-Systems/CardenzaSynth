@@ -98,8 +98,9 @@ inline bool SlowRoom(std::size_t bytes, std::size_t reserve, std::size_t fastFlo
 #endif
 }
 
-// For standard containers whose blocks belong in PSRAM. Running out ends the program, as it does for
-// any plain allocation: callers check SlowRoom first where it can happen.
+// For standard containers whose blocks belong in PSRAM. With PSRAM full a block goes to internal RAM
+// instead (as a plain allocation spills the other way); running out of both ends the program, as it
+// does for any plain allocation: callers check SlowRoom first where it can happen.
 template <class T>
 struct SlowAllocator {
   using value_type = T;
@@ -113,6 +114,10 @@ struct SlowAllocator {
   T* allocate(std::size_t count)
   {
     void* block = AllocateSlow(count * sizeof(T));
+#if defined(ESP_PLATFORM)
+    // heap_caps_free (FreeSlow) gives back a block of either heap.
+    if (block == nullptr) block = heap_caps_malloc(count * sizeof(T) != 0 ? count * sizeof(T) : 1, kFastCaps);
+#endif
     if (block == nullptr) std::abort();
     return static_cast<T*>(block);
   }

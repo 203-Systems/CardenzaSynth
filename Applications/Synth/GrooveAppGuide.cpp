@@ -276,6 +276,7 @@ void GrooveApp::ExitGuide()
     groove::ProjectUiSettings ui;
     std::string message;
     if (NewProject(ui, message)) controller_.Restore(ui, "");
+    if (!recoveredProject_.empty()) controller_.ShowRecoveredNotice(recoveredProject_);
     std::printf("Groove: guide ended, the working state did not come back\n");
   }
   sessionChanged_ = false;
@@ -293,7 +294,9 @@ void GrooveApp::GuideSetup(const char* fields, std::size_t length)
     bool any = false;
     while (at < length && fields[at] >= '0' && fields[at] <= '9')
     {
-      value = value * 10 + (fields[at++] - '0');
+      // Bounded: a page sends small numbers, and a long digit string must not overflow.
+      if (value < 100000) value = value * 10 + (fields[at] - '0');
+      ++at;
       any = true;
     }
     if (!any) continue;

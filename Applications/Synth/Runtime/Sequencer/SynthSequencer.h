@@ -368,6 +368,7 @@ public:
     std::array<Page*, kSequencerMaxStepPages> pages_{};
     mutable std::uint16_t populated_ = 0;
     mutable bool populatedKnown_ = true;
+    bool edited_ = false;  // written since ReleaseEmptyPages last looked: a page may have emptied
   };
 
   struct PatternData {
@@ -492,12 +493,18 @@ private:
   std::uint64_t NowMicros() const;
   void SleepUntilMicros(std::uint64_t targetMicros) const;
   std::uint64_t PulsePeriodMicrosLocked() const;
-  void AddPendingMidi(std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
+  // False when the event did not fit. Note-ons stop short of the last kReservedNoteOffs places, so every
+  // note-off of the pulse finds one; a caller whose note-off did not fit keeps the note (it goes out on
+  // the next pulse).
+  static constexpr std::size_t kReservedNoteOffs = 32;
+  bool AddPendingMidi(std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
                       std::size_t& count,
                       std::size_t trackIndex,
                       const midi::MidiPacket& packet) const;
   void EmitPendingMidi(const std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events, std::size_t count) const;
-  bool ScheduleNoteOffLocked(std::size_t trackIndex, std::uint8_t note, std::uint64_t offPulse);
+  // `sounding` (if given) says the track's note was still sounding: the caller ends it before it starts
+  // the note again.
+  bool ScheduleNoteOffLocked(std::size_t trackIndex, std::uint8_t note, std::uint64_t offPulse, bool* sounding = nullptr);
   void CollectDueNoteOffsLocked(std::uint64_t pulse,
                                 std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
                                 std::size_t& count);

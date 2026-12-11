@@ -1,5 +1,6 @@
 #include "Applications/Synth/Runtime/SessionStore.h"
 
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 
@@ -56,7 +57,8 @@ bool SessionStore::Save(const SessionInfo& info, const ProjectData& project)
   if (SaveProjectFileAt(ProjectPath(), project) != ProjectResult::Ok) return false;
   std::string text = "generation=" + std::to_string(info.generation) + "\nname=" + info.name + "\ndirty=" + (info.dirty ? "1" : "0") + "\n";
   if (info.missingSeen != 0) text += "missing.seen=" + std::to_string(info.missingSeen) + "\n";
-  return os::storage::WriteFileAtomic(InfoPath(), text);
+  // The caller reports a failure from the system loop (this runs on the background task too).
+  return os::storage::WriteFileAtomic(InfoPath(), text, false);
 }
 
 bool SessionStore::ReadInfo(SessionInfo& info)
@@ -96,6 +98,35 @@ bool SessionStore::BeginRestore()
   // Not written, it cannot count: the start goes on as if it could.
   (void)os::storage::WriteFileAtomic(TriesPath(), "starts=" + std::to_string(tries + 1) + "\n");
   return true;
+}
+
+bool SessionStore::SetAside(std::string& name)
+{
+  const std::string project = ProjectPath();
+  const bool file = os::storage::Exists(project);
+  const bool backup = os::storage::Exists(project + ".bak");
+  if (!file && !backup) return false;
+  const std::string directory = storage::ProjectDirectory();
+  const std::string session = storage::SessionDirectory();
+  for (int number = 1; number < 1000; ++number)
+  {
+    const std::string candidate = "RECOVERED " + std::to_string(number);
+    const std::string target = os::storage::JoinPath(directory, candidate + ".ccproj");
+    const std::string engines = os::storage::JoinPath(directory, candidate + ".ccx");
+    if (os::storage::Exists(target) || os::storage::Exists(target + ".bak") || os::storage::Exists(engines)) continue;
+    // The file and its backup both (a project reads its backup when the file does not), then the engine
+    // file and what a cut while it was replaced left of it.
+    const auto move = [](const std::string& from, const std::string& to) {
+      return !os::storage::Exists(from) || std::rename(from.c_str(), to.c_str()) == 0;
+    };
+    if (!move(file ? project : project + ".bak", file ? target : target + ".bak")) return false;
+    if (file) (void)move(project + ".bak", target + ".bak");  // the file itself is kept already
+    const std::string sessionEngines = os::storage::JoinPath(session, "autosave.ccx");
+    for (const char* suffix : {"", ".tmp", ".bak"}) (void)move(sessionEngines + suffix, engines + suffix);
+    name = candidate;
+    return true;
+  }
+  return false;
 }
 
 void SessionStore::FinishRestore()

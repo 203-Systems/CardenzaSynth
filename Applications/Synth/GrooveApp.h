@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -140,6 +141,10 @@ private:
   void SendGuideLeds(std::uint32_t now);
   void ReleaseComputerNotes(std::size_t onlyTrack = synth::kSynthTrackCount);
   static void SendComputerMidi(std::uint8_t status, std::size_t track, std::uint8_t data1, std::uint8_t data2);
+  // What the sequencer's clock plays goes to a computer from the UI loop (Tick): the clock never waits
+  // for the USB, whose MIDI line a SysEx answer can hold for up to 50 ms a packet.
+  void QueueComputerMidi(std::uint8_t status, std::size_t track, std::uint8_t data1, std::uint8_t data2);
+  void SendQueuedComputerMidi();
   std::uint32_t NowMs() const;
   void ApplyMix();
   void ApplyMasterFx(const std::array<std::uint8_t, synth::fx::kMasterParamCount>& values);
@@ -237,7 +242,15 @@ private:
   std::array<synth::audio::NoteSet, synth::kSynthTrackCount> orphanNotes_{};
   // Notes a computer plays over USB MIDI and has not let go yet.
   std::array<synth::audio::NoteSet, synth::kSynthTrackCount> computerNotes_{};
+  // The clock's MIDI for the computer (QueueComputerMidi): one producer at a time (the sequencer emits
+  // under its output lock), the UI loop the consumer.
+  static constexpr std::uint32_t kComputerMidiQueue = 512;
+  std::array<std::array<std::uint8_t, 4>, kComputerMidiQueue> computerMidiOut_{};
+  std::atomic<std::uint32_t> computerMidiHead_{0};
+  std::atomic<std::uint32_t> computerMidiTail_{0};
   bool computerConnected_ = false;
+  // The project an autosave this start could not restore was kept as (SessionStore::SetAside).
+  std::string recoveredProject_;
   bool orphanCandidates_ = false;
   std::uint32_t endedOrphanNotes_ = 0;
   std::uint32_t sessionChangedAt_ = 0;

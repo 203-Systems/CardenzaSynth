@@ -159,7 +159,10 @@ keys.select=1
 - Malformed lines are skipped. A repeated key keeps its first position and its last value. A value
   that is not a number or is out of range reads as the caller's default. Unknown keys are written back
   unchanged, so a newer and an older firmware can share a card.
-- A settings file is at most 16 KB. `Settings/system.cfg` holds `protocol=2`.
+- A settings file is at most 16 KB and 256 keys (`kMaxSettingsEntries`: later new keys are ignored).
+  A file over 16 KB is not settings this code wrote: it is neither read nor replaced (the changes stay
+  in RAM until a restart, the log says so once) and it is no card error. `Settings/system.cfg` holds
+  `protocol=2`.
 
 ### File replacement
 
@@ -168,6 +171,23 @@ rename over a file), renames the temporary file into place and removes the backu
 `<file>.bak` when an interrupted replacement left the file itself missing. Projects, preset banks
 and the autosave are replaced the same way. Callers check the result: this keeps a file from being
 cut short in place; it cannot save a failing card or a write cut off inside the card.
+
+What each kind of file does after a power cut in the middle of a replacement:
+
+- A project (`.ccproj`) and its engine file (`.ccx`) are written as a pair: both temporary files
+  first (`.ccx.tmp`, then `.ccproj.tmp`), then the project moves into place, then the engine file
+  (each through its `.bak`), then the backups go. A reader takes the project from `.ccproj`, or from
+  `.ccproj.bak` when the file is missing or does not read; it takes each engine track from the first of
+  `.ccx`, `.ccx.tmp`, `.ccx.bak` whose entry for that track matches the project's fallback (the hash
+  below), so a cut anywhere leaves the old pair or the new one, never a project with another one's
+  engine tracks.
+- A sample (`Samples/*.wav`): a `.wav.bak` without its file is put back as the file when the sample is
+  read or written again; beside its file it is what a finished replacement left, and goes.
+- A user preset bank: read entry by entry (the table of the groovebox's files, below); a bank some entries of which were left
+  out is kept once as `user.ccpreset.old` beside the new one when a save rewrites it.
+- A rename that only changes a project name's case goes through `<new>.ccproj.ren` (FAT ignores case);
+  listing the projects puts a `.ren` left by a power cut back under its name. A rename moves the
+  engine file too, or puts the project back under its old name.
 
 ## 3. The card, and a start without one
 
@@ -265,7 +285,7 @@ wrong.
 | What | Where |
 |---|---|
 | projects `<name>.ccproj` | `Projects/` |
-| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Plaits,Wave,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file) |
+| user preset banks `user.ccpreset` | `Presets/{DX7,Juno,Sampler,Drums,Plaits,Wave,Chop,SoundFont}/` (a SoundFont user preset keeps the patch's bank and program and the TONE values, not the file). Read entry by entry: a parameter this firmware does not have is left out and a value past its range clamped (a bank a newer firmware wrote), an entry that cannot be used (its base sound gone, a bad name) is left out and the rest read; the first save after that keeps the bank as it was in `user.ccpreset.old` |
 | samples (WAV) | `Samples/` |
 | SoundFont files (`.sf2`) for SoundFont tracks | `SoundFonts/` (created with the layout, filled by the user; listed and opened with `synth::ListSoundFonts`, `synth::OpenSoundFont`, the folder from `synth::storage::SoundFontDirectory`) |
 | app preferences (SELECT, the recording gain `rec.gain`: 0-24 dB, default 12, applied by the device as the microphone is read) | `Settings/synth.cfg` |
@@ -317,13 +337,20 @@ replaced atomically, so a cut between them leaves the new project under the name
   start the wait over: the changes are due 60 s after the first of them, however many writes failed.
   A card that went out is looked for while the changes wait, when nothing plays.
 - At the start `Setup()` restores it, with its name and unsaved state. `restoring.txt` counts the
-  starts begun with it and not finished: at 3 it is skipped once and the count goes, so an autosave
-  cannot keep crashing the start. One that does not read makes a clean start. A sample or SoundFont
-  file it names that is not there is kept as a name (MISSING FILES, above) and loaded when the card is
-  mounted again. A sound this firmware no longer knows starts from the engine's first preset.
+  starts begun with it and not finished: at 3 it is not restored and the count goes, so an autosave
+  cannot keep crashing the start. An autosave that is not restored (that one, or one that does not
+  read) is never lost: it moves to `Projects/RECOVERED <n>.ccproj` (the first free number, with its
+  engine file), the start is a clean one and the screen says `AUTOSAVE NOT OPENED`, `KEPT AS
+  RECOVERED <n>` (the log `Groove: autosave not restored (...): kept as project RECOVERED <n>`). A
+  sample or SoundFont file it names that is not there is kept as a name (MISSING FILES, above) and
+  loaded when the card is mounted again. Of a sound a newer firmware wrote, a parameter this one does
+  not have is left out and a value past its range is clamped, the rest comes back; a sound this
+  firmware cannot take at all starts from the engine's first preset.
 - Room: two projects do not always fit in RAM side by side. A load or NEW that does not fit first
   writes the autosave and lets go of the current patterns, and brings them back from it when it still
-  fails; without a card (or during a lesson) it says `NO MEMORY` instead.
+  fails (patterns that do not come back are kept as `Projects/RECOVERED <n>`, `PATTERNS NOT BACK` on
+  the screen, before the next autosave could write over them); without a card (or during a lesson) it
+  says `NO MEMORY` instead.
 - The guide (a lesson page driving the device, Applications/Synth/GrooveAppGuide.cpp) writes it before it starts,
   writes nothing while its practice project runs, and restores it when it ends. Without a card the
   guide does not start.

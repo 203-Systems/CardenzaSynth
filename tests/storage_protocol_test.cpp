@@ -129,6 +129,17 @@ void TestSettingsFormat()
   const std::string text = FormatSettings(entries, "line one\nline two");
   assert(text == "# line one\n# line two\nkeys.scale=4\nfuture.key=kept as is\nempty=\nurl=http://x/#anchor\n");
   assert(ParseSettings(text) == entries);
+  // A file that grew without bound keeps its first kMaxSettingsEntries keys (a known key still
+  // takes its last value).
+  {
+    std::string many;
+    for (int index = 0; index < 300; ++index) many += "k" + std::to_string(index) + "=" + std::to_string(index) + "\n";
+    many += "k0=last\n";
+    std::size_t rejected = 0;
+    const auto capped = ParseSettings(many, &rejected);
+    assert(capped.size() == kMaxSettingsEntries && rejected == 300 - kMaxSettingsEntries);
+    assert(capped.front().second == "last" && capped.back().first == "k" + std::to_string(kMaxSettingsEntries - 1));
+  }
   assert(IsValidSettingsKey("arp.latch") && !IsValidSettingsKey("Arp") && !IsValidSettingsKey(".x") &&
          !IsValidSettingsKey(std::string(kMaxSettingsKey + 1, 'a')));
   assert(IsValidSettingsValue("Cardenza/Synth") && !IsValidSettingsValue(" x") && !IsValidSettingsValue("a\nb") &&

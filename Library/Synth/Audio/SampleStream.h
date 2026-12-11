@@ -60,8 +60,11 @@ public:
     return cursor.last;
   }
   // Render thread, once per audio block: where notes start and where each voice is (null: nowhere).
+  // `reach` is the farthest frame the voice can get to before it is published again (a voice pitched
+  // far up crosses more than one block a render block): every block up to it is kept, since the voice
+  // takes a cached block it comes to without asking again.
   void PublishStart(std::size_t frame) const;
-  static void PublishReader(std::size_t reader, const SampleStream* stream, std::size_t frame);
+  static void PublishReader(std::size_t reader, const SampleStream* stream, std::size_t frame, std::size_t reach = 0);
 
   // Reads frames right now, for a waveform or a copy; false when the card fails.
   bool ReadFrames(std::size_t frame, std::int16_t* destination, std::size_t count) const;
@@ -81,7 +84,8 @@ void RetrySampleStreams();
 bool SampleStreamsReading();
 
 // While it lives the file is not open for streaming and no stream reads it, so it can be renamed,
-// replaced or deleted (FAT refuses that for an open file).
+// replaced or deleted. FatFs does not refuse that for an open file in this firmware (no file lock,
+// CONFIG_FATFS_FS_LOCK=0): a stream reading on would read clusters that may be another file's by then.
 class SampleFileGuard {
 public:
   explicit SampleFileGuard(const std::string& path);

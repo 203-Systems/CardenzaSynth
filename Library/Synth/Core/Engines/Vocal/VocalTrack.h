@@ -30,14 +30,17 @@ inline constexpr std::uint32_t kFadeFrames = 256;
 
 class Track {
 public:
-  // Another singer: every voice stops (they point into the pack).
-  void SetPack(PackRef pack)
+  // Another singer: every voice stops (they point into the pack). The pack before is handed back, for
+  // the caller to let go of where freeing it is allowed (the runtime's render thread hands it on).
+  PackRef SetPack(PackRef pack)
   {
     for (Voice& voice : voices_) voice.Stop();
     heldCount_ = 0;
+    PackRef before = std::move(pack_);
     pack_ = std::move(pack);
     keyWord_ = -1;
     singing_ = -1;
+    return before;
   }
   const Pack* CurrentPack() const { return pack_.get(); }
 
@@ -52,7 +55,12 @@ public:
     else if (id == "vib.depth") settings_.vibratoDepth = VibratoSemitones(value);
     else if (id == "vib.rate") settings_.vibratoStep = VibratoHz(value) * static_cast<float>(kControlFrames) / kVoiceSampleRate;
     else if (id == "vib.delay") settings_.vibratoDelayFrames = Frames(VibratoDelayMs(value));
-    else if (id == "voice.mode") poly_ = value != 0;
+    else if (id == "voice.mode")
+    {
+      poly_ = value != 0;
+      // MONO holds one voice: a chord held when it comes keeps its first voice, the others ring out.
+      if (!poly_) ReleaseHeldVoicesBut(HeldVoice());
+    }
     else if (id == "voice.tune")
     {
       settings_.transpose = std::clamp(value, -24, 24);
@@ -96,7 +104,12 @@ public:
   void NoteOn(std::uint8_t note, float velocity)
   {
     if (!pack_ || IsWordKey(note)) return;
-    (void)RemoveHeld(note);
+    // The same key struck again while it still sounds (a long step's note meeting the next one of the
+    // same pitch, the hands on a note the sequencer holds): its voice lets go first, as an AMY track's
+    // does, or two voices would hold one key and its one note-off would release only one of them.
+    if (RemoveHeld(note))
+      for (Voice& voice : voices_)
+        if (voice.Held() && voice.Note() == note) voice.Release(settings_);
     const bool joins = heldCount_ > 0;
     PushHeld(note, velocity);
     if (joins)
@@ -115,6 +128,8 @@ public:
       }
       // The word ended by itself (it has no part that holds) with its key still down: a new one.
     }
+    // MONO holds one voice at a time: whatever still holds (a word that ended by itself) lets go.
+    if (!poly_) ReleaseHeldVoicesBut(nullptr);
     // The word its key said, or the track's own.
     const int word = keyWord_ >= 0 ? keyWord_ : word_;
     keyWord_ = -1;
@@ -133,10 +148,22 @@ public:
         if (voice.Held() && voice.Note() == note) voice.Release(settings_);
       return;
     }
+    // The last key up: nothing of the track holds any more.
+    if (heldCount_ == 0)
+    {
+      ReleaseHeldVoicesBut(nullptr);
+      return;
+    }
     Voice* voice = HeldVoice();
     if (voice == nullptr || voice->Note() != note) return;  // an earlier key of the slur: nothing changes
-    if (heldCount_ > 0) voice->Tie(held_[heldCount_ - 1].note, settings_);  // back to the key still down
-    else voice->Release(settings_);
+    voice->Tie(held_[heldCount_ - 1].note, settings_);  // back to the key still down
+  }
+
+  // Every held voice but `keep` (null: all of them) lets go.
+  void ReleaseHeldVoicesBut(const Voice* keep)
+  {
+    for (Voice& voice : voices_)
+      if (&voice != keep && voice.Held()) voice.Release(settings_);
   }
 
   void AllNotesOff()
