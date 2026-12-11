@@ -794,6 +794,19 @@ void SendBuses::RestartReverb()
   reverbQuietFrames_ = 0;
 }
 
+void SendBuses::Clear()
+{
+  for (auto& chunk : delayChunks_)
+    if (chunk) std::fill_n(chunk.get(), kDelayChunkFrames, std::int16_t{0});
+  if (reverbMemory_) std::fill_n(reverbMemory_.get(), kReverbMemoryFrames, std::int16_t{0});
+  RestartDelay();
+  RestartReverb();
+  returns_.fill(0.0f);
+  returnsRight_.fill(0.0f);
+  delayActivity_ = reverbActivity_ = 0;
+  delayPeak_ = reverbPeak_ = 0.0f;
+}
+
 void SendBuses::UpdateDelay(const SendBusSettings& settings)
 {
   // A whole number of ticks (within 45 us of the synced time): at rest the read head then sits on

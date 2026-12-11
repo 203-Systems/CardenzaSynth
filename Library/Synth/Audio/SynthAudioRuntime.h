@@ -60,6 +60,9 @@ void SetLineInput(LineInput input);
 bool ShedVoice();
 // Voices stopped so far because rendering fell behind anyway (0 in normal use).
 std::uint32_t ShedVoiceCount();
+// Blocks whose mix held an infinity or a NaN (silenced at the limiter, the effects' state cleared;
+// 0 in normal use: a count above it is a bug in a voice or an effect).
+std::uint32_t NonFiniteBlockCount();
 // Voices faded out so far to keep the next block within the render budget (on the board: let-go tails
 // when many pile up; 0 on hosts).
 std::uint32_t FadedVoiceCount();

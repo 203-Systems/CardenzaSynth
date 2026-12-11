@@ -759,6 +759,9 @@ void GrooveApp::EndOrphanNotes(std::uint32_t now)
   const std::uint32_t shed = synth::audio::ShedVoiceCount();
   if (shed != loggedShedVoices_) printf("Groove: too much to render: %u voices shed so far\n", static_cast<unsigned>(shed));
   loggedShedVoices_ = shed;
+  const std::uint32_t nonFinite = synth::audio::NonFiniteBlockCount();
+  if (nonFinite != loggedNonFiniteBlocks_) printf("Groove: non-finite audio silenced: %u blocks so far\n", static_cast<unsigned>(nonFinite));
+  loggedNonFiniteBlocks_ = nonFinite;
   const bool confirming = orphanCandidates_;
   orphanCandidates_ = false;
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)

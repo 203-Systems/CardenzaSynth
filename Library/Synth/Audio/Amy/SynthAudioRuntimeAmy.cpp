@@ -406,6 +406,10 @@ enum class PendingEventType {
   SetMasterFx,
 };
 
+// The engine index of an event no track owns (the master bus): DrainPendingEvents keeps a track's events
+// waiting behind its heavy one or its patch swap by this index, and no track has this one.
+constexpr std::size_t kGlobalEventIndex = 31;
+
 struct PendingEvent {
   PendingEventType type = PendingEventType::EnsureEngine;
   std::size_t engineIndex = 0;
@@ -521,15 +525,12 @@ std::atomic<float> g_outputPeak{0.0f};
 // Memory is allocated on the render thread when a setting first needs it and is then kept:
 // FxCore (~6 KB) on first use, 1 KB per track with effects, 1 KB per chorus, 16 KB for the delay
 // line on the first delay send, 8.75 KB for the reverb on the first reverb send.
-#if defined(ESP_PLATFORM)
-constexpr float kAmyOutputShift = 0.5f;  // amy_fill_buffer drops one bit on ESP32.
-#else
-constexpr float kAmyOutputShift = 1.0f;
-#endif
 // One channel of AMY's interleaved output to the float mix, the same level on every platform. A centred
 // voice leaves AMY at its centre pan gain on both channels, so each channel of the stereo mix holds what
-// the mono mix ((L + R) / 2) held before the output went stereo.
-constexpr float kAmyChannelToMix = 1.0f / 32768.0f / kAmyOutputShift;
+// the mono mix ((L + R) / 2) held before the output went stereo. (amy_fill_buffer halved its output on
+// the ESP32 until upstream 39eb9bd7, which came with 1.2.208 on 2026-11-05; the factor that made up for
+// it stayed until 0.3.0 and put AMY's dry tracks 6 dB above everything else on the board.)
+constexpr float kAmyChannelToMix = 1.0f / 32768.0f;
 static_assert(kAmyFramesPerBlock <= fx::dsp::kMaxBlockFrames, "effects process whole AMY blocks");
 
 // Track pan: 0 hard left, 64 the centre, 128 hard right (AMY's 0..1 pan times 128). Its law is AMY's
@@ -544,12 +545,14 @@ struct PanGains {
   float right = 1.0f;
 };
 
+// AMY's own square root (an approximation: +2.6 dB at a hard pan where the exact law gives +3.0), so a
+// track pans the same with an insert on as AMY pans its voices without one.
 PanGains PanGainsFor(float pan)
 {
   if (pan == 0.5f) return {};
-  constexpr float kInverseCentre = 1.41421356f;  // 1 / sqrt(0.5)
   pan = std::clamp(pan, 0.0f, 1.0f);
-  return {std::sqrt(1.0f - pan) * kInverseCentre, std::sqrt(pan) * kInverseCentre};
+  const float inverseCentre = 1.0f / amy_embed::dsps_sqrtf_f32_ansi(0.5f);
+  return {amy_embed::dsps_sqrtf_f32_ansi(1.0f - pan) * inverseCentre, amy_embed::dsps_sqrtf_f32_ansi(pan) * inverseCentre};
 }
 
 struct TrackFxParams {
@@ -620,6 +623,11 @@ FxState g_fx;
 // Render hook plan for the AMY block being rendered (all null outside the effects path).
 std::array<FxHookTrack, kSynthTrackCount> g_fxHook{};
 float g_outputGain = kOutputGain;  // The limiter's current gain.
+// A mix sample above this (some 140 dB over full scale) or not a number is no sound: LimitOutputNoLock
+// silences it and asks for the effects' state to be cleared (g_clearEffectsState, render thread only).
+constexpr float kNonFiniteMixLevel = 1.0e7f;
+std::atomic<std::uint32_t> g_nonFiniteBlocks{0};
+bool g_clearEffectsState = false;
 float g_fxVoiceScale = 0.0f;  // AMY voice sample (S8.23) to mix units, for the block being rendered.
 
 template <std::size_t... Index>
@@ -2122,7 +2130,7 @@ void RenderPlaitsVoicesNoLock(EngineState& engine, float* voices, std::size_t fr
 // here, since a patch is a block for each of its samples. One producer at a time (whoever holds the
 // render lock), one consumer (the UI thread); the indices are 32-bit, the slots written by one side
 // only between them. When it is full, the patch is let go here after all.
-constexpr std::uint32_t kLetGoPrograms = 16;
+constexpr std::uint32_t kLetGoPrograms = 32;
 std::array<std::shared_ptr<const sf2::Program>, kLetGoPrograms> g_letGoPrograms;
 std::atomic<std::uint32_t> g_letGoHead{0};
 std::atomic<std::uint32_t> g_letGoTail{0};
@@ -2620,6 +2628,16 @@ void QueuePendingEvent(PendingEvent event)
 
 void ApplyPendingEvent(const PendingEvent& event)
 {
+  // The master bus belongs to no track (kGlobalEventIndex).
+  if (event.type == PendingEventType::SetMasterFx)
+  {
+    if (event.note < fx::kMasterParamCount)
+    {
+      g_fx.master[event.note] = event.value;
+      g_fx.dirty = true;
+    }
+    return;
+  }
   if (event.engineIndex >= g_engines.size())
   {
     return;
@@ -3024,12 +3042,7 @@ void ApplyPendingEvent(const PendingEvent& event)
       // Applied by the ramps in StepAmyTrackGainsNoLock and the sampler mix.
       g_trackMix[event.engineIndex].pan = static_cast<float>(event.value) / static_cast<float>(kTrackPanRight);
       break;
-    case PendingEventType::SetMasterFx:
-      if (event.note < fx::kMasterParamCount)
-      {
-        g_fx.master[event.note] = event.value;
-        g_fx.dirty = true;
-      }
+    case PendingEventType::SetMasterFx:  // applied above
       break;
   }
 }
@@ -3107,6 +3120,12 @@ bool HeavyEvent(const PendingEvent& event)
 // others go on, in their order).
 bool DrainPendingEvents(std::int64_t budgetMicros = std::numeric_limits<std::int64_t>::max(), bool heavyAllowed = true)
 {
+  // A patch that waited for its voices to fade when the output began to hold takes over now: while
+  // it holds no block renders that could fade them, and the track's events (the next project's among
+  // them) would wait until it ends.
+  if (g_outputHeld.load(std::memory_order_acquire))
+    for (auto& engine : g_engines)
+      if (engine.soundFont && engine.soundFont->swapPending) SwapSoundFontProgramNoLock(*engine.soundFont, true);
   if (g_pendingEventCount.load(std::memory_order_relaxed) == 0)
   {
     // Nothing queued: nothing waits either.
@@ -3782,16 +3801,21 @@ int VoiceFadeVictimNoLock()
   // The candidates are this block's runs (every sounding voice starts one, PlanVoiceRunsNoLock): at
   // most a voice each, not every oscillator. Ranked in single precision and integers: the chip has no
   // double-precision hardware, and this runs once for every voice faded in a block already too heavy.
-  std::array<int, kSynthTrackCount> sounding{};
-  std::array<float, kSynthTrackCount> cost{};
+  // A voice no track owns (g_amyOscTrack 0) counts as a track of its own, the one that gives way first:
+  // it would otherwise have been taken for track 4's and faded one of its notes in its place.
+  constexpr std::size_t kNoTrack = kSynthTrackCount;
+  const auto trackOf = [](std::uint16_t osc) -> std::size_t { return g_amyOscTrack[osc] == 0 ? kNoTrack : (g_amyOscTrack[osc] - 1u) % kSynthTrackCount; };
+  std::array<int, kSynthTrackCount + 1> sounding{};
+  std::array<float, kSynthTrackCount + 1> cost{};
   for (std::size_t index = 0; index < g_voiceRunCount; ++index)
   {
     const VoiceRun& run = g_voiceRuns[index];
     if (run.from >= g_amyOscTrack.size() || !VoiceSounding(run.from)) continue;
-    const std::size_t track = (g_amyOscTrack[run.from] - 1u) % kSynthTrackCount;
+    const std::size_t track = trackOf(run.from);
     ++sounding[track];
     cost[track] += g_runCostMicros[run.kind];
   }
+  sounding[kNoTrack] = sounding[kNoTrack] > 0 ? std::numeric_limits<int>::max() : 0;
   using Rank = std::tuple<int, int, float, int, float, std::int64_t>;
   int victim = -1;
   Rank victimRank{};
@@ -3800,10 +3824,10 @@ int VoiceFadeVictimNoLock()
     const std::uint16_t osc = g_voiceRuns[index].from;
     if (osc >= g_amyOscTrack.size() || !VoiceSounding(osc)) continue;
     const auto* voice = amy_embed::synth[osc];
-    const std::size_t track = (g_amyOscTrack[osc] - 1u) % kSynthTrackCount;
-    const bool drums = g_engines[track].kind == SynthEngineKind::Drums;
+    const std::size_t track = trackOf(osc);
+    const bool drums = track < kSynthTrackCount && g_engines[track].kind == SynthEngineKind::Drums;
     const bool released = VoiceReleased(voice);
-    const float level = static_cast<float>(g_voicePeak[osc]) * EffectiveTrackGain(g_trackMix[track]);
+    const float level = static_cast<float>(g_voicePeak[osc]) * (track < kSynthTrackCount ? EffectiveTrackGain(g_trackMix[track]) : 1.0f);
     const Rank rank{sounding[track], drums ? 0 : 1, cost[track], released ? 1 : 0, -level,
                     -static_cast<std::int64_t>(released ? voice->note_off_clock : voice->note_on_clock)};
     if (victim >= 0 && rank <= victimRank) continue;
@@ -4284,21 +4308,47 @@ SYNTH_FX_HOT void LimitOutputNoLock(StereoMix mix, std::int16_t* out, std::size_
   float gain = g_outputGain;
   const float wouldClip = kOutputCeiling / gain;
   float peak = 0.0f;
+  float sum = 0.0f;  // an infinity or a NaN anywhere in the block makes it one too: no branch per frame
   std::size_t firstOver = frames;
   for (std::size_t offset = 0; offset < frames; ++offset)
   {
     const float level = (std::max)(std::fabs(mix.left[offset]), std::fabs(mix.right[offset]));
+    sum += level;
     if (level > peak)
     {
       peak = level;
       if (level > wouldClip && firstOver == frames) firstOver = offset;
     }
   }
+  if (!(sum <= kNonFiniteMixLevel)) [[unlikely]]
+  {
+    // A NaN would pass the peak (no compare is true for it) and come out at full scale; an infinity
+    // would pin the gain at 0. Such samples are silence, and the effects' feedback paths are cleared
+    // before the next block (they would keep the NaN going round).
+    peak = 0.0f;
+    firstOver = frames;
+    for (std::size_t offset = 0; offset < frames; ++offset)
+    {
+      for (float* side : {mix.left + offset, mix.right + offset})
+        if (!(std::fabs(*side) <= kNonFiniteMixLevel)) *side = 0.0f;
+      const float level = (std::max)(std::fabs(mix.left[offset]), std::fabs(mix.right[offset]));
+      if (level > peak)
+      {
+        peak = level;
+        if (level > wouldClip && firstOver == frames) firstOver = offset;
+      }
+    }
+    g_nonFiniteBlocks.fetch_add(1, std::memory_order_relaxed);
+    g_clearEffectsState = true;
+  }
   // Silent even at full gain: the rider and the limiter are back where they rest, which nobody hears.
   const bool silent = peak * kOutputGain < kRiderSilence;
   if (silent) g_levelRider = 1.0f;
   const float target = kOutputGain * g_levelRider;
-  float next = silent ? kOutputGain : (std::min)(target, gain + gain * kLimiterReleasePerFrame * static_cast<float>(frames));
+  // The release grows with the gain, from at least 60 dB down: a gain a huge spike took to nearly 0 comes
+  // back within seconds instead of never.
+  const float releaseBase = (std::max)(gain, kOutputGain * 0.001f);
+  float next = silent ? kOutputGain : (std::min)(target, gain + releaseBase * kLimiterReleasePerFrame * static_cast<float>(frames));
   if (peak * next > kOutputCeiling)
   {
     next = kOutputCeiling / peak;
@@ -4354,9 +4404,23 @@ SYNTH_FX_HOT void WriteOutputNoLock(StereoMix mix, std::int16_t* out, std::size_
   LimitOutputNoLock(mix, out, frames);
 }
 
+// After a non-finite sample reached the limiter: every feedback path of the effects starts again from
+// silence (the memory stays), so a NaN cannot go round for ever.
+void ClearEffectsStateIfAskedNoLock()
+{
+  if (!g_clearEffectsState) return;
+  g_clearEffectsState = false;
+  if (!g_fx.core) return;
+  FxCore& core = *g_fx.core;
+  for (auto& inserts : core.inserts) inserts.Reset();
+  core.buses.Clear();
+  core.master = fx::dsp::MasterChain{};
+}
+
 void RenderFxFramesNoLock(std::int16_t* destination, std::size_t frameCount, bool hasAmyEngines)
 {
   FxCore& core = *g_fx.core;
+  ClearEffectsStateIfAskedNoLock();
   std::array<float, kSynthTrackCount> samplerTargets{};
   for (std::size_t index = 0; index < g_engines.size(); ++index)
   {
@@ -4430,6 +4494,7 @@ void RenderFxFramesNoLock(std::int16_t* destination, std::size_t frameCount, boo
 // voices keep running silently, so held notes resume on unmute.
 SYNTH_FX_HOT void RenderDryFramesNoLock(std::int16_t* destination, std::size_t frameCount, bool hasAmyEngines, bool hasActiveSamplerVoices)
 {
+  ClearEffectsStateIfAskedNoLock();
   std::array<float, kSynthTrackCount> samplerTargets{};
   if (hasActiveSamplerVoices)
     for (std::size_t index = 0; index < g_engines.size(); ++index) samplerTargets[index] = EffectiveTrackGain(g_trackMix[index]);
@@ -4785,6 +4850,7 @@ void SetMasterFx(fx::MasterParam param, int value)
   value = std::clamp(value, fx::kMasterParams[index].minValue, fx::kMasterParams[index].maxValue);
   PendingEvent event;
   event.type = PendingEventType::SetMasterFx;
+  event.engineIndex = kGlobalEventIndex;  // never waits behind a track's heavy event or patch swap
   event.note = static_cast<std::uint8_t>(index);
   event.value = value;
   // Publish and queue under one lock, so concurrent setters cannot reorder the two.
@@ -5162,6 +5228,11 @@ bool ShedVoice()
 std::uint32_t ShedVoiceCount()
 {
   return g_shedVoices.load(std::memory_order_relaxed);
+}
+
+std::uint32_t NonFiniteBlockCount()
+{
+  return g_nonFiniteBlocks.load(std::memory_order_relaxed);
 }
 
 std::uint32_t FadedVoiceCount()

@@ -41,6 +41,7 @@ public:
   void HandleMatrixKeyEvent(std::size_t row, std::size_t column, bool pressed) override;
   std::uint32_t EndedOrphanNotes() const { return endedOrphanNotes_; }
   std::uint32_t loggedShedVoices_ = 0;
+  std::uint32_t loggedNonFiniteBlocks_ = 0;
 
   // Tests replace the wall clock to make hold and repeat timing deterministic.
   // The app's clock (tests give theirs); the sampler's previews follow it too.

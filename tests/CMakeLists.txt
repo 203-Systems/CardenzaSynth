@@ -154,6 +154,14 @@ if(CARDENZA_GROOVE_UI)
   # A new device's first start: the demo project (LOFI RAIN) opens, plays, and is copied to the card once.
   add_test(NAME CardenzaFirstRunTests COMMAND CardenzaAppLifecycleTests --first-run)
   list(APPEND cardenza_ui_tests CardenzaAppLifecycleTests)
+  # Every file format the card hands the firmware, mutated: projects and engine files (parsed, then
+  # loaded into the running groovebox and played), SoundFonts, voice packs and samples. The quick
+  # deterministic pass; `CardenzaFormatFuzzTests --iterations N --seed S` runs longer.
+  add_executable(CardenzaFormatFuzzTests format_fuzz_test.cpp)
+  target_link_libraries(CardenzaFormatFuzzTests PRIVATE CardenzaSystem CardenzaSimDevice)
+  target_compile_definitions(CardenzaFormatFuzzTests PRIVATE CARDENZA_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+  add_test(NAME CardenzaFormatFuzzTests COMMAND CardenzaFormatFuzzTests)
+  list(APPEND cardenza_ui_tests CardenzaFormatFuzzTests)
 endif()
 
 add_executable(CardenzaLedTests led_feedback_test.cpp)
