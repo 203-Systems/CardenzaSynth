@@ -543,7 +543,7 @@ const char* ModalHint(const Controller& controller, const Modal& modal)
     case ModalKind::SampleBrowser: return "ENTER LOAD  FN+F SEARCH  FN+ENTER EDIT";
     case ModalKind::SampleOptions: return "ENTER CHOOSE   ESC BACK";
     case ModalKind::VoiceBrowser: return "ENTER SINGS AS   ESC BACK";
-    case ModalKind::EnginePicker: return "GRID OR SUB ADD   ENTER SWITCH";
+    case ModalKind::EnginePicker: return "GRID OR ADD/SUB   ENTER SWITCH";
     case ModalKind::Menu: return "GRID RUNS   FN OR ESC CLOSES";
     case ModalKind::Record: return "+- BAR  OK NEW PATTERN  FN+OK MERGE";
     case ModalKind::SampleRecord:

@@ -1268,7 +1268,9 @@ void DrawGraphic(Gfx& g, const Controller& controller, Animator& animator, const
       const int first = graph.width / 5;  // the first note
       const int slide = poly ? 0 : static_cast<int>(glide * static_cast<float>(graph.width) * 0.22f);
       const int vibrato = first + slide + 6 + static_cast<int>(delay * static_cast<float>(graph.width) * 0.3f);
-      const Color line = activity > 0.02f ? TrackColor(track) : kInk;
+      // Live in TAB cyan as every graph of a sounding track (the scope, the LFO, the envelopes' play head);
+      // the word sung above keeps the track's colour, as the word table's sung pad does.
+      const Color line = activity > 0.02f ? kTab : kInk;
       g.DottedHLine(graph.x, low, graph.width, kFaint, 3);
       g.DottedHLine(graph.x, high, graph.width, kFaint, 3);
       g.HLine(graph.x, low, first, line);
@@ -2626,6 +2628,10 @@ void FxScene(Gfx& g, const Controller& controller, Animator& animator)
 
 }  // namespace
 
+// A menu tile's text starts 3 pixels in and may run to 4 from its right edge: eight characters fit
+// (the singer BUILT-IN was cut to BUILT-.), the last glyph's ink a pixel clear of the outline.
+constexpr int kMenuTextRight = 4;
+
 void MenuContent(Gfx& g, const Controller& controller, Animator& animator, float t)
 {
   // One tile per item, on the GRID key that runs it: the name, what it acts on (or its state), and
@@ -2661,8 +2667,8 @@ void MenuContent(Gfx& g, const Controller& controller, Animator& animator, float
         keyWidth = Gfx::Measure(item.key) + 3;
         g.Text(tile.x + tile.width - keyWidth, tile.y + 2, item.key, ink);
       }
-      g.TextFit(tile.x + 3, tile.y + 2, tile.width - 5 - keyWidth, item.label, ink);
-      g.TextFit(tile.x + 3, tile.y + 13, tile.width - 5, item.detail, ink);
+      g.TextFit(tile.x + 3, tile.y + 2, tile.width - kMenuTextRight - keyWidth, item.label, ink);
+      g.TextFit(tile.x + 3, tile.y + 13, tile.width - kMenuTextRight, item.detail, ink);
       continue;
     }
     if (item.on) g.Fill(tile, kInk);
@@ -2683,8 +2689,8 @@ void MenuContent(Gfx& g, const Controller& controller, Animator& animator, float
       keyWidth = Gfx::Measure(item.key) + 3;
       g.Text(tile.x + tile.width - keyWidth, tile.y + 2, item.key, item.on ? kBlack : usable ? kFn : kShade);
     }
-    g.TextFit(tile.x + 3, tile.y + 2, tile.width - 5 - keyWidth, item.label, ink);
-    g.TextFit(tile.x + 3, tile.y + 13, tile.width - 5, item.detail, item.on ? kBlack : usable ? kDim : kShade);
+    g.TextFit(tile.x + 3, tile.y + 2, tile.width - kMenuTextRight - keyWidth, item.label, ink);
+    g.TextFit(tile.x + 3, tile.y + 13, tile.width - kMenuTextRight, item.detail, item.on ? kBlack : usable ? kDim : kShade);
   }
 }
 
