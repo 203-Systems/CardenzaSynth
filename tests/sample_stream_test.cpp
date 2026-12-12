@@ -77,6 +77,35 @@ int main()
     StreamCursor start;
     assert(ReadWhenReady(*stream, start, 30 * kStreamBlockFrames) == Expected(30 * kStreamBlockFrames));
 
+    // A voice pitched far up reaches several blocks a render block, and reads a block it finds cached
+    // through a pointer without asking again: the blocks up to its published reach are not taken for
+    // other frames while the cache has anything else to give.
+    {
+      const auto cached = [&](std::size_t block) {
+        StreamCursor probe;
+        (void)stream->Read(probe, block * kStreamBlockFrames);
+        return probe.block != nullptr;
+      };
+      const auto waitCached = [&](std::size_t block) {
+        for (int attempt = 0; attempt < 2000 && !cached(block); ++attempt) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return cached(block);
+      };
+      // Blocks 12-14 come in first, then 20 and 21: 12-14 are the oldest the cache holds.
+      SampleStream::PublishReader(0, stream.get(), 12 * kStreamBlockFrames);
+      SampleStream::PublishReader(1, stream.get(), 13 * kStreamBlockFrames);
+      assert(waitCached(12) && waitCached(13) && waitCached(14));
+      SampleStream::PublishReader(1, nullptr, 0);
+      SampleStream::PublishReader(0, stream.get(), 20 * kStreamBlockFrames);
+      assert(waitCached(20) && waitCached(21));
+      // The voice is at block 10 now and can get to 14 before it is published again: 10 and 11 come
+      // in, and 12-14, the oldest, stay.
+      SampleStream::PublishReader(0, stream.get(), 10 * kStreamBlockFrames, 14 * kStreamBlockFrames + 5);
+      assert(waitCached(10) && waitCached(11));
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      for (std::size_t block = 12; block <= 14; ++block) assert(cached(block));
+      SampleStream::PublishReader(0, nullptr, 0);
+    }
+
     // Direct reads for waveforms and copies.
     std::vector<std::int16_t> direct(600);
     assert(stream->ReadFrames(2000, direct.data(), direct.size()) && direct[599] == Expected(2599));

@@ -93,6 +93,9 @@ if(DEFINED COMPONENT_DIR)
     )
     if(CARDENZA_STRESS_TEST)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE CARDENZA_STRESS_TEST=1)
+        # The test's own code for size: it measures nothing of itself, and its image has to fit the app slot
+        # a Launcher gives this firmware (the test board's was 2.44 MB on 2026-12-11, 21 KB short of it).
+        set_source_files_properties(${CARDENZA_ROOT}/Applications/Synth/StressTest.cpp PROPERTIES COMPILE_OPTIONS -Os)
         if(CARDENZA_STRESS_ONLY)
             target_compile_definitions(${COMPONENT_LIB} PRIVATE "CARDENZA_STRESS_ONLY=\"${CARDENZA_STRESS_ONLY}\"")
         endif()

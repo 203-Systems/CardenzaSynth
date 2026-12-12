@@ -189,7 +189,7 @@ struct SynthSequencer::StepStore::Page {
 };
 
 SynthSequencer::StepStore::StepStore(const StepStore& other)
-    : pages_(other.pages_), populated_(other.populated_), populatedKnown_(other.populatedKnown_)
+    : pages_(other.pages_), populated_(other.populated_), populatedKnown_(other.populatedKnown_), edited_(other.edited_)
 {
   for (Page* page : pages_)
     if (page != nullptr) page->owners.fetch_add(1, std::memory_order_relaxed);
@@ -204,6 +204,7 @@ SynthSequencer::StepStore& SynthSequencer::StepStore::operator=(const StepStore&
   pages_ = other.pages_;
   populated_ = other.populated_;
   populatedKnown_ = other.populatedKnown_;
+  edited_ = other.edited_;
   return *this;
 }
 
@@ -254,6 +255,7 @@ SynthSequencer::StepData* SynthSequencer::StepStore::TryEdit(std::size_t step)
     page = copy;
   }
   populatedKnown_ = false;
+  edited_ = true;
   return &page->steps[step % kSequencerStepCount];
 }
 
@@ -286,7 +288,10 @@ std::size_t SynthSequencer::StepStore::PopulatedSteps() const
 
 void SynthSequencer::StepStore::ReleaseEmptyPages()
 {
-  if (populatedKnown_) return;
+  // Only after an edit (the count of steps with notes, recounted by PopulatedSteps meanwhile, says
+  // nothing about pages an edit emptied).
+  if (!edited_) return;
+  edited_ = false;
   for (Page*& page : pages_)
   {
     if (page == nullptr) continue;
@@ -305,6 +310,7 @@ void SynthSequencer::StepStore::Clear()
   }
   populated_ = 0;
   populatedKnown_ = true;
+  edited_ = false;
 }
 
 bool SynthSequencer::ConsumePatternMemoryFull()
@@ -3222,6 +3228,8 @@ void SynthSequencer::SleepUntilMicros(std::uint64_t targetMicros) const
   ulTaskNotifyTake(pdTRUE, 0);
   if (esp_timer_start_once(static_cast<esp_timer_handle_t>(clockTimer_), targetMicros - now) == ESP_OK)
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+  else
+    vTaskDelay(1);  // never a spin at the clock's priority
 #else
   std::this_thread::sleep_until(std::chrono::steady_clock::time_point(std::chrono::microseconds(targetMicros)));
 #endif
@@ -3241,16 +3249,18 @@ std::uint64_t SynthSequencer::PulsePeriodMicrosLocked() const
   return 60000000ULL / (static_cast<std::uint64_t>(std::max<std::uint16_t>(1, bpm_)) * kSequencerPulsesPerQuarter);
 }
 
-void SynthSequencer::AddPendingMidi(std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
+bool SynthSequencer::AddPendingMidi(std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
                                     std::size_t& count,
                                     std::size_t trackIndex,
                                     const midi::MidiPacket& packet) const
 {
-  if (count >= events.size())
+  const bool noteOn = packet.status == midi::MidiStatus::NoteOn && packet.data[2] != 0;
+  if (count >= events.size() || (noteOn && count >= events.size() - kReservedNoteOffs))
   {
-    return;
+    return false;
   }
   events[count++] = PendingMidiEvent{trackIndex, packet};
+  return true;
 }
 
 void SynthSequencer::EmitPendingMidi(const std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events, std::size_t count) const
@@ -3273,13 +3283,15 @@ void SynthSequencer::EmitPendingMidi(const std::array<PendingMidiEvent, kMaxPend
   }
 }
 
-bool SynthSequencer::ScheduleNoteOffLocked(std::size_t trackIndex, std::uint8_t note, std::uint64_t offPulse)
+bool SynthSequencer::ScheduleNoteOffLocked(std::size_t trackIndex, std::uint8_t note, std::uint64_t offPulse, bool* sounding)
 {
+  if (sounding != nullptr) *sounding = false;
   for (PlaybackNote& activeNote : playbackNotes_)
   {
     if (activeNote.active && activeNote.trackIndex == trackIndex && activeNote.note == note)
     {
       activeNote.offPulse = offPulse;
+      if (sounding != nullptr) *sounding = true;
       return true;
     }
   }
@@ -3309,7 +3321,8 @@ void SynthSequencer::CollectDueNoteOffsLocked(std::uint64_t pulse,
     {
       continue;
     }
-    AddPendingMidi(events, count, activeNote.trackIndex, midi::MidiPacket::NoteOff(0, activeNote.note, 0));
+    // No room this pulse: the note stays due and ends on the next one.
+    if (!AddPendingMidi(events, count, activeNote.trackIndex, midi::MidiPacket::NoteOff(0, activeNote.note, 0))) continue;
     activeNote = PlaybackNote{};
   }
 }
@@ -3739,8 +3752,13 @@ void SynthSequencer::FireStepNotesLocked(std::size_t trackIndex,
       continue;
     }
 
-    if (!ScheduleNoteOffLocked(trackIndex, note.note, pulse + SequencerHitGatePulses(hits, hit, std::max<std::uint16_t>(1, note.lengthPulses))))
+    bool sounding = false;
+    if (!ScheduleNoteOffLocked(trackIndex, note.note, pulse + SequencerHitGatePulses(hits, hit, std::max<std::uint16_t>(1, note.lengthPulses)), &sounding))
       continue;
+    // The same pitch still sounding (an earlier note's length reaching past this one): it ends first,
+    // so every note-on has its note-off (a vocal track held two voices on one key, and a computer
+    // counting note-ons kept one hanging). Before the word key, which would rename what still holds.
+    if (sounding && !isKey) AddPendingMidi(events, count, trackIndex, midi::MidiPacket::NoteOff(0, note.note, 0));
     if (!isKey && key != nullptr && !keySent)
     {
       // A key sounds nothing and is never held: its note-off goes with it.
@@ -3972,8 +3990,8 @@ void SynthSequencer::ReleaseTrackNotesLocked(std::size_t trackIndex,
   {
     if (note.active && note.trackIndex == trackIndex)
     {
-      AddPendingMidi(events, count, note.trackIndex, midi::MidiPacket::NoteOff(0, note.note, 0));
-      note = PlaybackNote{};
+      // Without room it ends when it is due (CollectDueNoteOffsLocked).
+      if (AddPendingMidi(events, count, note.trackIndex, midi::MidiPacket::NoteOff(0, note.note, 0))) note = PlaybackNote{};
     }
   }
 }
@@ -4184,6 +4202,9 @@ void SynthSequencer::FireArpNoteLocked(ArpVoice& arp, std::array<PendingMidiEven
 {
   std::uint8_t note = 0;
   std::uint8_t velocity = 0;
+  // Room for the cut and the new note first (a note-on never takes the note-offs' places): without it
+  // this note is skipped and the arp does not move on.
+  if (count + 2 > events.size() - kReservedNoteOffs) return;
   if (!NextArpNoteLocked(arp, note, velocity)) return;
   CutArpNoteLocked(arp, events, count);
   AddPendingMidi(events, count, ArpTrack(arp), midi::MidiPacket::NoteOn(0, note, velocity));
@@ -4202,7 +4223,8 @@ void SynthSequencer::CutArpNoteLocked(ArpVoice& arp, std::array<PendingMidiEvent
 {
   if (arp.soundingNote < 0) return;
   const auto note = static_cast<std::uint8_t>(arp.soundingNote);
-  AddPendingMidi(events, count, ArpTrack(arp), midi::MidiPacket::NoteOff(0, note, 0));
+  // Without room the note is still the arp's: cut on the next pulse (FireArpNoteLocked waits for it).
+  if (!AddPendingMidi(events, count, ArpTrack(arp), midi::MidiPacket::NoteOff(0, note, 0))) return;
   RecordNoteOffLocked(ArpTrack(arp), note);
   arp.soundingNote = -1;
 }

@@ -91,8 +91,9 @@ bool Controller::EscOverlay() const
 
 bool Controller::TabOverlay() const
 {
+  // Not over a pop-up, as CTRL's: TAB switches nothing there (the GRID and ADD / SUB are the pop-up's).
   const auto& key = state_.left[1];
-  return key.down && (key.used || state_.now - key.pressedAt >= kHoldMs);
+  return key.down && !key.suppressed && TopModal() == nullptr && (key.used || state_.now - key.pressedAt >= kHoldMs);
 }
 
 bool Controller::FnOverlay() const
@@ -100,6 +101,20 @@ bool Controller::FnOverlay() const
   // The held menu; in input screens FN is the yellow keycap layer instead and shows no menu.
   const auto& key = state_.left[2];
   return key.down && state_.now - key.pressedAt >= kHoldMs && !FnYellowMode();
+}
+
+HeldPlace Controller::HeldPlaceNow() const
+{
+  HeldPlace place;
+  place.scene = state_.scene;
+  place.page = CurrentPage();
+  place.track = static_cast<std::uint8_t>(state_.track);
+  place.modals = static_cast<std::uint8_t>(state_.modals.size());
+  place.modal = TopModal() != nullptr ? TopModal()->kind : ModalKind::None;
+  // On the note page ADD / SUB edit the selected steps, or flip the GRID's page (FN: the pattern) when
+  // there are none.
+  place.steps = state_.scene == Scene::Sequence && CurrentPage() == 0 && host_.Sequencer().HasHeldSteps();
+  return place;
 }
 
 bool Controller::CtrlOverlay() const
@@ -471,6 +486,8 @@ void Controller::PressLeft(std::size_t row)
     }
     if (TopModal() != nullptr) key.suppressed = true;
   }
+  // TAB over a pop-up switches nothing (TabOverlay): the pads and the GRID stay the pop-up's.
+  if (role == KeyRole::Tab && TopModal() != nullptr) key.suppressed = true;
 }
 
 void Controller::ReleaseLeft(std::size_t row)
@@ -485,7 +502,7 @@ void Controller::ReleaseLeft(std::size_t row)
       if (tap) Back();
       break;
     case KeyRole::Tab:
-      if (tap && TopModal() == nullptr) SelectTrack((state_.track + 1) % kTrackCount);
+      if (tap && !key.suppressed && TopModal() == nullptr) SelectTrack((state_.track + 1) % kTrackCount);
       break;
     case KeyRole::Ctrl:
       if (tap && !key.suppressed && TopModal() == nullptr) StepPage(1);
@@ -506,7 +523,7 @@ void Controller::PressRight(KeyRole role)
 {
   const bool fn = state_.left[LeftIndex(KeyRole::Fn)].down;
   if (fn) state_.left[LeftIndex(KeyRole::Fn)].used = true;
-  const bool tab = state_.left[LeftIndex(KeyRole::Tab)].down;
+  const bool tab = state_.left[LeftIndex(KeyRole::Tab)].down && !state_.left[LeftIndex(KeyRole::Tab)].suppressed;
   auto& ctrl = state_.left[LeftIndex(KeyRole::Ctrl)];
   const bool pageMap = ctrl.down && !ctrl.suppressed && TopModal() == nullptr;
   if (pageMap) ctrl.used = true;
@@ -535,6 +552,8 @@ void Controller::PressRight(KeyRole role)
       state_.repeat.nextAt = state_.now + kRepeatDelayMs;
       state_.repeat.padMove = false;
       Adjust(direction, state_.repeat.coarse);
+      // Where the repeat acts: the screen as this press left it (a press may open a question).
+      state_.repeat.place = HeldPlaceNow();
       return;
     }
     case KeyRole::Enter:
@@ -573,7 +592,7 @@ void Controller::PressPad(std::size_t row, std::size_t column)
   for (const KeyRole modifier : {KeyRole::Esc, KeyRole::Tab, KeyRole::Ctrl})
   {
     auto& key = state_.left[LeftIndex(modifier)];
-    if (!key.down || (modifier == KeyRole::Ctrl && key.suppressed)) continue;
+    if (!key.down || key.suppressed) continue;
     key.used = true;
     return;
   }
@@ -684,7 +703,7 @@ void Controller::PressGrid(std::size_t index)
   }
   // TAB: the columns are the tracks, laid out like MIX (select / mute / solo / sequencer).
   auto& tab = state_.left[LeftIndex(KeyRole::Tab)];
-  if (tab.down)
+  if (tab.down && !tab.suppressed)
   {
     tab.used = true;
     if (TopModal() == nullptr) MixGrid(index);
@@ -729,6 +748,9 @@ void Controller::PressGrid(std::size_t index)
       else SettingsGrid(index);
       break;
   }
+  // Where the cell is held, now that the press did its job (a cell of MIX or SENDS selects its track):
+  // once the screen is another, the pads no longer pick its values (CellPickerActive).
+  if (state_.cellPress.down && state_.cellPress.index == index) state_.cellPress.place = HeldPlaceNow();
 }
 
 void Controller::ReleaseGrid(std::size_t index)
@@ -739,7 +761,7 @@ void Controller::ReleaseGrid(std::size_t index)
   {
     const CellPress press = state_.cellPress;
     state_.cellPress = CellPress{};
-    if (press.stepOnRelease && !press.picked && TopModal() == nullptr && state_.now - press.at < kCellPickMs) StepCell(index);
+    if (press.stepOnRelease && !press.picked && press.place == HeldPlaceNow() && state_.now - press.at < kCellPickMs) StepCell(index);
   }
   // A step key settles wherever its release lands (a modal or another scene may be up by now).
   StepKeyRelease(index);
@@ -758,6 +780,7 @@ bool Controller::HandleTextKey(std::size_t row, std::size_t column)
   if (state_.left[LeftIndex(KeyRole::Fn)].down)
   {
     state_.left[LeftIndex(KeyRole::Fn)].used = true;
+    if (FnQuickKey(row, column)) return true;
     if (value == ',' && cursor > 0) --cursor;
     else if (value == '/' && cursor < text.size()) ++cursor;
     else if (value == ';') cursor = 0;
@@ -823,9 +846,33 @@ bool Controller::HandleSearchKey(std::size_t row, std::size_t column)
   return true;
 }
 
+// Quick controls: one chord changes BPM, volume or octave on any screen, repeating while held. Input
+// screens too (lists, the sample editor, text): the preset browser plays a note at every stop of its
+// cursor, and its volume must come down there. The volume rises no faster than SetBoardVolume lets it.
+bool Controller::FnQuickKey(std::size_t row, std::size_t column)
+{
+  const char key = LegendChar(row, column);
+  for (const FnQuickControl& quick : kFnQuickControls)
+  {
+    if (key != quick.up && key != quick.down) continue;
+    const int direction = key == quick.up ? 1 : -1;
+    AdjustSetting(quick.id, direction);
+    ShowSettingHud(quick.id, quick.label);
+    state_.repeat = RepeatState{};
+    state_.repeat.down = true;
+    state_.repeat.direction = direction;
+    state_.repeat.nextAt = state_.now + kRepeatDelayMs;
+    state_.repeat.quickId = quick.id;
+    state_.repeat.quickKey = KeyIndex(row, column);
+    return true;
+  }
+  return false;
+}
+
 bool Controller::HandleFnKey(std::size_t row, std::size_t column)
 {
   const char key = LegendChar(row, column);
+  if (FnQuickKey(row, column)) return true;
   // Input screens: the yellow keycap layer. ; , . / are the arrows.
   if (FnYellowMode())
   {
@@ -844,21 +891,6 @@ bool Controller::HandleFnKey(std::size_t row, std::size_t column)
       }
       default: break;
     }
-    return true;
-  }
-  // Quick controls: one chord changes BPM, volume or octave from any FN page, repeating while held.
-  for (const FnQuickControl& quick : kFnQuickControls)
-  {
-    if (key != quick.up && key != quick.down) continue;
-    const int direction = key == quick.up ? 1 : -1;
-    AdjustSetting(quick.id, direction);
-    ShowSettingHud(quick.id, quick.label);
-    state_.repeat = RepeatState{};
-    state_.repeat.down = true;
-    state_.repeat.direction = direction;
-    state_.repeat.nextAt = state_.now + kRepeatDelayMs;
-    state_.repeat.quickId = quick.id;
-    state_.repeat.quickKey = KeyIndex(row, column);
     return true;
   }
   // The menu: FN + GRID runs the item on that key, FN + a letter the item that carries it.
@@ -880,7 +912,24 @@ bool Controller::HandleFnKey(std::size_t row, std::size_t column)
 
 void Controller::ResumeTake(std::size_t track)
 {
-  state_.track = std::min(track, kTrackCount - 1);
+  track = std::min(track, kTrackCount - 1);
+  // A card put back while a pop-up is open: the take's screen would go over it (and push out the one
+  // below at three deep), so it waits until the pop-ups are closed.
+  if (TopModal() != nullptr)
+  {
+    takeBack_ = track;
+    ShowToast("T" + std::to_string(track + 1) + " UNSAVED TAKE IS BACK");
+    return;
+  }
+  OpenTakeBack(track);
+}
+
+// The take's track becomes the current one the way TAB makes it (the sequencer's active track, the
+// track's own INSTR page and focus, MIX's focus follow), then its screen opens as it was left.
+void Controller::OpenTakeBack(std::size_t track)
+{
+  takeBack_ = kTrackCount;
+  SelectTrack(track);
   OpenSampleRecord();
   ShowToast("UNSAVED TAKE IS BACK");
 }
@@ -903,6 +952,10 @@ void Controller::Tick(std::uint32_t nowMs)
   if (CellPickerActive()) ShowCellHud();
   if (synth::SynthSequencer::ConsumePatternMemoryFull()) ShowToast("MEMORY FULL - NOTE NOT WRITTEN", ToastKind::Error);
   auto& repeat = state_.repeat;
+  // ADD / SUB held while the screen became another (ESC, CTRL or TAB tapped, a pop-up opened or closed,
+  // the held steps let go): the repeat stops, or it would go on changing what the user never held (a
+  // step edit becoming pattern switches, the next preset loading over the browser just left).
+  if (repeat.down && repeat.quickId == nullptr && repeat.place != HeldPlaceNow()) repeat = RepeatState{};
   if (repeat.down && nowMs >= repeat.nextAt)
   {
     ++repeat.count;
@@ -914,7 +967,11 @@ void Controller::Tick(std::uint32_t nowMs)
       for (const FnQuickControl& quick : kFnQuickControls)
         if (quick.id == repeat.quickId) ShowSettingHud(quick.id, quick.label);
     }
-    else Adjust(repeat.direction * step, repeat.coarse);
+    else
+    {
+      Adjust(repeat.direction * step, repeat.coarse);
+      repeat.place = HeldPlaceNow();
+    }
   }
   if (!state_.toast.text.empty() && nowMs >= state_.toast.until) state_.toast.text.clear();
   // The browser's audition: its note ends on time, a rested cursor plays its preset.
@@ -922,6 +979,13 @@ void Controller::Tick(std::uint32_t nowMs)
   // The preset browser went without ESC or ENTER (a scene change, a lesson's start): the track gets
   // its own sound back, as after ESC.
   if (preview_ && !PresetBrowserOpen()) EndPresetPreview(true);
+  // A take that came back under a pop-up: its screen once the pop-ups are closed, while the track
+  // still records takes and the take is still there.
+  if (takeBack_ < kTrackCount && TopModal() == nullptr)
+  {
+    if (synth::EnginePlaysSample(host_.EngineKind(takeBack_)) && host_.Sampler().BuildUiState(takeBack_).hasDraft) OpenTakeBack(takeBack_);
+    else takeBack_ = kTrackCount;
+  }
   // The record modal follows the sampler's own state machine.
   const Modal* modal = TopModal();
   // The microphone takes the speaker's clock pin, so it never runs without its screen.
@@ -1098,7 +1162,8 @@ AdjustMeaning Controller::AdjustKeysMean() const
   }
   // The page map and the track map step through what they show.
   const auto& ctrl = state_.left[LeftIndex(KeyRole::Ctrl)];
-  if ((ctrl.down && !ctrl.suppressed) || state_.left[LeftIndex(KeyRole::Tab)].down) return AdjustMeaning::Sideways;
+  const auto& tab = state_.left[LeftIndex(KeyRole::Tab)];
+  if ((ctrl.down && !ctrl.suppressed) || (tab.down && !tab.suppressed)) return AdjustMeaning::Sideways;
   // SING's WORD cell held, or the LYRIC page: the pages of the singer's pronunciations.
   if (WordCellPickerActive() || LyricPageActive()) return WordPickPageCount() > 1 ? AdjustMeaning::Sideways : AdjustMeaning::None;
   switch (state_.scene)
@@ -1470,12 +1535,16 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
   }
   if (fnHeld && FnYellowMode())
   {
-    // Yellow keycap layer in input screens: only the arrows, and ADD / SUB a page at a time.
+    // Yellow keycap layer in input screens: the arrows, ADD / SUB a page at a time, and the quick
+    // controls (BPM, volume, octave), which work on every screen (full while one repeats).
     for (std::size_t row = 0; row < kRows; ++row)
       for (std::size_t column = kPadFirstColumn; column < kColumns - 1; ++column)
       {
         const char key = LegendChar(row, column);
-        set(KeyIndex(row, column), key == ';' || key == ',' || key == '.' || key == '/' ? kLedHalf : kLedOff);
+        std::uint8_t level = key == ';' || key == ',' || key == '.' || key == '/' ? kLedHalf : kLedOff;
+        for (const FnQuickControl& quick : kFnQuickControls)
+          if (key == quick.up || key == quick.down) level = choice(state_.repeat.quickKey == KeyIndex(row, column));
+        set(KeyIndex(row, column), level);
       }
     set(addKey, kLedHalf);
     set(subKey, kLedHalf);

@@ -221,6 +221,7 @@ void GrooveApp::Setup(const std::vector<std::string>& args)
   // Without a card nothing is kept: said in a notice that waits for ENTER or ESC, so it is still there
   // when the boot animation ends.
   if (os::storage::CardMissingThisRun()) controller_.ShowNoCardNotice();
+  if (!recoveredProject_.empty()) controller_.ShowRecoveredNotice(recoveredProject_);
   // The files the autosave names that the card does not have: the tracks wait for them, and the
   // notice says which (it waits for ENTER or ESC too). Once for a set of them: the same files still
   // missing at the next start show no notice (VOICE still says why a track is silent).
@@ -318,11 +319,23 @@ synth::SessionInfo GrooveApp::NextSessionInfo()
 bool GrooveApp::RestoreSessionState(groove::MissingProjectFiles* missing)
 {
   // No card, no autosave. And none on it: nothing counted.
+  recoveredProject_.clear();
   synth::SessionInfo info;
   if (!os::storage::CardMounted() || !synth::SessionStore::ReadInfo(info)) return false;
+  // An autosave this start does not restore is kept as a project before anything writes over it.
+  const auto setAside = [this](const char* why) {
+    std::string name;
+    if (synth::SessionStore::SetAside(name))
+    {
+      std::printf("Groove: autosave not restored (%s): kept as project %s\n", why, name.c_str());
+      recoveredProject_ = name;
+    }
+    else std::printf("Groove: autosave not restored (%s)\n", why);
+  };
   if (!synth::SessionStore::BeginRestore())
   {
     std::printf("Groove: autosave skipped: the last starts with it did not finish\n");
+    setAside("it crashed the start");
     return false;
   }
   synth::ProjectData project;
@@ -333,6 +346,7 @@ bool GrooveApp::RestoreSessionState(groove::MissingProjectFiles* missing)
   if (found) missingSeen_ = info.missingSeen;
   std::printf("Groove: autosave generation %u: %s\n", static_cast<unsigned>(info.generation),
               restored ? "restored" : found ? message.c_str() : "unreadable");
+  if (!restored) setAside(found ? "it did not load" : "unreadable");
   if (restored)
   {
     groove::ProjectUiSettings ui = controller_.Settings();
@@ -680,6 +694,7 @@ void GrooveApp::Tick()
   // The log waits while a sample plays from the card (OS/Storage SetCardStreaming).
   os::storage::SetCardStreaming(synth::audio::SampleStreamsReading());
   ReadComputerMidi();
+  SendQueuedComputerMidi();
   sampler_.Tick();
   rack_.DispatchPendingMessages();
   SyncSamplerTrim();
@@ -759,6 +774,9 @@ void GrooveApp::EndOrphanNotes(std::uint32_t now)
   const std::uint32_t shed = synth::audio::ShedVoiceCount();
   if (shed != loggedShedVoices_) printf("Groove: too much to render: %u voices shed so far\n", static_cast<unsigned>(shed));
   loggedShedVoices_ = shed;
+  const std::uint32_t nonFinite = synth::audio::NonFiniteBlockCount();
+  if (nonFinite != loggedNonFiniteBlocks_) printf("Groove: non-finite audio silenced: %u blocks so far\n", static_cast<unsigned>(nonFinite));
+  loggedNonFiniteBlocks_ = nonFinite;
   const bool confirming = orphanCandidates_;
   orphanCandidates_ = false;
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track)
@@ -1011,6 +1029,25 @@ void GrooveApp::SendComputerMidi(std::uint8_t status, std::size_t track, std::ui
   (void)Device::USB::WriteMidi(packet);
 }
 
+void GrooveApp::QueueComputerMidi(std::uint8_t status, std::size_t track, std::uint8_t data1, std::uint8_t data2)
+{
+  const std::uint32_t head = computerMidiHead_.load(std::memory_order_relaxed);
+  const std::uint32_t used = head - computerMidiTail_.load(std::memory_order_acquire);
+  // Nearly full (no computer reading, or the UI loop held up): note-ons go first, so every note-off
+  // that has a note-on still finds room.
+  if (used >= kComputerMidiQueue || (status == 0x90 && used >= kComputerMidiQueue - 128)) return;
+  computerMidiOut_[head % kComputerMidiQueue] = {static_cast<std::uint8_t>(status >> 4), static_cast<std::uint8_t>(status | (track & 0x0F)), data1, data2};
+  computerMidiHead_.store(head + 1, std::memory_order_release);
+}
+
+void GrooveApp::SendQueuedComputerMidi()
+{
+  const std::uint32_t head = computerMidiHead_.load(std::memory_order_acquire);
+  std::uint32_t tail = computerMidiTail_.load(std::memory_order_relaxed);
+  for (; tail != head; ++tail) (void)Device::USB::WriteMidi(computerMidiOut_[tail % kComputerMidiQueue].data());
+  computerMidiTail_.store(tail, std::memory_order_release);
+}
+
 // A computer plays the device over USB: MIDI channels 1-4 are tracks 1-4, any other channel the current
 // track. Its notes are owned here (EndOrphanNotes) and end when it disconnects.
 void GrooveApp::ReadComputerMidi()
@@ -1023,9 +1060,19 @@ void GrooveApp::ReadComputerMidi()
   {
     const std::uint8_t status = packet[1] & 0xF0;
     const std::uint8_t channel = packet[1] & 0x0F;
-    const std::size_t track = channel < synth::kSynthTrackCount ? channel : controller_.State().track;
+    std::size_t track = channel < synth::kSynthTrackCount ? channel : controller_.State().track;
     const std::uint8_t data1 = packet[2] & 0x7F;
     const std::uint8_t data2 = packet[3] & 0x7F;
+    // A note-off on the other channels ends the note where it was played, wherever the current track
+    // went since (TAB between the two left it sounding there for ever).
+    if (channel >= synth::kSynthTrackCount && (status == 0x80 || (status == 0x90 && data2 == 0)) &&
+        (computerNotes_[track][data1 / 32] & (1u << (data1 % 32))) == 0)
+      for (std::size_t other = 0; other < synth::kSynthTrackCount; ++other)
+        if (computerNotes_[other][data1 / 32] & (1u << (data1 % 32)))
+        {
+          track = other;
+          break;
+        }
     auto& held = computerNotes_[track][data1 / 32];
     const std::uint32_t bit = 1u << (data1 % 32);
     if (status == 0x90 && data2 != 0)
@@ -1070,18 +1117,18 @@ void GrooveApp::Panic()
 
 void GrooveApp::SendSequencerMidi(void* context, std::size_t trackIndex, const midi::MidiPacket& packet)
 {
-  (void)context;
-  if (trackIndex >= synth::kSynthTrackCount) return;
+  auto* app = static_cast<GrooveApp*>(context);
+  if (trackIndex >= synth::kSynthTrackCount || app == nullptr) return;
   // Bypass the UI queue: the audio runtime synchronizes stable track indices.
   if (packet.status == midi::MidiStatus::NoteOn && packet.data[2] != 0)
   {
     synth::audio::NoteOn(trackIndex, packet.data[1], packet.data[2]);
-    SendComputerMidi(0x90, trackIndex, packet.data[1], packet.data[2]);
+    app->QueueComputerMidi(0x90, trackIndex, packet.data[1], packet.data[2]);
   }
   else if (packet.status == midi::MidiStatus::NoteOff || packet.status == midi::MidiStatus::NoteOn)
   {
     synth::audio::NoteOff(trackIndex, packet.data[1]);
-    SendComputerMidi(0x80, trackIndex, packet.data[1], 0);
+    app->QueueComputerMidi(0x80, trackIndex, packet.data[1], 0);
   }
   else if (packet.status == midi::MidiStatus::ControlChange && (packet.data[1] == 120 || packet.data[1] == 123))
     synth::audio::AllNotesOff(trackIndex);
@@ -1743,7 +1790,6 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   sequencer_.Stop();
   sequencer_.SetRecordArmed(false);
   sequencer_.ClearSelectedSteps();
-  for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track) sampler_.OnTrackEngineChanged(track, synth::SynthEngineKind::None);
   // SoundFont patches the project does not play go back to the heap before its own are read: a patch is
   // up to 512 KB of PSRAM, which the old and the new together may not have. One it plays too stays and
   // is shared (OpenSoundFont). The output holds: the audio lets go of them at once.
@@ -1770,8 +1816,35 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
     // A SoundFont track's file first: its patches are the presets the saved state names.
     if (auto* font = synth::SoundFontSynthEngine::From(engine.get()); font != nullptr && fonts[track])
       font->SetFont(fonts[track], project.samples[track]);
-    if (engine && !createNew && !engine->RestoreState(project.engines[track]) && !workingState)
-      std::printf("Groove: track %u lost its sound while loading\n", static_cast<unsigned>(track + 1));
+    if (engine && !createNew && !engine->RestoreState(project.engines[track]))
+    {
+      // The working state keeps what it can of a sound a newer firmware wrote (a parameter this one
+      // does not have, a value past its range): those values are left out, the rest comes back.
+      bool restored = false;
+      if (workingState)
+      {
+        synth::SynthEngineState lenient = project.engines[track];
+        unsigned changed = 0;
+        for (auto value = lenient.values.begin(); value != lenient.values.end();)
+        {
+          synth::SynthParameterInfo info;
+          if (!engine->GetParameterInfo(value->first, info))
+          {
+            value = lenient.values.erase(value);
+            ++changed;
+            continue;
+          }
+          const int clamped = std::clamp(value->second, info.minValue, info.maxValue);
+          if (clamped != value->second) ++changed;
+          value->second = clamped;
+          ++value;
+        }
+        restored = changed != 0 && engine->RestoreState(lenient);
+        if (restored)
+          std::printf("Groove: track %u came back without %u values this firmware does not take\n", static_cast<unsigned>(track + 1), changed);
+      }
+      if (!restored) std::printf("Groove: track %u lost its sound while loading\n", static_cast<unsigned>(track + 1));
+    }
     // Its values are in the engine now: they go back to the heap before the next track is built.
     project.engines[track].values.clear();
     // A vocal track's singer, before the engine takes the track (it hands the pack to the audio then).
@@ -1783,10 +1856,11 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
       // What it waited for, it still waits for; a SoundFont patch let go of above is read again.
       pending[track] = pendingSamples_[track];
       if (synth::SoundFontSynthEngine::From(slot.engine.get()) != nullptr) (void)slot.engine->RestoreState(slot.engine->CaptureState());
-      sampler_.OnTrackEngineChanged(track, slot.kind);
+      // Its sample stays too: the sampler's track is let go of only for an engine that takes the track.
       if (engine) DropEngine(engine, project.kinds[track]);
       continue;
     }
+    sampler_.OnTrackEngineChanged(track, synth::SynthEngineKind::None);
     synth::audio::AllNotesOff(track);
     engine->ReplaceBinding(*slot.engine);
     std::swap(slot.engine, engine);
@@ -1860,13 +1934,25 @@ bool GrooveApp::MakeRoom(std::string& message)
 
 bool GrooveApp::RestoreSessionPatterns()
 {
-  if (!synth::SessionStore::BeginRestore()) return false;
-  synth::ProjectData project;
-  synth::SessionInfo info;
-  const bool restored = synth::SessionStore::Load(info, project) && project.sequence && sequencer_.RestoreState(*project.sequence);
-  synth::SessionStore::FinishRestore();
-  if (!restored) std::printf("Groove: the patterns did not come back from the autosave\n");
-  return restored;
+  bool restored = false;
+  if (synth::SessionStore::BeginRestore())
+  {
+    synth::ProjectData project;
+    synth::SessionInfo info;
+    restored = synth::SessionStore::Load(info, project) && project.sequence && sequencer_.RestoreState(*project.sequence);
+    synth::SessionStore::FinishRestore();
+  }
+  if (restored) return true;
+  // The patterns are only in the autosave now, which the next one would write over with the empty ones
+  // left here: kept as a project instead, and the screen says where.
+  std::string name;
+  if (synth::SessionStore::SetAside(name))
+  {
+    std::printf("Groove: the patterns did not come back from the autosave: kept as project %s\n", name.c_str());
+    controller_.ShowRecoveredNotice(name, "PATTERNS NOT BACK");
+  }
+  else std::printf("Groove: the patterns did not come back from the autosave\n");
+  return false;
 }
 
 bool GrooveApp::LoadProject(const std::string& name, groove::ProjectUiSettings& settings, std::string& message, groove::MissingProjectFiles* missing)
@@ -1923,6 +2009,17 @@ bool GrooveApp::LoadProject(const std::string& name, groove::ProjectUiSettings& 
   ApplyPlaySettings(project, settings);
   return true;
 }
+
+#if defined(CARDENZA_STRESS_TEST)
+bool GrooveApp::OpenProjectData(const std::string& name, synth::ProjectData& project, groove::ProjectUiSettings& settings, std::string& message)
+{
+  if (!ReplaceSession(name, project, false, message)) return false;
+  settings = controller_.Settings();
+  settings.activeTrack = synth::kDefaultActiveTrack;
+  ApplyPlaySettings(project, settings);
+  return true;
+}
+#endif
 
 bool GrooveApp::NewProject(groove::ProjectUiSettings& settings, std::string& message)
 {

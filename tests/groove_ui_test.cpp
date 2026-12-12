@@ -2877,7 +2877,9 @@ void TestNoStuckNotes(Harness& h)
     if (kind < 90) return Key{random() % 4, 9 + random() % 4};   // GRID.
     return Key{random() % 4, 13};                                // ADD, SUB, ENTER, PLAY.
   };
-  for (int round = 0; round < 60; ++round)
+  const char* roundsText = std::getenv("CARDENZA_FUZZ_ROUNDS");
+  const int rounds = roundsText != nullptr && std::atoi(roundsText) > 0 ? std::atoi(roundsText) : 60;
+  for (int round = 0; round < rounds; ++round)
   {
     for (int event = 0; event < 300; ++event)
     {
@@ -5537,6 +5539,32 @@ void TestSoundFont(Harness& h)
   synth::RunDeferredSoundFontLoads();
   h.Frames(2);
   assert(!font->Loading() && font->Loaded() && font->CurrentPresetId() == "sf.0.0");
+  // ENTER while the preset on trial is still being read waits for it (LOADING PATCH, the browser
+  // stays): kept then, a read that failed would leave the track on neither its own sound nor that one.
+  h.Tap(kEnter);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser);
+  h.Tap(kSub);
+  h.Wait(600);
+  assert(font->Loading() && font->CurrentPresetId() == "sf.0.5");
+  h.Tap(kEnter);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser && h.State().toast.text == "LOADING PATCH" && font->Loading());
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(3);
+  h.Tap(kEnter);
+  if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  assert(h.Modal() == nullptr && !font->Loading() && font->CurrentPresetId() == "sf.0.5" && font->Loaded());
+  // ENTER on a row the cursor only passed (not tried yet): it is read first, then ENTER keeps it.
+  h.Tap(kEnter);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser && h.Modal()->items[h.Modal()->cursor].id == "sf.0.5");
+  h.Tap(kAdd);
+  h.Tap(kEnter);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser && h.State().toast.text == "LOADING PATCH" && font->Loading() &&
+         font->CurrentPresetId() == "sf.0.0");
+  synth::RunDeferredSoundFontLoads();
+  h.Frames(3);
+  h.Tap(kEnter);
+  if (h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm) h.Tap(kEnter);
+  assert(h.Modal() == nullptr && !font->Loading() && font->CurrentPresetId() == "sf.0.0" && font->Loaded());
   render(16);
   synth::DeferSoundFontLoadsForTests(false);
 
@@ -5593,6 +5621,296 @@ void TestSoundFont(Harness& h)
   h.Chord(kTab, Grid(synth::kDefaultActiveTrack));
 }
 
+// A held key acts on the screen it went down on (W1, W4, U8, U2): ESC, CTRL or TAB tapped while it is
+// down, a pop-up closing or the held steps let go end what it does.
+void TestHeldKeysStayOnTheirScreen(Harness& h)
+{
+  auto& app = h.App();
+  auto& sequencer = app.Sequencer();
+  constexpr std::size_t track = 1;
+  if (sequencer.Playing()) sequencer.Stop();
+  h.Frames(2);
+
+  // FN + ADD held on a held step: once the step lets go, the repeat stops; it never goes on to switch
+  // patterns (FN + ADD with no step selected).
+  GoToScene(h, 2);
+  while (app.Ui().CurrentPage() != 0) h.Tap(kCtrl);
+  h.Chord(kTab, Grid(track));
+  const std::size_t patterns = sequencer.PatternCount(track);
+  if (patterns < 2) assert(sequencer.SelectOrCreatePattern(patterns));
+  assert(sequencer.SelectOrCreatePattern(0) && sequencer.ActivePattern(track) == 0);
+  h.Frames(2);
+  h.Down(Grid(0));
+  h.Down(kFn);
+  h.Down(kAdd);
+  h.Up(Grid(0));
+  assert(!h.Seq().hasHeldSteps);
+  const std::size_t firstView = h.Seq().firstViewStep;
+  h.Wait(1500);
+  assert(sequencer.ActivePattern(track) == 0 && h.Seq().tracks[track].queuedPattern == synth::kSequencerMaxPatternCount);
+  assert(h.Seq().firstViewStep == firstView && !h.State().repeat.down);
+  h.Up(kAdd);
+  h.Up(kFn);
+  h.Wait(300);
+  while (sequencer.PatternCount(track) > patterns) assert(sequencer.DeletePattern(sequencer.PatternCount(track) - 1));
+
+  // OK down on the note page and ESC tapped: neither its tap (the view) nor its hold (RECORD) acts on
+  // the scene it ends up on.
+  const groove::SeqView view = h.State().record.noteView;
+  h.Down(kEnter);
+  h.Tap(kEsc);
+  assert(h.State().scene == Scene::Tape);
+  h.Up(kEnter);
+  assert(h.State().record.noteView == view && h.Modal() == nullptr);
+  GoToScene(h, 2);
+  h.Down(kEnter);
+  h.Tap(kEsc);
+  h.Wait(600);
+  assert(h.Modal() == nullptr && h.State().scene == Scene::Tape);
+  h.Up(kEnter);
+  assert(h.State().record.noteView == view && h.Modal() == nullptr);
+
+  // A MIX cell held: its values on the pads, and on its screen only. Pressed from another track it
+  // selects its own first, and still picks. CTRL tapped meanwhile: SENDS has T1's FILTER in that
+  // place, and the pads must not set it.
+  while (app.Ui().CurrentPage() != groove::kTapeMix) h.Tap(kCtrl);
+  h.Chord(kTab, Grid(2));
+  h.Down(Grid(0));
+  h.Wait(300);
+  assert(h.State().track == 0 && app.Ui().CellPickerActive());
+  const std::uint8_t level = app.TrackLevel(0);
+  h.Tap(kCtrl);
+  h.Wait(300);
+  assert(app.Ui().CurrentPage() == groove::kTapeMix + 1 && !app.Ui().CellPickerActive());
+  const int filter = ParameterValue(app, 0, "fx.filter");
+  h.Tap(Key{0, 1});
+  assert(ParameterValue(app, 0, "fx.filter") == filter);
+  h.Up(Grid(0));
+  assert(app.TrackLevel(0) == level && ParameterValue(app, 0, "fx.filter") == filter && h.Modal() == nullptr);
+  // ESC tapped meanwhile: no picker on the scene it goes to either.
+  while (app.Ui().CurrentPage() != groove::kTapeMix) h.Tap(kCtrl);
+  h.Down(Grid(0));
+  h.Wait(300);
+  assert(app.Ui().CellPickerActive());
+  h.Tap(kEsc);
+  h.Wait(300);
+  assert(h.State().scene == Scene::Instrument && !app.Ui().CellPickerActive());
+  h.Up(Grid(0));
+  assert(app.TrackLevel(0) == level);
+
+  // SUB held in the preset browser and ESC tapped: the browser's repeat does not go on loading
+  // presets on VOICE.
+  GoToInstrumentPage(h, "VOICE");
+  h.Chord(kTab, Grid(track));
+  while (app.Ui().CurrentPage() != 0) h.Tap(kCtrl);
+  const std::string own = app.Engine(track)->CurrentPresetId();
+  h.Tap(Grid(1));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser);
+  h.Down(kSub);
+  h.Wait(200);
+  h.Tap(kEsc);
+  assert(h.Modal() == nullptr && app.Engine(track)->CurrentPresetId() == own);
+  h.Wait(1200);
+  assert(h.Modal() == nullptr && app.Engine(track)->CurrentPresetId() == own && !h.State().repeat.down);
+  h.Up(kSub);
+
+  // ADD held on MIX and TAB tapped: the repeat stays with the track it started on.
+  GoToScene(h, 3);
+  while (app.Ui().CurrentPage() != groove::kTapeMix) h.Tap(kCtrl);
+  h.Tap(Grid(0));
+  const std::uint8_t level0 = app.TrackLevel(0), level1 = app.TrackLevel(1);
+  const std::uint8_t pan0 = app.TrackPan(0), pan1 = app.TrackPan(1);
+  h.Down(kSub);
+  h.Wait(600);
+  h.Tap(kTab);
+  assert(h.State().track == 1);
+  h.Wait(600);
+  assert(app.TrackLevel(1) == level1 && app.TrackPan(1) == pan1 && !h.State().repeat.down);
+  h.Up(kSub);
+  app.SetTrackLevel(0, level0);
+  app.SetTrackPan(0, pan0);
+
+  // TAB held over a pop-up: no track map (the GRID and ADD / SUB stay the pop-up's), no track switch.
+  GoToInstrumentPage(h, "VOICE");
+  h.Tap(Grid(1));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser);
+  h.Hold(kTab, 300);
+  assert(!app.Ui().TabOverlay());
+  h.Up(kTab);
+  assert(h.State().track == 1 && h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser);
+  h.Tap(kEsc);
+  h.Wait(300);
+  assert(h.Modal() == nullptr);
+}
+
+// FN + 6 / Y, 7 / U, 8 / I work on input screens too (U1): the preset browser plays a note at every
+// stop, and its volume must come down there. The rise limit holds as everywhere.
+void TestQuickControlsInInputScreens(Harness& h)
+{
+  auto& app = h.App();
+  GoToInstrumentPage(h, "VOICE");
+  h.Chord(kTab, Grid(2));  // T3: a long list of presets
+  h.Tap(Grid(1));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser);
+  const std::size_t cursor = h.Modal()->cursor;
+  const auto before = app.MasterVolume();
+  app.SetMasterVolume(30);
+  const auto volume = app.MasterVolume();
+  const auto bpm = app.Sequencer().Tempo();
+  h.Down(kFn);
+  std::array<std::uint8_t, groove::kKeyCount> levels{};
+  app.Ui().ComputeLeds(levels);
+  assert(levels[groove::KeyIndex(0, 7)] == kHalf && levels[groove::KeyIndex(1, 7)] == kHalf && levels[groove::KeyIndex(2, 11)] == kHalf);
+  h.Tap(Key{1, 7});
+  assert(app.MasterVolume() == std::max(0, volume - 1) && h.State().hud.label.rfind("VOLUME -", 0) == 0);
+  h.Tap(Key{0, 7});
+  assert(app.MasterVolume() == volume);
+  h.Tap(Key{0, 6});
+  assert(app.Sequencer().Tempo() == bpm + 1);
+  h.Tap(Key{1, 6});
+  assert(app.Sequencer().Tempo() == bpm);
+  // Held from quiet: fast to the default, then a level at most every kVolumeRiseMs.
+  app.SetMasterVolume(10);
+  h.Down(Key{0, 7});
+  h.Wait(2000);
+  app.Ui().ComputeLeds(levels);
+  assert(app.MasterVolume() >= 43 && levels[groove::KeyIndex(0, 7)] == kFull);
+  h.Wait(3000);
+  h.Up(Key{0, 7});
+  const int held = app.MasterVolume();
+  assert(held > 43 && held - 43 <= static_cast<int>(5000 / groove::kVolumeRiseMs) + 1);
+  app.SetMasterVolume(volume);
+  h.Up(kFn);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::PresetBrowser && h.Modal()->cursor == cursor && h.Modal()->search.empty());
+  // FN + ADD there is a page of the list: as many rows as it shows (U9).
+  h.Down(kFn);
+  h.Tap(kAdd);
+  h.Up(kFn);
+  assert(cursor >= groove::kListVisibleRows && h.Modal()->cursor == cursor - groove::kListVisibleRows);
+  h.Tap(kEsc);
+  h.Wait(300);
+  assert(h.Modal() == nullptr);
+
+  // Typing a name: FN + U is the volume, not a U in the name.
+  GoToSetupPage(h, groove::kSetupProject);
+  h.Chord(kFn, Grid(2));
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::TextEntry);
+  const std::string text = h.Modal()->text;
+  h.Down(kFn);
+  h.Tap(Key{1, 7});
+  assert(app.MasterVolume() == std::max(0, volume - 1) && h.Modal()->text == text);
+  h.Tap(Key{0, 7});
+  h.Up(kFn);
+  assert(app.MasterVolume() == volume && h.Modal()->text == text);
+  h.Tap(kEsc);
+  if (h.Modal() != nullptr) h.Tap(kEsc);
+  assert(h.Modal() == nullptr);
+  app.SetMasterVolume(before);
+  GoToScene(h, 1);
+}
+
+// A take that comes back (a card put back in) makes its track the current one as TAB would, the
+// sequencer's too (W2); under a pop-up it only says so and waits.
+void TestTakeBack(Harness& h)
+{
+  auto& app = h.App();
+  auto& sequencer = app.Sequencer();
+  constexpr std::size_t take = 3;
+  const std::uint8_t note = 64;
+  GoToScene(h, 1);
+  h.Chord(kTab, Grid(1));
+  assert(sequencer.SetStepNotes(take, 2, &note, 1, 100));
+  app.Ui().ResumeTake(take);
+  h.Frames(2);
+  std::array<std::uint8_t, 8> notes{};
+  assert(h.State().track == take && sequencer.StepNotes(2, notes) == 1 && notes[0] == note);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::SampleRecord && h.State().toast.text == "UNSAVED TAKE IS BACK");
+  h.Tap(kEsc);
+  h.Wait(300);
+  assert(h.Modal() == nullptr);
+  std::uint8_t none = 0;
+  assert(sequencer.SetStepNotes(take, 2, &none, 0, 100));
+
+  // Under the open FN menu: the track stays, the menu stays, the toast says which track.
+  h.Chord(kTab, Grid(1));
+  h.Tap(kFn);
+  assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::Menu);
+  app.Ui().ResumeTake(take);
+  h.Frames(2);
+  assert(h.State().track == 1 && h.Modal() != nullptr && h.Modal()->kind == ModalKind::Menu && h.State().toast.text == "T4 UNSAVED TAKE IS BACK");
+  // Closed: there is no take on T4 after all (none was recorded here), so nothing opens.
+  h.Tap(kFn);
+  h.Wait(300);
+  assert(h.Modal() == nullptr && h.State().track == 1);
+}
+
+// A copied song row follows its patterns when one is deleted (W3), and a row that cannot go in says
+// why.
+void TestSongClipboardFollowsDelete(Harness& h)
+{
+  auto& app = h.App();
+  auto& sequencer = app.Sequencer();
+  constexpr std::size_t track = 1;
+  constexpr Key c{3, 5}, v{3, 6}, x{3, 4}, d{2, 4};
+  if (sequencer.Playing()) sequencer.Stop();
+  std::vector<synth::SongRow> song;
+  for (std::size_t row = 0; row < sequencer.SongLength(); ++row) song.push_back(sequencer.SongRowAt(row));
+  while (sequencer.SongLength() > 0) assert(sequencer.DeleteSongRow(0));
+
+  GoToScene(h, 2);
+  while (app.Ui().CurrentPage() != 0) h.Tap(kCtrl);
+  h.Chord(kTab, Grid(track));
+  // Three new empty patterns after the track's own: base, base + 1, base + 2.
+  const std::size_t base = sequencer.PatternCount(track);
+  assert(base + 3 <= synth::kSequencerMaxPatternCount);
+  for (std::size_t pattern = base; pattern < base + 3; ++pattern) assert(sequencer.SelectOrCreatePattern(pattern));
+  synth::SongRow row;
+  for (std::size_t t = 0; t < groove::kTrackCount; ++t) row.patterns[t] = -1;
+  row.patterns[track] = static_cast<std::int8_t>(base + 2);
+  assert(sequencer.InsertSongRow(0, row));
+
+  GoToScene(h, 3);
+  while (app.Ui().CurrentPage() != groove::kTapeSong) h.Tap(kCtrl);
+  h.Tap(Grid(4 + 0));
+  assert(h.State().songRow == 0);
+  h.Chord(kFn, c);
+  assert(h.State().songClipboardValid && h.State().songClipboard.patterns[track] == static_cast<std::int8_t>(base + 2));
+
+  // base + 1 deleted: the copied row's base + 2 is base + 1 now.
+  const auto deleteActive = [&](std::size_t pattern) {
+    GoToScene(h, 2);
+    assert(sequencer.SelectOrCreatePattern(pattern) && sequencer.ActivePattern(track) == pattern);
+    h.Chord(kFn, x);
+    assert(h.Modal() != nullptr && h.Modal()->kind == ModalKind::Confirm);
+    h.Tap(kEnter);
+    h.Wait(300);
+    assert(h.Modal() == nullptr);
+  };
+  deleteActive(base + 1);
+  assert(sequencer.PatternCount(track) == base + 2 && h.State().songClipboard.patterns[track] == static_cast<std::int8_t>(base + 1));
+  assert(sequencer.SongRowAt(0).patterns[track] == static_cast<std::int8_t>(base + 1));
+  // And the one it named deleted: silent on this track.
+  deleteActive(base + 1);
+  assert(h.State().songClipboard.patterns[track] == -1);
+  deleteActive(base);
+  assert(sequencer.PatternCount(track) == base);
+
+  // A full song: DUP and PASTE say so (the menu does not claim it worked).
+  GoToScene(h, 3);
+  row.patterns[track] = -1;
+  while (sequencer.SongLength() < synth::kSongMaxRows) assert(sequencer.InsertSongRow(sequencer.SongLength(), row));
+  h.Chord(kFn, d);
+  assert(sequencer.SongLength() == synth::kSongMaxRows && h.State().toast.text == "SONG FULL: 64 ROWS");
+  h.Wait(3000);
+  assert(h.State().toast.text.empty());
+  h.Chord(kFn, v);
+  assert(sequencer.SongLength() == synth::kSongMaxRows && h.State().toast.text == "SONG FULL: 64 ROWS");
+
+  while (sequencer.SongLength() > 0) assert(sequencer.DeleteSongRow(0));
+  for (std::size_t index = 0; index < song.size(); ++index) assert(sequencer.InsertSongRow(index, song[index]));
+  GoToScene(h, 1);
+}
+
 int main()
 {
   // Projects and samples go to a scratch card under the test's working directory.
@@ -5618,6 +5936,17 @@ int main()
   app->UseClock(&FakeClock);
   Harness h(*app);
   h.Frames(4);
+
+  // Another seed (CARDENZA_FUZZ_SEED, rounds CARDENZA_FUZZ_ROUNDS) runs the key storm alone: the workflows
+  // after it expect what the default seed's storm leaves (views, the recording gain, user presets).
+  if (std::getenv("CARDENZA_FUZZ_SEED") != nullptr)
+  {
+    TestNoStuckNotes(h);
+    std::filesystem::current_path(std::filesystem::temp_directory_path());
+    std::filesystem::remove_all(root);
+    std::cout << "Key storm passed\n";
+    return 0;
+  }
 
   TestPresetBrowsers(h);
   TestBoot(h);
@@ -5664,6 +5993,10 @@ int main()
   TestEveryParameter(h);
   TestClearDeletesEmptyPattern(h);
   TestPasteAcrossTracks(h);
+  TestHeldKeysStayOnTheirScreen(h);
+  TestQuickControlsInInputScreens(h);
+  TestTakeBack(h);
+  TestSongClipboardFollowsDelete(h);
   // Last: it runs every item of the SEQ menu, which changes the pattern.
   TestMenuFeedback(h);
 

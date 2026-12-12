@@ -59,6 +59,11 @@ constexpr std::uint32_t kMaxReleaseBlocks = 12u * kSampleRate / static_cast<std:
 // (a NaN in its state): the voice is set up again.
 constexpr int kStuckLevel = 30000;
 constexpr std::uint16_t kStuckBlocks = 2048;
+// A voice given up (FadeVoice, the 12 s limit) fades out over this many frames, the runtime's block,
+// counted across Render calls: a call can be shorter (the effects path ends on an AMY block, the
+// simulators render in smaller pieces), and a fade as long as one such call could click.
+constexpr std::uint16_t kFadeFrames = 256;
+constexpr float kFadeStep = 1.0f / static_cast<float>(kFadeFrames);
 
 // PSRAM left for patterns, samples and the plain allocations that spill there; on a board without
 // PSRAM, internal RAM left for everything else.
@@ -80,13 +85,14 @@ CARDENZA_PLAITS_NOINLINE void* AllocateZeroed(std::size_t bytes)
 struct PlaitsTrack::Voice {
   bool active = false;    // renders: held or ringing out
   bool gate = false;      // its key is down
-  bool fading = false;    // fades out over the next Render call and stops
+  bool fading = false;    // fades out over its next kFadeFrames frames and stops
   bool lastHigh = false;  // TRIG as the last block sent it
   std::uint8_t note = 0;
   std::uint8_t lowBlocks = 0;      // blocks of TRIG low before the next strike (a voice played again)
   std::uint8_t minGateBlocks = 0;  // blocks the key still counts as down
   std::uint16_t silentBlocks = 0;
   std::uint16_t stuckBlocks = 0;
+  std::uint16_t fadeLeft = 0;  // frames of its fade to go
   std::uint32_t releasedBlocks = 0;
   std::uint32_t serial = 0;  // when its key went down, or up: the lowest is the oldest
   int loadedModel = -1;      // the model its last block rendered (-1: none, or to be set up again)
@@ -310,6 +316,7 @@ PlaitsTrack::Faded PlaitsTrack::FadeVoice()
   }
   if (victim == nullptr) return Faded::None;
   victim->fading = true;
+  victim->fadeLeft = kFadeFrames;
   return victim->gate ? Faded::Held : Faded::Tail;
 }
 
@@ -427,7 +434,11 @@ void PlaitsTrack::RenderBlock(Voice& voice)
   voice.silentBlocks = peak <= kSilentPeak ? static_cast<std::uint16_t>(voice.silentBlocks + 1) : std::uint16_t{0};
   if (voice.silentBlocks >= kSilentBlocks) EndVoice(voice, false);
   else if (releaseDamps_ && voice.amp < kAmpFloor) EndVoice(voice, true);
-  else if (voice.releasedBlocks >= kMaxReleaseBlocks) voice.fading = true;
+  else if (voice.releasedBlocks >= kMaxReleaseBlocks && !voice.fading)
+  {
+    voice.fading = true;
+    voice.fadeLeft = kFadeFrames;
+  }
 }
 
 void PlaitsTrack::Render(float* out, std::size_t frames)
@@ -439,11 +450,9 @@ void PlaitsTrack::Render(float* out, std::size_t frames)
     Voice& voice = *voices_[index];
     if (!voice.active) continue;
     const bool fading = voice.fading;
-    const float fadeStep = fading ? 1.0f / static_cast<float>(frames) : 0.0f;
-    float fade = 1.0f;
     voice.callPeak = 0;
     std::size_t done = 0;
-    while (done < frames)
+    while (done < frames && !(fading && voice.fadeLeft == 0))
     {
       if (voice.pendingRead >= kBlock)
       {
@@ -457,10 +466,10 @@ void PlaitsTrack::Render(float* out, std::size_t frames)
       float* target = out + done;
       if (fading)
       {
-        for (std::size_t frame = 0; frame < count; ++frame)
+        for (std::size_t frame = 0; frame < count && voice.fadeLeft != 0; ++frame)
         {
-          target[frame] += source[frame] * fade;
-          fade = (std::max)(0.0f, fade - fadeStep);
+          --voice.fadeLeft;
+          target[frame] += source[frame] * (static_cast<float>(voice.fadeLeft) * kFadeStep);
         }
       }
       else
@@ -470,7 +479,7 @@ void PlaitsTrack::Render(float* out, std::size_t frames)
       voice.pendingRead += count;
       done += count;
     }
-    if (fading && voice.active) EndVoice(voice, true);
+    if (fading && voice.active && voice.fadeLeft == 0) EndVoice(voice, true);
   }
 }
 

@@ -229,7 +229,14 @@ bool IsProjectNameValid(const std::string& name) {
 
 std::vector<std::string> ListProjects() {
   std::vector<std::string> result;
+  // A rename that only changed the case goes through a step name (RenameProjectFile); a power cut
+  // between its two steps leaves the file under that name, put back here.
+  std::vector<std::string> stranded;
   auto add = [&](const std::string& filename) {
+    if (filename.size() > 4 && filename.compare(filename.size() - 4, 4, ".ren") == 0) {
+      stranded.push_back(filename);
+      return;
+    }
     std::string candidate = filename;
     if (candidate.size() > 11 && candidate.substr(candidate.size() - 11) == ".ccproj.bak") candidate.resize(candidate.size() - 4);
     if (candidate.size() > 7 && candidate.substr(candidate.size() - 7) == ".ccproj") {
@@ -249,6 +256,14 @@ std::vector<std::string> ListProjects() {
     if (it->is_regular_file(error)) add(it->path().filename().string());
   }
 #endif
+  for (const std::string& filename : stranded) {
+    const std::string from = directory + "/" + filename;
+    const std::string to = from.substr(0, from.size() - 4);
+    if (!Exists(to) && std::rename(from.c_str(), to.c_str()) == 0) {
+      std::printf("Groove: %s put back after a rename that did not finish\n", filename.c_str());
+      add(filename.substr(0, filename.size() - 4));
+    }
+  }
   std::sort(result.begin(), result.end());
   result.erase(std::unique(result.begin(), result.end()), result.end());
   return result;
@@ -344,49 +359,59 @@ private:
   std::uint32_t hash_ = 2166136261u;
 };
 
-// The engine file goes first (or a stale one away): a cut between the two writes leaves an engine file
-// whose entries the old .ccproj's fallbacks may not match, which then plays them (TrackHash).
-bool WriteEngineFile(const std::string& path, const ProjectData& project) {
-  const std::string enginePath = EnginePath(path);
-  std::ostringstream text;
-  if (!WriteEngineText(text, project)) return !Exists(enginePath) || std::remove(enginePath.c_str()) == 0;
-  // Written whole beside it, then put in its place (FAT cannot rename over a file).
-  const std::string temporary = enginePath + ".tmp";
-  std::ofstream file(temporary, std::ios::trunc | std::ios::binary);
+// Writes `contents` whole to `path` (a temporary file beside the one it replaces).
+template <typename Write>
+bool WriteWhole(const std::string& path, Write write) {
+  // Binary: the same bytes on every host (a Windows text stream wrote CRLF).
+  std::ofstream file(path, std::ios::trunc | std::ios::binary);
   if (!file) return false;
-  file << text.str();
+  write(file);
   file.flush();
   const bool written = file.good();
   file.close();
-  if (!written || file.fail() || (Exists(enginePath) && std::remove(enginePath.c_str()) != 0) || std::rename(temporary.c_str(), enginePath.c_str()) != 0) {
-    std::remove(temporary.c_str());
-    return false;
-  }
-  return true;
+  if (written && !file.fail()) return true;
+  std::remove(path.c_str());
+  return false;
 }
 
+// The project and its engine file are each written whole beside their places first (FAT cannot rename
+// over a file); then the old ones become backups and the new ones take their places, the project
+// first, and the backups go. A cut anywhere leaves a whole project (the file, or its backup:
+// ReadProject) and engine files whose entries count only where their fallbacks match the project
+// (TrackHash): ApplyEngineFile tries the engine file, then a whole temporary one, then its backup.
 ProjectResult WriteProject(const std::string& path, const ProjectData& project, int version = kProjectWriteVersion) {
-  if (!WriteEngineFile(path, project)) return ProjectResult::StorageError;
-  const bool existing = Exists(path);
   const std::string temporary = path + ".tmp";
   const std::string backup = path + ".bak";
-  // Binary: the same bytes on every host (a Windows text stream wrote CRLF).
-  std::ofstream file(temporary, std::ios::trunc | std::ios::binary);
-  if (!file) return ProjectResult::StorageError;
-  WriteProjectText(file, project, version);
-  file.flush();
-  const bool written = file.good();
-  file.close();
-  if (!written || file.fail()) { std::remove(temporary.c_str()); return ProjectResult::StorageError; }
-  // FAT and Windows cannot replace an existing file with rename. Preserve a recoverable backup.
-  if (existing) {
-    if (Exists(backup) && std::remove(backup.c_str()) != 0) return ProjectResult::StorageError;
-    if (std::rename(path.c_str(), backup.c_str()) != 0) return ProjectResult::StorageError;
+  const std::string enginePath = EnginePath(path);
+  const std::string engineTemporary = enginePath + ".tmp";
+  const std::string engineBackup = enginePath + ".bak";
+  std::ostringstream engines;
+  const bool hasEngines = WriteEngineText(engines, project);
+  if (hasEngines && !WriteWhole(engineTemporary, [&](std::ostream& out) { out << engines.str(); })) return ProjectResult::StorageError;
+  if (!WriteWhole(temporary, [&](std::ostream& out) { WriteProjectText(out, project, version); })) {
+    std::remove(engineTemporary.c_str());
+    return ProjectResult::StorageError;
+  }
+  const bool existing = Exists(path);
+  if (existing && ((Exists(backup) && std::remove(backup.c_str()) != 0) || std::rename(path.c_str(), backup.c_str()) != 0)) {
+    std::remove(temporary.c_str());
+    std::remove(engineTemporary.c_str());
+    return ProjectResult::StorageError;
   }
   if (std::rename(temporary.c_str(), path.c_str()) != 0) {
     if (existing) std::rename(backup.c_str(), path.c_str());
+    std::remove(temporary.c_str());
+    std::remove(engineTemporary.c_str());
     return ProjectResult::StorageError;
   }
+  // The engine file: the old one its backup until the new one is in place. A failure here leaves the
+  // new one whole as the temporary file, which the reader takes, and says so (the autosave tries again).
+  if (Exists(enginePath) && ((Exists(engineBackup) && std::remove(engineBackup.c_str()) != 0) ||
+                             std::rename(enginePath.c_str(), engineBackup.c_str()) != 0))
+    return ProjectResult::StorageError;
+  if (hasEngines && std::rename(engineTemporary.c_str(), enginePath.c_str()) != 0) return ProjectResult::StorageError;
+  if (!hasEngines) std::remove(engineTemporary.c_str());
+  if (Exists(engineBackup)) std::remove(engineBackup.c_str());
   if (existing) std::remove(backup.c_str());
   return ProjectResult::Ok;
 }
@@ -403,16 +428,17 @@ public:
 
 ProjectResult ReadProjectText(std::istream& file, ProjectData& destination);
 
-// Takes the engine file's tracks into `project` where its fallbacks still match (ProjectData::foreign);
-// a missing, unreadable or later-format file changes nothing: the fallbacks play.
-void ApplyEngineFile(const std::string& path, ProjectData& project) {
+// Reads one engine file into `entries`, for the tracks that have none yet and only where the .ccproj
+// still holds the fallback the entry was written with. All or nothing: a file that does not parse to its
+// END (missing, cut short, a later format) gives nothing.
+void ReadEngineEntries(const std::string& path, const ProjectData& project, std::array<std::optional<StoredTrack>, kSynthTrackCount>& entries) {
   struct stat info{};
   if (stat(path.c_str(), &info) != 0 || info.st_size <= 0 || static_cast<std::size_t>(info.st_size) > kMaxEngineFileBytes) return;
   std::ifstream file(path);
   if (!file) return;
   int version = 0;
   if (!ReadExpected(file, "CARDENZA_ENGINES") || !(file >> version) || version != kEngineFileVersion) return;
-  std::array<std::optional<StoredTrack>, kSynthTrackCount> entries;
+  std::array<std::optional<StoredTrack>, kSynthTrackCount> read;
   for (;;) {
     char token[16]{};
     if (!(file >> std::setw(sizeof(token)) >> token)) return;
@@ -429,9 +455,19 @@ void ApplyEngineFile(const std::string& path, ProjectData& project) {
       int value = 0;
       if (!ReadQuoted(file, id, 64) || !(file >> value) || !entry.state.values.emplace(id, value).second) return;
     }
-    // Only where the .ccproj still holds the fallback this entry was written with.
-    if (hash == TrackHash(index, ProjectTrack(project, index))) entries[index] = std::move(entry);
+    if (hash == TrackHash(index, ProjectTrack(project, index))) read[index] = std::move(entry);
   }
+  for (std::size_t track = 0; track < kSynthTrackCount; ++track)
+    if (!entries[track] && read[track]) entries[track] = std::move(read[track]);
+}
+
+// Takes the engine file's tracks into `project` where its fallbacks still match (ProjectData::foreign);
+// a missing, unreadable or later-format file changes nothing: the fallbacks play. After a cut while it
+// was being replaced (WriteProject) the new one may still be the temporary file, or the old one the
+// backup: a track takes the first of the three that matches it.
+void ApplyEngineFile(const std::string& path, ProjectData& project) {
+  std::array<std::optional<StoredTrack>, kSynthTrackCount> entries;
+  for (const std::string& candidate : {path, path + ".tmp", path + ".bak"}) ReadEngineEntries(candidate, project, entries);
   ProjectData taken;
   for (std::size_t track = 0; track < kSynthTrackCount; ++track) {
     if (!entries[track]) continue;
@@ -455,15 +491,23 @@ void ApplyEngineFile(const std::string& path, ProjectData& project) {
   }
 }
 
-ProjectResult ReadProject(const std::string& path, ProjectData& destination) {
-  // A backup is recoverable after interruption between the two rename operations.
-  const std::string source = Exists(path) ? path : path + ".bak";
+ProjectResult ReadProjectSource(const std::string& source, ProjectData& destination) {
   struct stat info{};
   if (stat(source.c_str(), &info) != 0) return ProjectResult::StorageError;
   if (info.st_size <= 0 || static_cast<std::size_t>(info.st_size) > kMaxProjectBytes) return ProjectResult::Invalid;
   std::ifstream file(source);
   if (!file) return ProjectResult::StorageError;
-  const ProjectResult result = ReadProjectText(file, destination);
+  return ReadProjectText(file, destination);
+}
+
+ProjectResult ReadProject(const std::string& path, ProjectData& destination) {
+  // The backup after a cut between the two renames (WriteProject), or when the file itself does not
+  // read (a damaged card): the state before the last save rather than nothing.
+  ProjectResult result = Exists(path) ? ReadProjectSource(path, destination) : ProjectResult::StorageError;
+  if (result != ProjectResult::Ok && result != ProjectResult::NoMemory && Exists(path + ".bak")) {
+    const ProjectResult backup = ReadProjectSource(path + ".bak", destination);
+    if (backup == ProjectResult::Ok || !Exists(path)) result = backup;
+  }
   if (result == ProjectResult::Ok) ApplyEngineFile(EnginePath(path), destination);
   return result;
 }
@@ -668,10 +712,15 @@ ProjectResult RenameProjectFile(const std::string& from, const std::string& to) 
     return ProjectResult::StorageError;
   }
   // The engine file goes along (one left behind by an older firmware's rename under the new name is
-  // not this project's). A failure here costs only the tracks older firmware does not have.
+  // not this project's). Without it the project would lose its tracks of engines past the first
+  // four, so a failed move puts the project back under its old name.
   const std::string engines = EnginePath(source);
   if (!caseOnly && Exists(EnginePath(target))) std::remove(EnginePath(target).c_str());
-  if (Exists(engines)) (void)move(engines, EnginePath(target));
+  if (Exists(engines) && !move(engines, EnginePath(target))) {
+    if (backup) move(target + ".bak", source + ".bak");
+    if (file) move(target, source);
+    return ProjectResult::StorageError;
+  }
   return ProjectResult::Ok;
 }
 

@@ -462,11 +462,11 @@ static bool WriteFileAtomicOnce(const std::string& path, std::string_view conten
   return true;
 }
 
-bool WriteFileAtomic(const std::string& path, std::string_view contents)
+bool WriteFileAtomic(const std::string& path, std::string_view contents, bool report)
 {
   if (Refused(path)) return false;
   const bool written = WriteFileAtomicOnce(path, contents);
-  if (!written) ReportCardIoError();
+  if (!written && report) ReportCardIoError();
   return written;
 }
 

@@ -19,6 +19,9 @@ using SettingsEntry = std::pair<std::string, std::string>;
 inline constexpr std::size_t kMaxSettingsKey = 48;
 inline constexpr std::size_t kMaxSettingsValue = 200;
 inline constexpr std::size_t kMaxSettingsFileBytes = 16 * 1024;
+// Keys a settings file keeps; later new keys in a file are ignored (a file that grew without bound
+// would otherwise take internal RAM a plain allocation at a time).
+inline constexpr std::size_t kMaxSettingsEntries = 256;
 
 bool IsValidSettingsKey(std::string_view key);
 bool IsValidSettingsValue(std::string_view value);
@@ -91,6 +94,7 @@ private:
   std::vector<Edit> edits_;
   bool loaded_ = false;
   bool dirty_ = false;
+  bool tooLargeSaid_ = false;
   std::uint32_t revision_ = 0;
 };
 

@@ -43,10 +43,12 @@ void SetSamplerFrames(std::size_t engineIndex, SharedSampleBuffer frames, std::u
 // track by then. The caller may let go of its own references at once: the render thread never frees a
 // patch, it hands the ones it lets go of back to CollectSoundFontPrograms.
 void SetSoundFontProgram(std::size_t engineIndex, std::shared_ptr<const sf2::Program> program);
-// Frees the patches the render thread let go of. The UI thread, every frame (SynthRack does).
+// Frees the patches and voice packs the render thread let go of. The UI thread, every frame (SynthRack
+// does).
 void CollectSoundFontPrograms();
 // A vocal track's voice pack (Library/Synth/Core/Engines/Vocal/VocalPack.h); the notes it sings stop.
-// Queued like every other call; ignored when the track is not a vocal one by then.
+// Queued like every other call; ignored when the track is not a vocal one by then. As with a patch, the
+// render thread never frees a pack: the one it lets go of goes back to CollectSoundFontPrograms.
 void SetVocalPack(std::size_t engineIndex, std::shared_ptr<const vocal::Pack> pack);
 // A vocal track as of the last rendered block: the word a held note sings (-1 for none) and a count of
 // the words started (its low 16 bits). None and zero for any other track.
@@ -60,6 +62,9 @@ void SetLineInput(LineInput input);
 bool ShedVoice();
 // Voices stopped so far because rendering fell behind anyway (0 in normal use).
 std::uint32_t ShedVoiceCount();
+// Blocks whose mix held an infinity or a NaN (silenced at the limiter, the effects' state cleared;
+// 0 in normal use: a count above it is a bug in a voice or an effect).
+std::uint32_t NonFiniteBlockCount();
 // Voices faded out so far to keep the next block within the render budget (on the board: let-go tails
 // when many pile up; 0 on hosts).
 std::uint32_t FadedVoiceCount();

@@ -87,10 +87,12 @@ inline bool InspectMono16Wav(std::ifstream& file, WavInfo& info)
   {
     return false;
   }
-  const std::uint64_t riffEnd = static_cast<std::uint64_t>(ReadU32(file)) + 8;
+  // The chunks are read within the RIFF size and the file both: files with data after the RIFF chunk
+  // (metadata some recorders append) or a RIFF size that overstates the file still read, as far as
+  // their chunks are whole; a last chunk of odd size may lack its pad byte.
+  const std::uint64_t riffEnd = std::min<std::uint64_t>(static_cast<std::uint64_t>(ReadU32(file)) + 8, static_cast<std::uint64_t>(length));
   file.read(id.data(), id.size());
-  if (!file || riffEnd < 12 || riffEnd != static_cast<std::uint64_t>(length) ||
-      std::string_view(id.data(), id.size()) != "WAVE")
+  if (!file || riffEnd < 12 || std::string_view(id.data(), id.size()) != "WAVE")
   {
     return false;
   }
@@ -109,7 +111,7 @@ inline bool InspectMono16Wav(std::ifstream& file, WavInfo& info)
     const std::uint32_t size = ReadU32(file);
     const std::uint64_t dataOffset = offset + 8;
     const std::uint64_t next = dataOffset + size + (size & 1u);
-    if (!file || next > riffEnd)
+    if (!file || (next > riffEnd && dataOffset + size != riffEnd))
     {
       return false;
     }
@@ -154,8 +156,21 @@ inline bool InspectMono16Wav(std::ifstream& file, WavInfo& info)
   return true;
 }
 
+// A replacement a power cut interrupted (WriteMono16WavFrom: the old file renamed to .bak, the new one
+// not yet in its place) leaves only the backup: it becomes the file again. Beside a file, a backup is
+// what a finished replacement did not remove yet. False only when a backup is left that could not be
+// dealt with.
+inline bool RecoverWavBackup(const std::string& path)
+{
+  const std::string backup = path + ".bak";
+  if (!std::ifstream(backup, std::ios::binary).good()) return true;
+  if (std::ifstream(path, std::ios::binary).good()) return std::remove(backup.c_str()) == 0;
+  return std::rename(backup.c_str(), path.c_str()) == 0;
+}
+
 inline bool ReadMono16Wav(const std::string& path, audio::SharedSampleBuffer& frames, std::uint32_t& sampleRate)
 {
+  (void)RecoverWavBackup(path);
   std::ifstream file(path, std::ios::binary);
   WavInfo info;
   if (!file || !InspectMono16Wav(file, info))
@@ -247,8 +262,8 @@ inline bool WriteMono16WavFrom(const std::string& path, std::size_t frameCount, 
   }
   const std::string temporary = path + ".tmp";
   const std::string backup = path + ".bak";
-  // A previous interrupted replacement must remain recoverable.
-  if (std::ifstream(backup, std::ios::binary).good())
+  // A previous interrupted replacement is put right first; a backup that stays is never written over.
+  if (!RecoverWavBackup(path))
   {
     return false;
   }

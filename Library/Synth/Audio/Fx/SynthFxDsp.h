@@ -234,6 +234,9 @@ class SendBuses {
   // Peaks of the two returns (after LEVEL) during the last Process call.
   float DelayPeak() const { return delayPeak_; }
   float ReverbPeak() const { return reverbPeak_; }
+  // Silences both buses at once (lines, filters and heads), keeping their memory: after a non-finite
+  // sample reached the mix, so nothing it left in a feedback path keeps sounding.
+  void Clear();
 
  private:
   static constexpr std::size_t kIdleFrames = 44100;

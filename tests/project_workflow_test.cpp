@@ -104,6 +104,7 @@ void SetEnginePreset(std::size_t, std::string_view) {}
 void SetEngineParameter(std::size_t, std::string_view, int) {}
 void SetSamplerFrames(std::size_t index, SharedSampleBuffer sample, std::uint32_t) { audioSamples.at(index) = std::move(sample); }
 void SetSoundFontProgram(std::size_t, std::shared_ptr<const sf2::Program>) {}
+void SetVocalPack(std::size_t, std::shared_ptr<const vocal::Pack>) {}
 void CollectSoundFontPrograms() {}
 void NoteOn(std::size_t index, std::uint8_t note, std::uint8_t velocity) {
   audioLastNotes.at(index) = note;
@@ -623,7 +624,7 @@ void TestSequencerDestructiveActions() {
     sequence.activePattern = 2;
     for (std::size_t pattern = 0; pattern < 3; ++pattern) {
       for (const std::size_t step : {0u, 5u}) {
-        auto& note = sequence.patterns[pattern].steps[step].notes[0];
+        auto& note = sequence.patterns[pattern].steps.Edit(step).notes[0];
         note.active = true;
         note.note = static_cast<std::uint8_t>(60 + track * 12 + pattern);
         note.microstep = step == 0 ? 3 : 5;
@@ -662,7 +663,7 @@ void TestSequencerDestructiveActions() {
   app.HandleMatrixKeyEvent(0, kHomeRightBarColumn, false);
   Tap(app, SequencerStepRow(5), SequencerStepColumn(5));
   app.HandleMatrixKeyEvent(2, kHomeLeftBarColumn, false);
-  expected.sequence->tracks[0].patterns[2].steps[5].notes[0].microstep = 0;
+  expected.sequence->tracks[0].patterns[2].steps.Edit(5).notes[0].microstep = 0;
   checkSaved("seq-qnt-step-target");
 
   holdPatterns();
@@ -674,7 +675,7 @@ void TestSequencerDestructiveActions() {
   app.HandleMatrixKeyEvent(0, kHomeRightBarColumn, false);
   assert(Screen(app).sequencer.activePattern == 2 && Screen(app).sequencer.patternCount == 4);
   for (const std::size_t step : {0u, 5u})
-    expected.sequence->tracks[0].patterns[0].steps[step].notes[0].microstep = 0;
+    expected.sequence->tracks[0].patterns[0].steps.Edit(step).notes[0].microstep = 0;
   checkSaved("seq-qnt-pattern-target");
 
   holdPatterns();
@@ -887,7 +888,7 @@ void TestSequencerHomeViews() {
   ProjectData after;
   assert(LoadProjectFile("seq-view-after", after) == ProjectResult::Ok);
   before.sequence->tracks[0].defaultVelocity = 88;
-  for (const std::size_t step : {0u, 5u}) before.sequence->tracks[0].patterns[0].steps[step].notes[0].velocity = 88;
+  for (const std::size_t step : {0u, 5u}) before.sequence->tracks[0].patterns[0].steps.Edit(step).notes[0].velocity = 88;
   AssertProjectEqual(before, after); // Only the deliberately edited velocities changed.
   app.HandleHomeButtonEvent(true);
   assert(Screen(app).showSequencerGrid);
@@ -1112,8 +1113,8 @@ void TestDrumsWorkflow() {
   // remain invalid. The legacy 1/2/3 meanings must not shift.
   std::ifstream stored(storageRoot / "Project" / "drums-saved.ccproj");
   std::string serialized((std::istreambuf_iterator<char>(stored)), std::istreambuf_iterator<char>());
-  assert(serialized.find("CARDENZA_PROJECT 4\n") == 0 && serialized.find("TRACK 0 4 ") != std::string::npos);
-  saved.kinds[0] = static_cast<SynthEngineKind>(5);
+  assert(serialized.find("CARDENZA_PROJECT " + std::to_string(kProjectWriteVersion) + "\n") == 0 && serialized.find("TRACK 0 4 ") != std::string::npos);
+  saved.kinds[0] = static_cast<SynthEngineKind>(99);
   assert(SaveProjectFile("drums-invalid", saved, false) == ProjectResult::Invalid);
   saved.kinds[0] = SynthEngineKind::Drums;
   saved.samples[0] = "wrong.wav";

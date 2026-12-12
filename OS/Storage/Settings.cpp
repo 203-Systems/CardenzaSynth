@@ -40,7 +40,7 @@ bool EqualsIgnoreCase(std::string_view text, std::string_view lower)
   return true;
 }
 
-enum class FileState { Missing, Regular, Error };
+enum class FileState { Missing, Regular, TooLarge, Error };
 
 FileState InspectSettingsFile(const std::string& path, std::size_t& size)
 {
@@ -56,13 +56,15 @@ FileState InspectSettingsFile(const std::string& path, std::size_t& size)
 #else
   const bool regular = S_ISREG(info.st_mode);
 #endif
-  if (!regular || info.st_size < 0 || static_cast<unsigned long long>(info.st_size) > kMaxSettingsFileBytes)
-    return FileState::Error;
+  if (!regular || info.st_size < 0) return FileState::Error;
+  // A file past the limit is not one this code wrote: it is neither read nor replaced, and it is no
+  // sign of a card that stopped answering.
+  if (static_cast<unsigned long long>(info.st_size) > kMaxSettingsFileBytes) return FileState::TooLarge;
   size = static_cast<std::size_t>(info.st_size);
   return FileState::Regular;
 }
 
-bool ReadCardSettings(const std::string& path, std::vector<SettingsEntry>& entries)
+bool ReadCardSettings(const std::string& path, std::vector<SettingsEntry>& entries, bool* tooLarge = nullptr)
 {
   if (path.empty() || !CardPresent()) return false;
   std::string source = path;
@@ -72,6 +74,11 @@ bool ReadCardSettings(const std::string& path, std::vector<SettingsEntry>& entri
   {
     source += ".bak";
     state = InspectSettingsFile(source, size);
+  }
+  if (state == FileState::TooLarge)
+  {
+    if (tooLarge != nullptr) *tooLarge = true;
+    return false;
   }
   if (state == FileState::Error) return false;
   if (state == FileState::Missing)
@@ -140,7 +147,8 @@ std::vector<SettingsEntry> ParseSettings(std::string_view text, std::size_t* rej
     }
     const auto existing = std::find_if(entries.begin(), entries.end(), [&](const SettingsEntry& entry) { return entry.first == key; });
     if (existing != entries.end()) existing->second = std::string(value);
-    else entries.emplace_back(std::string(key), std::string(value));
+    else if (entries.size() < kMaxSettingsEntries) entries.emplace_back(std::string(key), std::string(value));
+    else ++rejected;
   }
   if (rejectedLines != nullptr) *rejectedLines = rejected;
   return entries;
@@ -299,9 +307,18 @@ bool Settings::Flush()
 {
   if (!dirty_) return true;
   std::vector<SettingsEntry> merged;
-  if (!ReadCardSettings(path_, merged))
+  bool tooLarge = false;
+  if (!ReadCardSettings(path_, merged, &tooLarge))
   {
-    ReportCardIoError();  // A failed pre-save read may be the first sign of a card gone.
+    // A failed pre-save read may be the first sign of a card gone; a file too large to be settings
+    // is kept as it is (the edits stay in RAM), said once.
+    if (!tooLarge) ReportCardIoError();
+    else if (!tooLargeSaid_)
+    {
+      std::printf("settings: %s is over %u bytes: not replaced, changes kept until restart\n", path_.c_str(),
+                  static_cast<unsigned>(kMaxSettingsFileBytes));
+      tooLargeSaid_ = true;
+    }
     return false;
   }
   ApplyEdits(merged);

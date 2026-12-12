@@ -277,6 +277,7 @@ void Controller::OkPress()
   rec.okDown = true;
   rec.okHeld = false;
   rec.okDownAt = state_.now;
+  rec.okPlace = HeldPlaceNow();
 }
 
 void Controller::OkRelease()
@@ -284,7 +285,8 @@ void Controller::OkRelease()
   RecordState& rec = state_.record;
   if (!rec.okDown) return;
   rec.okDown = false;
-  if (!rec.okHeld) ToggleSeqView();
+  // Let go on another screen (ESC, TAB or CTRL tapped while it was down): the tap is not this page's.
+  if (!rec.okHeld && rec.okPlace == HeldPlaceNow()) ToggleSeqView();
   rec.okHeld = false;
 }
 
@@ -293,7 +295,9 @@ void Controller::OkTick()
   RecordState& rec = state_.record;
   if (!rec.okDown || rec.okHeld || state_.now - rec.okDownAt < kOkHoldMs) return;
   rec.okHeld = true;
-  OpenRecord();
+  // RECORD belongs to the note page OK went down on: held on into another scene or track, it opens
+  // nothing (and its release does nothing either).
+  if (rec.okPlace == HeldPlaceNow()) OpenRecord();
 }
 
 // The two views draw the same steps and take the same keys; the selection stays as it is. Drum and

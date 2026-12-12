@@ -1584,6 +1584,33 @@ void TestEngineFile() {
     assert(LoadProjectFile("engines", fallback) == ProjectResult::Ok && fallback.kinds[3] == SynthEngineKind::Sampler);
   }
   WriteText(engines, engineText);
+  // A power cut while the pair is replaced (WriteProject): the new engine file still the temporary one,
+  // or the old one already the backup; either is taken where it matches. The project's own backup is
+  // read when the project is gone or no longer reads.
+  {
+    const auto temporary = std::filesystem::path(engines.string() + ".tmp");
+    const auto backup = std::filesystem::path(engines.string() + ".bak");
+    for (const auto& left : {temporary, backup}) {
+      std::filesystem::rename(engines, left);
+      ProjectData cut;
+      assert(LoadProjectFile("engines", cut) == ProjectResult::Ok && cut.kinds[3] == SynthEngineKind::Chop &&
+             cut.engines[3].values.at("slice.01.start") == 120);
+      std::filesystem::rename(left, engines);
+    }
+    const auto projectBackup = std::filesystem::path(path.string() + ".bak");
+    std::filesystem::rename(path, projectBackup);
+    ProjectData fromBackup;
+    assert(LoadProjectFile("engines", fromBackup) == ProjectResult::Ok && fromBackup.kinds[3] == SynthEngineKind::Chop);
+    WriteText(path, "CARDENZA_PROJECT 8\nbroken");
+    ProjectData damaged;
+    assert(LoadProjectFile("engines", damaged) == ProjectResult::Ok && damaged.kinds[3] == SynthEngineKind::Chop);
+    std::filesystem::remove(path);
+    std::filesystem::rename(projectBackup, path);
+    // A save leaves neither behind.
+    assert(SaveProjectFile("engines", loaded, true) == ProjectResult::Ok);
+    for (const auto& left : {temporary, backup, projectBackup, std::filesystem::path(path.string() + ".tmp")}) assert(!std::filesystem::exists(left));
+    assert(ReadText(engines) == engineText && ReadText(path) == text);
+  }
   // A later firmware's engine (kind 42): the fallback plays, and the entry goes back out unchanged.
   {
     ProjectData later;
@@ -2294,6 +2321,11 @@ int main() {
   assert(ListProjects() == std::vector<std::string>{"round trip"});
   assert(LoadProjectFile("round trip", loaded) == ProjectResult::Ok);
   assert(SaveProjectFile("round trip", project, false) == ProjectResult::Exists);
+  // A case-only rename cut between its two steps: the file under the step name comes back.
+  std::filesystem::rename(path.string() + ".bak", path.string() + ".ren");
+  assert(ListProjects() == std::vector<std::string>{"round trip"} && std::filesystem::exists(path) &&
+         !std::filesystem::exists(path.string() + ".ren"));
+  assert(LoadProjectFile("round trip", loaded) == ProjectResult::Ok);
 
   // Force a MIDI batch to overlap Stop. Stop must wait for that batch, then release it.
   assert(sequencer->RestoreState(*project.sequence));
@@ -2343,6 +2375,7 @@ int main() {
   sequencer.reset();
   // Only files created by this test are removed.
   std::filesystem::remove(path.string() + ".bak");
+  std::filesystem::remove(path);
   std::filesystem::remove(projectDirectory);
   std::cout << "Project round-trip/recovery/malformed input and sequencer transport ordering passed\n";
 }

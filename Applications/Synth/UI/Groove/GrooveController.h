@@ -262,6 +262,25 @@ struct DrumHit {
   std::uint8_t velocity = 0;
 };
 
+// The screen a held key acts on (Controller::HeldPlaceNow): the scene, its page, the track, the
+// pop-ups over it and, on the SEQ note page, whether steps are selected. A held GRID cell and a
+// repeating ADD / SUB stop acting once it is another (ESC, CTRL or TAB tapped while they are down,
+// a pop-up opening or closing, the held steps let go): they would change what the user never held.
+struct HeldPlace {
+  Scene scene = Scene::Instrument;
+  std::uint8_t page = 0;
+  std::uint8_t track = 0;
+  std::uint8_t modals = 0;
+  ModalKind modal = ModalKind::None;
+  bool steps = false;
+};
+inline bool operator==(const HeldPlace& left, const HeldPlace& right)
+{
+  return left.scene == right.scene && left.page == right.page && left.track == right.track && left.modals == right.modals &&
+         left.modal == right.modal && left.steps == right.steps;
+}
+inline bool operator!=(const HeldPlace& left, const HeldPlace& right) { return !(left == right); }
+
 // The GRID cell being held, for the pads to pick its value. A press on a focused switch or choice
 // steps it, but only when it was a tap: holding that same cell picks instead.
 struct CellPress {
@@ -270,6 +289,8 @@ struct CellPress {
   bool stepOnRelease = false;
   bool picked = false;
   std::uint32_t at = 0;
+  // Where it is held: taken after the press did its own job (a cell on MIX or SENDS selects its track).
+  HeldPlace place{};
 };
 
 struct LeftKeyState {
@@ -291,6 +312,9 @@ struct RepeatState {
   // The press edited a held pad's notes (Controller::AdjustHeldPadNotes): the repeat edits them too,
   // and once the pad lets go it does nothing (never the whole steps' edit or the page flip).
   bool padMove = false;
+  // Where ADD / SUB went down: the repeat stops once the screen is another (a held step let go would
+  // turn FN + ADD into the next pattern, ESC out of the preset browser into preset loads on VOICE).
+  HeldPlace place{};
 };
 
 // FN is the menu of the current screen. Hold FN (or tap it to keep the menu open) and the GRID shows
@@ -379,6 +403,7 @@ struct RecordState {
   bool okDown = false;
   bool okHeld = false;
   std::uint32_t okDownAt = 0;
+  HeldPlace okPlace{};  // where OK went down: on another screen by now, it does nothing
   std::array<CaptureTake, kCaptureTakes> takes{};
   std::array<CaptureNote, kCaptureNotes> notes{};
   std::uint32_t nextNote = 0;
@@ -625,6 +650,8 @@ public:
   // The device started without a card: nothing will be saved. A notice until ENTER or ESC closes it,
   // so it is still there to read after the boot animation.
   void ShowNoCardNotice();
+  // The autosave this start could not restore, kept as the project `name` (FILES lists it).
+  void ShowRecoveredNotice(const std::string& name, const std::string& title = "AUTOSAVE NOT OPENED");
   // The files a project or the autosave names that the card does not have, a row a track (MISSING
   // FILES, waits for ENTER or ESC): `restored` the autosave, whose tracks wait for them, else a project
   // that did not load. False when nothing is missing.
@@ -759,8 +786,11 @@ private:
   void PressGrid(std::size_t index);
   void ReleaseGrid(std::size_t index);
   bool HandleFnKey(std::size_t row, std::size_t column);
+  bool FnQuickKey(std::size_t row, std::size_t column);
   bool HandleTextKey(std::size_t row, std::size_t column);
   bool HandleSearchKey(std::size_t row, std::size_t column);
+  // The screen a held key acts on now (HeldPlace).
+  HeldPlace HeldPlaceNow() const;
 
   // Navigation
   void GoToScene(Scene scene);
@@ -791,6 +821,7 @@ private:
   void SequenceEnter();
   void SongGrid(std::size_t index);
   void SongAdjust(int delta, bool coarse);
+  void SongRowRefused();
   void SongEnter();
   void SongArrow(int horizontal, int vertical);
   void MixGrid(std::size_t index);
@@ -875,6 +906,10 @@ private:
     std::string loaded;            // the preset on trial
   };
   std::optional<PresetPreview> preview_;
+  // A take that came back while a pop-up was open (ResumeTake): its screen opens once none is
+  // (kTrackCount: none waits).
+  std::size_t takeBack_ = kTrackCount;
+  void OpenTakeBack(std::size_t track);
   void ApplyEngine(synth::SynthEngineKind kind);
   bool PadForSequence(std::size_t pad, int key, const std::uint8_t* notes, std::size_t count, std::uint8_t velocity = 0);
   // ADD / SUB with pads held on the note page: the current edit lane for their notes only, on the
