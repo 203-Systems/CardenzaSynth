@@ -10,6 +10,11 @@ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 # Launcher's bootloader too. Against 80 MHz: a block's cost outside the voices 10-20% lower; the full
 # stress test ran 20 minutes without a fault (2026-11-05).
 CONFIG_ESPTOOLPY_FLASHFREQ_120M=y
+# DC-aware, as CardenzaHAL's board defaults (2026-12-22): the GD25Q128E, the alternative to the W25Q128JV,
+# needs more dummy cycles from 104 MHz, which ESP-IDF sets at the app's start only in a DC-aware build.
+# Nothing changes on a W25Q128JV. A board with a GD25Q128E needs the 203 Launcher's DC-aware bootloader
+# (boards/cardenza builds since 2026-12-22); under an older one it does not start again after a soft restart.
+CONFIG_BOOTLOADER_FLASH_DC_AWARE=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
