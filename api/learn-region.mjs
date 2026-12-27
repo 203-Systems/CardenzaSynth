@@ -1,8 +1,8 @@
 // The region the Learn site shows (the community popup): Vercel's country of the visitor.
-// Visitors in mainland China reach this site through our Hong Kong edge (8.210.6.250, chosen by the
+// Visitors in mainland China reach this site through our edge (Tokyo 13.196.99.217 since 2026-12-28, before that Hong Kong 8.210.6.250; chosen by the
 // 中国地区 line of 203.io's DNS): Vercel then sees that server (x-real-ip, which Vercel sets itself and a
-// client cannot) in Hong Kong, so a request from it counts as China. The edge only relays; this file decides.
-const RELAYS = new Set(['8.210.6.250']);
+// client cannot) there, so a request from it counts as China. The edge only relays; this file decides.
+const RELAYS = new Set(['13.196.99.217', '8.210.6.250']);
 
 export default {
   fetch(request) {
