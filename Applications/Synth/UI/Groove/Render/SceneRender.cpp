@@ -2251,7 +2251,7 @@ void DrawLink(Gfx& g, const Controller& controller, Animator& animator, const Re
     g.TextFit(cell.x + 3, cell.y + 2, cell.width - 5, asked ? "ASKING" : first, asked ? kFn : peer.linked || held ? ink : kDim);
     g.TextFit(cell.x + 3, cell.y + 11, cell.width - 5, second, ink);
     const int full = cell.width - 6;
-    const int loud = std::clamp((peer.rssi + 95) * full / 83, 1, full);
+    const int loud = std::clamp((peer.rssi + 90) * full / 80, 1, full);
     g.HLine(cell.x + 3, cell.y + cell.height - 3, loud, ink);
   }
 }

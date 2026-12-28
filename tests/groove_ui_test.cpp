@@ -4723,7 +4723,7 @@ void TestLink(Harness& h)
   SetLinkNeighbour("SYNTH E5BC", -25, false);
   run(30);
   assert(!asked());
-  SetLinkNeighbour("SYNTH E5BC", -12, false);
+  SetLinkNeighbour("SYNTH E5BC", -2, false);
   run(30);
   assert(asked() && ui.State().modals.back().title == "PLAY WITH SYNTH E5BC?" && members() == 0);
   h.Tap(kEnter);
@@ -4733,7 +4733,7 @@ void TestLink(Harness& h)
   assert(!asked() && members() == 0 && app.QueryLink().status.waiting == 0);
   // Yes here waits for the yes there.
   SetLinkNeighbour("SYNTH E5BC", -60, false);
-  SetLinkNeighbour("SYNTH E5BC", -12, false);
+  SetLinkNeighbour("SYNTH E5BC", -2, false);
   run(700);
   h.Tap(kEnter);
   run(30);

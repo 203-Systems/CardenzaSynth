@@ -150,7 +150,7 @@ void SetLinkNeighbour(const std::string& name, int rssi, bool linked)
   peer.id = static_cast<std::uint32_t>(index + 1);
   name.copy(peer.name, sizeof(peer.name) - 1);
   peer.rssi = static_cast<std::int8_t>(rssi);
-  const bool near = rssi >= -18;
+  const bool near = rssi >= -8;
   if (near && !peer.near && !linked) g_link.offer = peer.id;
   peer.near = near;
   if (linked && !peer.linked) LinkPeers(peer);
