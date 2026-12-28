@@ -166,6 +166,7 @@ GrooveApp::GrooveApp() : controller_(*this) {}
 GrooveApp::~GrooveApp()
 {
   // Silence the engines and hand the sample memory back before the next app starts.
+  StopLink();
   sampler_.KeepTakesOnCard();
   sequencer_.ArpReleaseAll();
   sequencer_.Stop();
@@ -693,6 +694,7 @@ void GrooveApp::Tick()
 #endif
   // The log waits while a sample plays from the card (OS/Storage SetCardStreaming).
   os::storage::SetCardStreaming(synth::audio::SampleStreamsReading());
+  ServiceLink(NowMs());
   ReadComputerMidi();
   SendQueuedComputerMidi();
   sampler_.Tick();
@@ -1110,6 +1112,7 @@ void GrooveApp::ReleaseComputerNotes(std::size_t onlyTrack)
 
 void GrooveApp::Panic()
 {
+  SetPlaying(false);
   sequencer_.Stop();
   sequencer_.SetRecordArmed(false);
   for (std::size_t track = 0; track < synth::kSynthTrackCount; ++track) synth::audio::AllNotesOff(track);

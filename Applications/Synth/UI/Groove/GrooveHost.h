@@ -43,6 +43,19 @@ struct SystemInfo {
   bool storageReady = false;
 };
 
+// The link with devices nearby (SETUP LINK). While it is on and the radio is not: what it waits for.
+enum class LinkWait : std::uint8_t {
+  None,
+  Playing,  // starting the radio would be heard: when nothing plays
+  Memory,
+  NoRadio,
+  Guide,    // a lesson is this device's alone
+};
+struct LinkInfo {
+  Device::Link::Status status;
+  LinkWait waiting = LinkWait::None;
+};
+
 // Everything the UI may do to the runtime. The app implements it; UI tests can drive the real app.
 class Host {
 public:
@@ -59,6 +72,8 @@ public:
   virtual void NoteOff(std::size_t track, std::uint8_t note) = 0;
   // Stops the sequencer and silences every engine.
   virtual void Panic() = 0;
+  // PLAY and STOP: this device's sequencer, or everyone's while devices are linked.
+  virtual void SetPlaying(bool playing) = 0;
 
   virtual synth::SynthSequencer& Sequencer() = 0;
   virtual const synth::SynthSequencer& Sequencer() const = 0;
@@ -142,6 +157,13 @@ public:
   virtual void SetOutputChannels(os::storage::AudioOutput output) = 0;
   virtual os::storage::AudioOutput OutputChannels() const = 0;
   virtual SystemInfo QuerySystem() const = 0;
+  // Playing in step with devices nearby (device settings, sys.link and sys.link.play).
+  virtual void SetLink(bool on) = 0;
+  virtual bool LinkOn() const = 0;
+  virtual void SetLinkPlay(os::storage::LinkPlay play) = 0;
+  virtual os::storage::LinkPlay LinkPlayMode() const = 0;
+  virtual void LeaveLink() = 0;
+  virtual LinkInfo QueryLink() const = 0;
 };
 
 }  // namespace groove

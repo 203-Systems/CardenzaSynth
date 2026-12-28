@@ -261,6 +261,40 @@ struct Status {
 Status GetStatus();
 }  // namespace Community
 
+// Cardenzas (and other devices of 203 Systems) near each other playing in step: one tempo, one beat, PLAY and STOP for
+// all, over the radio, with no router and no leader; laying one on another links them. CardenzaHAL's net/link.h. The
+// simulator has no radio: Start answers false there, except with its pretend neighbours (CardenzaSim::Link).
+// System loop only, but GetStatus (any task).
+namespace Link {
+inline constexpr std::size_t kMaxPeers = 7;
+struct Peer {
+  char name[13] = {};
+  std::int8_t rssi = -127;  // dBm
+  bool linked = false;      // in step with this device
+  bool near = false;        // laid on it
+};
+struct Status {
+  bool running = false;
+  std::size_t members = 0;     // linked devices, this one among them; 0: none
+  bool inStep = false;         // linked, and on the others' time
+  std::uint32_t joins = 0;     // goes up when this device is linked with others
+  std::uint32_t milliBpm = 0;
+  bool playing = false;
+  std::int64_t beatZeroMicros = 0;  // when beat 0 was (or will be), on this device's clock
+  std::size_t peerCount = 0;
+  Peer peers[kMaxPeers];       // every device in range
+};
+// Starts the radio: some 50 ms, during which a playing sequencer would stumble, and 22 KB of internal RAM.
+bool Start();
+void Stop();
+void Tick();
+Status GetStatus();
+void SetTempo(std::uint32_t milliBpm);
+void Play();         // beat 0 is a moment from now, for everyone (alone: now)
+void StopPlaying();
+void Leave();        // not back in until the devices were apart once
+}  // namespace Link
+
 // One task below the UI for slow work nobody may wait for: what goes to the card while the device plays
 // (the log, the autosave), a card taking seconds to accept a write then holds up nobody. Run registers
 // `job` (once; a few at most) and wakes the task, which calls every registered job in turn, again if

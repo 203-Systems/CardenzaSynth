@@ -211,6 +211,18 @@ bool Controller::SettingValue(const char* id, synth::SynthParameterInfo& info, s
     choice(static_cast<int>(output), static_cast<int>(os::storage::kAudioOutputCount), static_cast<int>(os::storage::kDefaultAudioOutput),
            kOutputNames[output]);
   }
+  else if (Is(id, "sys.link"))
+  {
+    choice(host_.LinkOn() ? 1 : 0, 2, os::storage::kDefaultLinkEnabled ? 1 : 0, host_.LinkOn() ? "ON" : "OFF");
+    info.kind = synth::SynthParameterKind::Toggle;
+  }
+  else if (Is(id, "sys.link.play"))
+  {
+    // Whose PLAY and STOP are: every linked device's, or this one's alone, on the shared bar line.
+    static constexpr std::array<const char*, os::storage::kLinkPlayCount> kPlayNames{{"SHARED", "OWN"}};
+    const auto play = std::min(static_cast<std::size_t>(host_.LinkPlayMode()), os::storage::kLinkPlayCount - 1);
+    choice(static_cast<int>(play), static_cast<int>(os::storage::kLinkPlayCount), static_cast<int>(os::storage::kDefaultLinkPlay), kPlayNames[play]);
+  }
   else return false;
   return true;
 }
@@ -253,6 +265,8 @@ void Controller::AdjustSetting(const char* id, int delta)
   else if (Is(id, "sys.log")) host_.SetLogging(value != 0);
   else if (Is(id, "sys.theme")) host_.SetScreenTheme(static_cast<os::storage::Theme>(value));
   else if (Is(id, "sys.output")) host_.SetOutputChannels(static_cast<os::storage::AudioOutput>(value));
+  else if (Is(id, "sys.link")) host_.SetLink(value != 0);
+  else if (Is(id, "sys.link.play")) host_.SetLinkPlay(static_cast<os::storage::LinkPlay>(value));
   // The key range moves under held pads: let them go before they map to other notes.
   if (Is(id, "keys.layout") || Is(id, "keys.octave")) ReleaseAllPads();
   // Only project data makes the project unsaved: the keyboard, the tracks' chords and arpeggiators,
@@ -2611,6 +2625,12 @@ MenuItems Controller::Menu() const
       {
         const Slot& slot = settings->slots[SettingsFocus()];
         put(0, MenuAction::Default, "RESET", slot.IsParameter() ? slot.label : "", "OK", slot.IsParameter());
+        if (page == kSetupLink)
+        {
+          const std::size_t members = host_.QueryLink().status.members;
+          put(1, MenuAction::LeaveLink, "LEAVE", members > 1 ? std::to_string(members) + " LINKED" : "LINK", nullptr, members > 1);
+          menu[1].refusal = "NOT LINKED";
+        }
       }
       break;
   }
@@ -2722,6 +2742,10 @@ void Controller::RunMenuAction(const MenuItem& item)
       break;
     case MenuAction::SaveProjectAs: SaveProject(true); break;
     case MenuAction::RenameProject: RenameProject(); break;
+    case MenuAction::LeaveLink:
+      host_.LeaveLink();
+      ShowToast("LEFT - LAY THEM ON AGAIN TO LINK");
+      break;
     case MenuAction::None:
     default: break;
   }

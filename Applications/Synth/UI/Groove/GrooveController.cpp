@@ -173,7 +173,7 @@ std::string Controller::PageName(Scene scene, std::size_t page) const
 {
   static constexpr std::array<const char*, kTapePageCount> kTape{{"CLIPS", "ARRANGE", "LVL PAN", "PER TRK", "MASTER"}};
   static constexpr std::array<const char*, 3> kSequence{{"EDIT", "SLOTS", "LENGTH"}};
-  static constexpr std::array<const char*, kSetupPageCount> kSetup{{"SAVE BPM", "LOAD", "SCALE", "DEVICE"}};
+  static constexpr std::array<const char*, kSetupPageCount> kSetup{{"SAVE BPM", "LOAD", "SCALE", "DEVICE", "SYNC"}};
   switch (scene)
   {
     case Scene::Instrument:
@@ -192,7 +192,7 @@ std::string Controller::PageTab(Scene scene, std::size_t page) const
 {
   static constexpr std::array<const char*, kTapePageCount> kTape{{"SESSION", "SONG", "MIX", "SENDS", "FX"}};
   static constexpr std::array<const char*, 3> kSequence{{"STEPS", "PATTERN", "TRACK"}};
-  static constexpr std::array<const char*, kSetupPageCount> kSetup{{"PROJECT", "FILES", "KEYS", "SYSTEM"}};
+  static constexpr std::array<const char*, kSetupPageCount> kSetup{{"PROJECT", "FILES", "KEYS", "SYSTEM", "LINK"}};
   switch (scene)
   {
     case Scene::Instrument:
@@ -934,6 +934,11 @@ void Controller::OpenTakeBack(std::size_t track)
   ShowToast("UNSAVED TAKE IS BACK");
 }
 
+void Controller::ShowLinked(const std::string& name)
+{
+  ShowToast(name.empty() ? "LINKED" : "LINKED WITH " + name, ToastKind::Ok);
+}
+
 void Controller::ReportAutosaveProblem(const std::string& text)
 {
   ShowToast(text, ToastKind::Error);
@@ -1232,13 +1237,7 @@ void Controller::TogglePlay()
     host_.PreviewSample(state_.track);
     return;
   }
-  auto& sequencer = host_.Sequencer();
-  if (sequencer.Playing())
-  {
-    sequencer.Stop();
-    return;
-  }
-  sequencer.Play();
+  host_.SetPlaying(!host_.Sequencer().Playing());
 }
 
 void Controller::ToggleRecord()

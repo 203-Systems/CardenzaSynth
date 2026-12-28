@@ -50,6 +50,19 @@ public:
   void Stop();
   void TogglePlayback();
   bool Playing() const;
+
+  // A clock shared with other devices (the app's link). While it is followed, the transport's pulses fall on it:
+  // beat 0 is at beatZeroMicros of ClockMicros(), at milliBpm. The app says it again and again, moved by microseconds
+  // as the devices' clocks are measured; the project's tempo stays SetTempo's, whole beats a minute.
+  void FollowLink(std::int64_t beatZeroMicros, std::uint32_t milliBpm);
+  // This device's own clock again; what plays plays on from where it is.
+  void UnfollowLink();
+  // Play, on the shared clock's next bar line (beat 0 when that is still to come): the patterns start at their first
+  // step, in step with everyone, whenever this device comes in. Playing() is true from now on.
+  void PlayOnLink();
+  static std::uint64_t ClockMicros();
+  // The transport or an arpeggiator is running.
+  bool ClockRunning() const;
 #if defined(__EMSCRIPTEN__)
   // The web build has no threads, so no clock worker runs; the host pumps the clock instead.
   // Processes every pulse due by nowMicros on the host's clock: ClockLoop's steps (transport and
@@ -490,7 +503,7 @@ private:
   void ProcessTransportPulseLocked(std::uint64_t pulse,
                                    std::array<PendingMidiEvent, kMaxPendingMidiEvents>& events,
                                    std::size_t& count);
-  std::uint64_t NowMicros() const;
+  std::uint64_t NowMicros() const { return ClockMicros(); }
   void SleepUntilMicros(std::uint64_t targetMicros) const;
   std::uint64_t PulsePeriodMicrosLocked() const;
   // False when the event did not fit. Note-ons stop short of the last kReservedNoteOffs places, so every
@@ -691,6 +704,16 @@ private:
   std::array<ArpVoice, kSynthTrackCount> arps_{};
   // When an arp started from idle, the time its first pulse belongs to (0 = none).
   std::uint64_t clockStartMicros_ = 0;
+  // The link (FollowLink): waiting for its bar line, then on it.
+  std::uint64_t LinkPulseMicrosLocked(std::uint64_t pulse) const;
+  void BeginTransportLocked();
+  void AlignToLink(std::uint64_t& nextPulseMicros);
+  bool linkFollowed_ = false;
+  bool linkWaiting_ = false;
+  bool linkPlaying_ = false;
+  std::int64_t linkBeatZeroMicros_ = 0;
+  std::uint32_t linkMilliBpm_ = 120000;
+  std::uint64_t linkFirstPulse_ = 0;  // the shared clock's pulse this transport's pulse 0 falls on
   MidiSink midiSink_ = nullptr;
   void* midiSinkContext_ = nullptr;
   std::atomic<bool> clockWorkerRunning_{false};

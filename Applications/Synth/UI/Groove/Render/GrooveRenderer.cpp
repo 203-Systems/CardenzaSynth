@@ -209,6 +209,13 @@ void DrawHeader(Gfx& g, const Controller& controller, Animator& animator)
     right -= Gfx::Measure("SONG") + 4;
     g.Text(right, kHeaderY, "SONG", kFn);
   }
+  // Linked with devices nearby (SETUP LINK): PLAY, STOP and the tempo are theirs too.
+  if (const std::size_t members = controller.HostView().QueryLink().status.members; members > 1)
+  {
+    const std::string link = "LINK" + std::to_string(members);
+    right -= Gfx::Measure(link) + 4;
+    g.Text(right, kHeaderY, link, kTab);
+  }
   if (engine != nullptr)
   {
     const std::uint32_t changed = std::max(animator.PresetChangedAt(state.track), animator.TrackChangedAt());

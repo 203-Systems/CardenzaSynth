@@ -72,6 +72,7 @@ public:
   void NoteOn(std::size_t track, std::uint8_t note, std::uint8_t velocity) override;
   void NoteOff(std::size_t track, std::uint8_t note) override;
   void Panic() override;
+  void SetPlaying(bool playing) override;
   synth::SynthSequencer& Sequencer() override { return sequencer_; }
   const synth::SynthSequencer& Sequencer() const override { return sequencer_; }
   synth::SamplerManager& Sampler() override { return sampler_; }
@@ -121,6 +122,12 @@ public:
   os::storage::Theme ScreenTheme() const override;
   void SetOutputChannels(os::storage::AudioOutput output) override;
   os::storage::AudioOutput OutputChannels() const override;
+  void SetLink(bool on) override;
+  bool LinkOn() const override;
+  void SetLinkPlay(os::storage::LinkPlay play) override;
+  os::storage::LinkPlay LinkPlayMode() const override;
+  void LeaveLink() override;
+  groove::LinkInfo QueryLink() const override;
   groove::SystemInfo QuerySystem() const override;
 
   static constexpr std::array<synth::SynthEngineKind, synth::kSynthTrackCount> kDefaultKinds{{
@@ -279,6 +286,17 @@ private:
   // Each track's MACRO voices as last looked at (PlaitsVoices), to say a change in the log once.
   std::array<std::int8_t, synth::kSynthTrackCount> plaitsVoices_{};
   void CheckPlaitsVoices();
+  // GrooveAppLink.cpp
+  void ServiceLink(std::uint32_t now);
+  void FollowLink();
+  void StopLink();
+  Device::Link::Status link_{};
+  std::uint32_t linkJoins_ = 0;
+  std::uint32_t linkTriedAt_ = 0;
+  std::uint16_t linkBpm_ = 0;     // the tempo this device and the link last agreed on
+  bool linkPlayed_ = false;       // the transport was started on the link
+  bool linkFailed_ = false;
+  bool linkNoRoom_ = false;
   synth::SynthRack rack_;
   synth::SamplerManager sampler_;
   synth::SynthSequencer sequencer_;

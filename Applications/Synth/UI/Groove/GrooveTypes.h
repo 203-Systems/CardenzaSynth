@@ -50,12 +50,13 @@ inline constexpr std::uint8_t kTapeFx = 4;
 inline constexpr std::size_t kTapePageCount = 5;
 
 // SETUP sub-pages: the project and its files, then the settings for every track (KEYS) and the
-// device (SYSTEM). The settings pages are slot pages (SettingsPage(page - kSetupKeys)).
+// device (SYSTEM) and playing in step with devices nearby (LINK). The settings pages are slot pages (SettingsPage(page - kSetupKeys)).
 inline constexpr std::uint8_t kSetupProject = 0;
 inline constexpr std::uint8_t kSetupFiles = 1;
 inline constexpr std::uint8_t kSetupKeys = 2;
 inline constexpr std::uint8_t kSetupSystem = 3;
-inline constexpr std::size_t kSetupPageCount = 4;
+inline constexpr std::uint8_t kSetupLink = 4;
+inline constexpr std::size_t kSetupPageCount = 5;
 
 // TAPE SENDS rows: the per-track effect each GRID row edits (columns are the tracks).
 // TAPE MIX: what ADD / SUB change on the focused track (UiState::mixLane).

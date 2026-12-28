@@ -36,4 +36,10 @@ bool TakeDeviceMidi(std::uint8_t packet[4]);
 void SendComputerApp(const std::string& message);
 bool TakeDeviceApp(std::string& message);
 
+// A neighbour of Device::Link: there from now on (rssi in dBm), linked with this device or not; its PLAY, STOP and
+// tempo. Without one the link's radio does not start. An empty name takes them all away.
+void SetLinkNeighbour(const std::string& name, int rssi, bool linked);
+void NeighbourPlays(bool playing);
+void NeighbourTempo(std::uint32_t milliBpm);
+
 }  // namespace CardenzaSim::Input

@@ -28,6 +28,10 @@ constexpr std::array<InstrumentPage, kSettingsPageCount> kSettingsPages{{
                    {{P("sys.log", "LOG"), P("sys.theme", "THEME"), P("sys.output", "OUTPUT"), E(),
                      E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E()}},
                    PageGraphic::System, {2, 0, 2, 4}, 0},
+    InstrumentPage{"SYNC", "LINK",
+                   {{P("sys.link", "LINK"), P("sys.link.play", "PLAY"), E(), E(),
+                     E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E(), E()}},
+                   PageGraphic::Link, {1, 0, 3, 4}, 0},
 }};
 
 // The track's MIDI effects, before the engine: the chord one key plays, then the arpeggiator. Every

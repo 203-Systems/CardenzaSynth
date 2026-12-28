@@ -58,6 +58,7 @@ enum class PageGraphic : std::uint8_t {
   Arp,               // INSTR ARP: the order the track's arpeggiator plays a chord in
   Keys,              // SETUP KEYS: the scale on a keyboard
   System,            // SETUP SYSTEM: storage, memory and audio status
+  Link,              // SETUP LINK: the devices nearby and the shared beat
 };
 
 struct GraphicArea {
@@ -85,8 +86,8 @@ struct InstrumentPageList {
 // engine's parameter pages, then FX. At most 16 pages, so the CTRL page map fits the GRID.
 InstrumentPageList InstrumentPagesFor(synth::SynthEngineKind kind);
 
-// The settings pages of the SETUP scene: 0 KEYS, 1 SYSTEM (scene pages kSetupKeys..).
-inline constexpr std::size_t kSettingsPageCount = 2;
+// The settings pages of the SETUP scene: 0 KEYS, 1 SYSTEM, 2 LINK (scene pages kSetupKeys..).
+inline constexpr std::size_t kSettingsPageCount = 3;
 static_assert(kSetupKeys + kSettingsPageCount == kSetupPageCount);
 const InstrumentPage& SettingsPage(std::size_t page);
 

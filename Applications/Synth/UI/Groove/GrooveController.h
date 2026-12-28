@@ -365,6 +365,7 @@ enum class MenuAction : std::uint8_t {
   LoadProject,
   SaveProjectAs,
   RenameProject,  // PROJECT: the open project; FILES: the one under the cursor
+  LeaveLink,      // LINK: out of the group of linked devices
 };
 
 struct MenuItem {
@@ -647,6 +648,9 @@ public:
   void ResumeTake(std::size_t track);
   // The autosave could not be written.
   void ReportAutosaveProblem(const std::string& text);
+  // The link with devices nearby: this device was linked, and another one changed the tempo, which is project data.
+  void ShowLinked(const std::string& name);
+  void ProjectChangedByLink() { MarkDirty(); }
   // The device started without a card: nothing will be saved. A notice until ENTER or ESC closes it,
   // so it is still there to read after the boot animation.
   void ShowNoCardNotice();

@@ -74,6 +74,8 @@ constexpr int kClockTaskCore = 0;
 // The clock catches up on late pulses, however many, so the tempo stays right; only further behind than
 // this (the whole device was stopped) it restarts from now.
 constexpr std::uint64_t kClockMaxLagMicros = 500000;
+constexpr std::uint64_t kClockMaxSleepMicros = 30000;
+constexpr std::int64_t kLinkLateMicros = 40000;
 
 }  // namespace
 
@@ -441,6 +443,11 @@ void SynthSequencer::Play()
   {
     return;
   }
+  BeginTransportLocked();
+}
+
+void SynthSequencer::BeginTransportLocked()
+{
   viewFollow_.fill(true);
   absolutePulse_ = 0;
   playbackStep_ = 0;
@@ -450,6 +457,69 @@ void SynthSequencer::Play()
   playing_ = true;
   // Running arps lock onto the transport grid from its first pulse.
   AlignArpsToTransportLocked(absolutePulse_);
+}
+
+void SynthSequencer::FollowLink(std::int64_t beatZeroMicros, std::uint32_t milliBpm)
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  linkFollowed_ = true;
+  linkBeatZeroMicros_ = beatZeroMicros;
+  linkMilliBpm_ = std::max<std::uint32_t>(1000, milliBpm);
+}
+
+void SynthSequencer::UnfollowLink()
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (linkWaiting_) BeginTransportLocked();
+  linkFollowed_ = linkWaiting_ = linkPlaying_ = false;
+}
+
+void SynthSequencer::PlayOnLink()
+{
+  EnsureClockWorkerStarted();
+  std::lock_guard<std::mutex> outputLock(outputMutex_);
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (playing_ || linkWaiting_ || !linkFollowed_ || !clockWorkerRunning_.load()) return;
+  constexpr std::int64_t kBarBeats = 4;
+  const std::int64_t beatMicros = static_cast<std::int64_t>(60000000000ULL / linkMilliBpm_);
+  // A bar line that has just gone by still counts (a PLAY that came a little late): its first pulses are caught up.
+  const std::int64_t since = static_cast<std::int64_t>(NowMicros()) - linkBeatZeroMicros_ - kLinkLateMicros;
+  const std::int64_t bars = since <= 0 ? 0 : (since + kBarBeats * beatMicros - 1) / (kBarBeats * beatMicros);
+  linkFirstPulse_ = static_cast<std::uint64_t>(bars * kBarBeats) * kSequencerPulsesPerQuarter;
+  linkWaiting_ = true;
+}
+
+bool SynthSequencer::ClockRunning() const
+{
+  std::lock_guard<std::mutex> lock(mutex_);
+  return playing_ || linkWaiting_ || AnyArpClockLocked();
+}
+
+std::uint64_t SynthSequencer::LinkPulseMicrosLocked(std::uint64_t pulse) const
+{
+  // Whole beats and the rest apart: the product stays inside 64 bits for as long as anyone plays.
+  const std::uint64_t at = pulse + linkFirstPulse_;
+  const std::uint64_t beats = at / kSequencerPulsesPerQuarter;
+  const std::uint64_t rest = at % kSequencerPulsesPerQuarter;
+  const std::int64_t micros = linkBeatZeroMicros_ + static_cast<std::int64_t>(beats * 60000000000ULL / linkMilliBpm_ +
+                                                                             rest * 60000000000ULL / linkMilliBpm_ / kSequencerPulsesPerQuarter);
+  return micros > 0 ? static_cast<std::uint64_t>(micros) : 0;
+}
+
+void SynthSequencer::AlignToLink(std::uint64_t& nextPulseMicros)
+{
+  std::lock_guard<std::mutex> outputLock(outputMutex_);
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (linkWaiting_)
+  {
+    // Arps run on their own clock until the bar line; with none the clock waits for it.
+    const std::uint64_t start = LinkPulseMicrosLocked(0);
+    if (AnyArpClockLocked() && nextPulseMicros + PulsePeriodMicrosLocked() / 2 < start) return;
+    linkWaiting_ = false;
+    linkPlaying_ = true;
+    BeginTransportLocked();
+  }
+  if (linkPlaying_ && playing_) nextPulseMicros = LinkPulseMicrosLocked(absolutePulse_);
 }
 
 void SynthSequencer::Stop()
@@ -473,6 +543,7 @@ void SynthSequencer::StopLocked(std::array<PendingMidiEvent, kMaxPendingMidiEven
   // The song position survives for Resume(); a pending jump does not.
   songJumpPending_ = false;
   playing_ = false;
+  linkWaiting_ = linkPlaying_ = false;
   // The all-notes-off below silences the arp notes too; held arps run on, on their free clock.
   for (ArpVoice& arp : arps_) CutArpNoteLocked(arp, events, count);
   CollectAllNoteOffsLocked(events, count);
@@ -491,7 +562,7 @@ void SynthSequencer::TogglePlayback()
 bool SynthSequencer::Playing() const
 {
   std::lock_guard<std::mutex> lock(mutex_);
-  return playing_;
+  return playing_ || linkWaiting_;
 }
 
 void SynthSequencer::Resume()
@@ -1696,7 +1767,7 @@ SequencerUiState SynthSequencer::BuildUiState(std::size_t activeTrack) const
   SequencerUiState state;
   state.visible = true;
   state.activeTrack = activeTrack;
-  state.playing = playing_;
+  state.playing = playing_ || linkWaiting_;
   state.recordArmed = recordArmed_;
   state.bpm = bpm_;
   state.swing = swing_;
@@ -3054,7 +3125,7 @@ void SynthSequencer::ClockLoop()
   esp_timer_handle_t timer = nullptr;
   if (esp_timer_create(&timerArgs, &timer) != ESP_OK) {
     clockWorkerRunning_.store(false);
-    { std::lock_guard<std::mutex> lock(mutex_); playing_ = false; }
+    { std::lock_guard<std::mutex> lock(mutex_); playing_ = linkWaiting_ = false; }
     clockWorkerExited_.store(true);
     return;
   }
@@ -3084,10 +3155,12 @@ void SynthSequencer::ClockLoop()
       if (startMicros != 0 && startMicros <= wake && wake - startMicros < kClockMaxLagMicros) nextPulseMicros = startMicros;
     }
 
+    AlignToLink(nextPulseMicros);
     const std::uint64_t now = NowMicros();
     if (now < nextPulseMicros)
     {
-      SleepUntilMicros(nextPulseMicros);
+      // A link's bar line may be seconds away: looked at again meanwhile, it can move, and STOP can come.
+      SleepUntilMicros(std::min(nextPulseMicros, now + kClockMaxSleepMicros));
       continue;
     }
 
@@ -3131,7 +3204,7 @@ bool SynthSequencer::ClockNeeded(std::uint64_t& startMicros)
   std::lock_guard<std::mutex> lock(mutex_);
   startMicros = clockStartMicros_;
   clockStartMicros_ = 0;
-  return playing_ || AnyArpClockLocked();
+  return playing_ || linkWaiting_ || AnyArpClockLocked();
 }
 
 void SynthSequencer::ProcessPulse()
@@ -3210,7 +3283,7 @@ void SynthSequencer::ProcessTransportPulseLocked(std::uint64_t pulse,
   if (running) ++absolutePulse_;
 }
 
-std::uint64_t SynthSequencer::NowMicros() const
+std::uint64_t SynthSequencer::ClockMicros()
 {
 #if defined(ESP_PLATFORM)
   return static_cast<std::uint64_t>(esp_timer_get_time());
