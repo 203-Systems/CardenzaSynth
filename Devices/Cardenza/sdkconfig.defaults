@@ -38,6 +38,13 @@ CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 # written, which is only the board's settings a second after a change. Measured on the board that way.
 CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y
 
+# The same for the kernel's and the ring buffer's functions no interrupt calls, and no driver for eight-line flash
+# chips (a Cardenza's has four): the radio's library (ESP-NOW, SETUP LINK) keeps 19 KB of internal RAM whether the
+# link is on or not, which a sample streamed from the card and the voices went short of (2026-12-28).
+CONFIG_FREERTOS_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_RINGBUF_PLACE_FUNCTIONS_INTO_FLASH=y
+CONFIG_SPI_FLASH_SUPPORT_MXIC_OPI_CHIP=n
+
 # The chip's 2 MB PSRAM (ESP32-S3R2, quad, on the flash bus), mapped but not given to malloc: the
 # firmware adds it to the heap for what asks for it (Library/Memory/Memory.h, Devices/Cardenza/app_main.cpp),
 # so driver objects and the audio path stay in internal RAM. ESP-IDF drops SPIRAM_IGNORE_NOTFOUND with the
