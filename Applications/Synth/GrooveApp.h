@@ -291,6 +291,18 @@ private:
   void ServiceLink(std::uint32_t now);
   void FollowLink();
   void StopLink();
+  // In no group and nobody asked: only then may the radio go for something else.
+#if defined(CARDENZA_STRESS_LINK)
+  bool LinkAlone() const { return false; }  // the stress test measures with the radio up, whoever is near
+#else
+  bool LinkAlone() const { return link_.members == 0 && link_.offer == 0 && link_.waiting == 0; }
+#endif
+  // What a radio that only listens for company makes room for: the song playing, a sample from the card, a recording, an
+  // effect without memory.
+  bool LinkMakesWay() const;
+  bool EffectsShortOfRoom() const;
+  bool GiveLinkRoom();
+  void LogLinkNeighbours();
   Device::Link::Status link_{};
   std::uint32_t linkJoins_ = 0;
   std::uint32_t linkTriedAt_ = 0;
@@ -298,6 +310,10 @@ private:
   bool linkPlayed_ = false;       // the transport was started on the link
   bool linkFailed_ = false;
   bool linkNoRoom_ = false;
+  bool linkAnnounced_ = false;       // the log has said that it is on (it comes and goes with every PLAY)
+  std::uint32_t linkOffer_ = 0;      // as last logged
+  std::size_t linkMembers_ = 0;
+  std::uint32_t linkClose_ = 0;
   synth::SynthRack rack_;
   synth::SamplerManager sampler_;
   synth::SynthSequencer sequencer_;

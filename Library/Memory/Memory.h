@@ -3,16 +3,17 @@
 // Where data lives (AGENT.md, Memory).
 //
 // Internal RAM: about 280 KB of heap beside the screen buffer and the code in IRAM. Fast, DMA-capable,
-// and the only RAM usable while the flash is written: every task stack, the audio path (AMY's
-// oscillators, render blocks, the effects) and the drivers' state live here. malloc only ever uses
-// it; plain new uses it and spills into PSRAM when it is full instead of ending the program
-// (Devices/Cardenza/Device.cpp).
+// and the only RAM usable while the flash is written: the stacks of the tasks that render, keep the
+// clock or touch the flash, the audio path (AMY's oscillators, render blocks, the effects) and the
+// drivers' state live here. malloc only ever uses it; plain new uses it and spills into PSRAM when it
+// is full instead of ending the program (Devices/Cardenza/Device.cpp).
 //
 // PSRAM: 2 MB on the chip (ESP32-S3R2), quad SPI on the same bus as the flash that AMY's code runs
 // from, so a random access costs about ten times more and every byte read competes with the sound.
 // What is touched per sample stays internal; what is read per step, per screen or on demand goes
 // there with `new (memory::slow) T` or `memory::SlowAllocator`: pattern steps, project snapshots,
-// engine parameter tables and presets, samples. Not what the SD card reads into or writes from: its
+// engine parameter tables and presets, samples, AMY's event pool, the stacks of tasks that mostly
+// wait (CardenzaHAL's system/psram_task.h). Not what the SD card reads into or writes from: its
 // DMA cannot reach PSRAM.
 //
 // Hosts (the simulators and tests) have one RAM: slow allocations are ordinary ones there.
@@ -28,6 +29,11 @@
 #endif
 
 namespace memory {
+
+// Whoever holds internal RAM it can do without for a while (the link's radio, 22 KB) gives it back when asked: before
+// something that does not fit is refused. System loop only. False when there was nothing to give.
+inline bool (*g_giveRoom)() = nullptr;
+inline bool AskForRoom() { return g_giveRoom != nullptr && g_giveRoom(); }
 
 struct SlowTag {
   explicit constexpr SlowTag() = default;

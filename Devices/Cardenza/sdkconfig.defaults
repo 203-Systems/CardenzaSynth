@@ -91,6 +91,11 @@ CONFIG_ESP_TLS_CLIENT_SESSION_TICKETS=y
 #   Device.cpp) in PSRAM; the PSRAM heap starts after them (app_main.cpp). ESP-IDF then needs the PSRAM
 #   to start (no SPIRAM_IGNORE_NOTFOUND): every Cardenza has it (ESP32-S3R2).
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# Tasks that wait most of the time keep their stack in PSRAM (the system menu's, the background task's, the sample
+# stream's, the link's): 20 KB of internal RAM. None of them may touch the flash itself (CardenzaHAL's
+# system/psram_task.h).
+CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
+CONFIG_CARDENZA_HAL_SYSTEM_MENU_PSRAM_STACK=y
 # - IRAM stays the synth's (AMY's hot code): Wi-Fi and lwIP run from flash. A station on a home network.
 CONFIG_ESP_WIFI_IRAM_OPT=n
 CONFIG_ESP_WIFI_RX_IRAM_OPT=n

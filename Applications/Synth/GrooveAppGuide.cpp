@@ -194,6 +194,8 @@ bool GrooveApp::EnterGuide(std::string& reason)
     reason = "rec";
     return false;
   }
+  // A lesson is this device's alone; a group is left only once it begins (ServiceLink).
+  (void)GiveLinkRoom();
 #if defined(ESP_PLATFORM)
   if (memory::FastFree() < kGuideHeapBytes)
   {

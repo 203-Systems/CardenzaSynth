@@ -34,6 +34,7 @@
 #include "Library/Synth/Core/SynthStorage.h"
 #include "Library/Synth/Audio/SynthAudioRuntime.h"
 #include "Applications/Synth/UI/Groove/Render/Theme.h"
+#include "Library/Memory/Memory.h"
 #include "Devices/CardenzaSim/SimulatorInput.h"
 #include "Devices/Device.h"
 #include "OS/System/System.h"
@@ -4704,17 +4705,30 @@ void TestLink(Harness& h)
   assert(app.LinkOn());
   run(100);
   assert(!app.QueryLink().status.running && app.QueryLink().waiting == groove::LinkWait::Playing && sequencer.Playing());
+  // It comes on once the keys have rested, on every screen.
+  const auto rested = [&] {
+    run(2100);
+    return app.QueryLink().status.running;
+  };
   h.Tap(kPlay);
   run(60);
-  assert(app.QueryLink().status.running && app.QueryLink().status.members == 0 && !sequencer.Playing());
+  assert(!app.QueryLink().status.running && app.QueryLink().waiting == groove::LinkWait::Starting);
+  assert(rested() && app.QueryLink().status.members == 0 && !sequencer.Playing());
 
-  // By itself PLAY and STOP are as ever: at once.
+  // By itself PLAY and STOP are as ever, at once, and the radio is off while it plays.
   h.Tap(kPlay);
-  run(30);
   assert(sequencer.Playing());
+  run(30);
+  assert(sequencer.Playing() && !app.QueryLink().status.running && app.QueryLink().waiting == groove::LinkWait::Playing);
+  run(2100);
+  assert(sequencer.Playing() && !app.QueryLink().status.running);
   h.Tap(kPlay);
   run(30);
   assert(!sequencer.Playing());
+  assert(rested());
+  // Something that does not fit gets its memory, only from a device that is in no group.
+  assert(memory::AskForRoom() && !app.QueryLink().status.running && !memory::AskForRoom());
+  assert(rested());
 
   // Linked: the other one's PLAY, STOP and tempo; a changed tempo is a change of the project.
   // Nothing links by itself. Laid on this device: a question, and an ENTER in the moment it appears is no answer.
@@ -4772,6 +4786,8 @@ void TestLink(Harness& h)
   h.Tap(kEnter);
   run(30);
   assert(members() == 2 && ui.State().toast.text == "LINKED WITH SYNTH E5BC");
+  // From here on the radio comes first: neither PLAY nor whoever needs memory takes it.
+  assert(!memory::AskForRoom() && app.QueryLink().status.running && members() == 2);
   NeighbourPlays(true);
   run(30);
   assert(sequencer.Playing());
@@ -4782,8 +4798,8 @@ void TestLink(Harness& h)
   run(30);
   assert(!sequencer.Playing());
   h.Tap(kPlay);
-  run(30);
-  assert(sequencer.Playing() && app.QueryLink().status.playing);
+  run(2100);
+  assert(sequencer.Playing() && app.QueryLink().status.playing && members() == 2);
   sequencer.SetTempo(120);
   run(30);
   assert(app.QueryLink().status.milliBpm == 120000);
@@ -4821,9 +4837,11 @@ void TestLink(Harness& h)
   h.Tap(kPlay);
   SetLinkNeighbour("", 0, false);
   // No radio: said so, nothing else happens.
+  SetLinkRadio(false);
   app.SetLink(true);
-  run(30);
+  run(2100);
   assert(app.QueryLink().waiting == groove::LinkWait::NoRadio);
+  SetLinkRadio(true);
   app.SetLink(false);
   run(30);
   GoToScene(h, 1);

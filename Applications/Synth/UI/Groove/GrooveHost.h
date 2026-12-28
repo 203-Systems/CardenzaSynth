@@ -46,7 +46,8 @@ struct SystemInfo {
 // The link with devices nearby (SETUP LINK). While it is on and the radio is not: what it waits for.
 enum class LinkWait : std::uint8_t {
   None,
-  Playing,  // starting the radio would be heard: when nothing plays
+  Starting, // in a moment
+  Playing,  // it makes way for what plays or records, and comes back after it
   Memory,
   NoRadio,
   Guide,    // a lesson is this device's alone

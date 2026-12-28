@@ -396,6 +396,9 @@ function(cardenza_collect_amy_c_sources root_dir out_var)
         # The synth keeps about 640 deltas live: blocks of 256 (4 KB) instead of 2048 (40 KB of
         # internal RAM up front), up to the same 32768-delta capacity.
         set_source_files_properties(${amy_src_dir}/amy.c PROPERTIES COMPILE_DEFINITIONS "MAX_DELTA_BLOCKS=128;DELTA_BLOCK_SIZE=256")
+        # Nothing is scheduled through AMY's own sequencer (SynthSequencer is ours): its table of 256 untagged
+        # events would take 5 KB of internal RAM.
+        set_source_files_properties(${amy_src_dir}/sequencer.c PROPERTIES COMPILE_DEFINITIONS "AMY_ANON_SEQUENCE_SLOTS=1")
         # AMY's MIDI message and clock logic; the device I/O is ours (AmyEmbeddedStubs.c).
         set_source_files_properties(${amy_src_dir}/amy_midi.c PROPERTIES COMPILE_DEFINITIONS AMY_HOST_MIDI=1)
     endif()

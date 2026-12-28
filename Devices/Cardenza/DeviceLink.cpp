@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "esp_timer.h"
 #include "net/link.h"
 #include "net/now.h"
 
@@ -66,6 +67,7 @@ Status GetStatus()
   status.offer = hal.offer;
   status.waiting = hal.waiting;
   status.peerCount = std::min(hal.peerCount, kMaxPeers);
+  const std::int64_t now = esp_timer_get_time();
   for (std::size_t index = 0; index < status.peerCount; ++index)
   {
     const Hal::Peer& peer = hal.peers[index];
@@ -75,6 +77,7 @@ Status GetStatus()
     status.peers[index].rssi = peer.rssi;
     status.peers[index].linked = hal.group != 0 && peer.group == hal.group;
     status.peers[index].near = peer.near;
+    status.peers[index].silentMs = static_cast<std::uint32_t>(std::max<std::int64_t>(0, now - peer.heardUs) / 1000);
   }
   return status;
 }

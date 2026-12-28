@@ -18,9 +18,11 @@
 #include "OS/Storage/Storage.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <cmath>
 #include <cstdarg>
+#include <string_view>
 #include <cstdio>
 #include <cstring>
 #include <map>
@@ -105,7 +107,7 @@ static_assert(std::is_trivially_default_constructible_v<Persist>, "a constructor
 constexpr std::uint32_t kMagic = 0x53545234u;  // "STR4": Result gained the vocal voices' cost
 RTC_NOINIT_ATTR Persist g_persist;
 
-enum class Kind : std::uint8_t { Idle, Fixture, Generated, Card, LiveOps, UiStorm, Worst };
+enum class Kind : std::uint8_t { Idle, Fixture, Generated, Card, LiveOps, UiStorm, Worst, LinkRests };
 enum class Variant : std::uint8_t { None, Dx7Chords, JunoPads, DrumsFast, Arps, Sampler, FxMax, MaxPatterns, Chop, Macro, MacroModels, SoundFont, WaveStacks, Vocal };
 
 struct Scenario {
@@ -554,6 +556,8 @@ std::vector<Scenario> BuildScenarios()
   add("wave-stacks", Kind::Generated, Variant::WaveStacks, 30);
   add("fx-max", Kind::Generated, Variant::FxMax, 25);
   add("max-patterns", Kind::Generated, Variant::MaxPatterns, 25);
+  // PLAY and STOP with the link on and nobody near: the radio goes at every PLAY and comes back after every STOP.
+  add("link-rests", Kind::LinkRests, Variant::None, 60);
   add("live-ops", Kind::LiveOps, Variant::Dx7Chords, 45);
   add("ui-storm", Kind::UiStorm, Variant::JunoPads, 30);
   add("worst", Kind::Worst, Variant::FxMax, 40);
@@ -598,6 +602,7 @@ struct Runner {
   bool active = false;      // a scenario is set up and being measured
   std::uint32_t endMs = 0;
   std::uint32_t nextOpMs = 0;
+  std::uint32_t linkSinceMs = 0;  // STRESS_LINK: looking for the other board
   std::uint32_t op = 0;
   std::uint32_t random = 0x12345678u;
   std::array<bool, 56> held{};
@@ -625,13 +630,46 @@ void CopyNote(Result& result, const std::string& text)
 
 // A frozen UI: what every task is doing (the watchdog restarts the device after 5 s, and the next run
 // prints its backtrace).
+// The other board, as heard while this one is busy: from the watcher, which no scenario holds up.
+struct LinkWatch {
+  std::atomic<std::uint32_t> members{0};
+  std::atomic<std::uint32_t> silentMaxMs{0};
+  std::atomic<std::uint32_t> lost{0};
+};
+LinkWatch g_linkWatch;
+
+void WatchLink()
+{
+#if defined(CARDENZA_STRESS_LINK)
+  const Device::Link::Status link = Device::Link::GetStatus();
+  if (link.members < 2 && g_linkWatch.members >= 2) ++g_linkWatch.lost;
+  g_linkWatch.members = static_cast<std::uint32_t>(link.members);
+  for (std::size_t index = 0; index < link.peerCount; ++index)
+    if (link.peers[index].linked && link.peers[index].silentMs > g_linkWatch.silentMaxMs) g_linkWatch.silentMaxMs = link.peers[index].silentMs;
+#endif
+}
+
+void PrintLink(const char* when)
+{
+#if defined(CARDENZA_STRESS_LINK)
+  std::printf("stress: link %-14s members %u, longest silence %u ms, lost %u times\n", when, static_cast<unsigned>(g_linkWatch.members.load()),
+              static_cast<unsigned>(g_linkWatch.silentMaxMs.exchange(0)), static_cast<unsigned>(g_linkWatch.lost.exchange(0)));
+#else
+  (void)when;
+#endif
+}
+
 void WatchTask(void*)
 {
   std::uint32_t last = 0;
   std::uint32_t still = 0;
   for (;;)
   {
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    for (int part = 0; part < 20; ++part)
+    {
+      WatchLink();
+      vTaskDelay(pdMS_TO_TICKS(50));
+    }
     const std::uint32_t now = g_runner.frames;
     still = now == last ? still + 1 : 0;
     last = now;
@@ -698,7 +736,7 @@ std::uint32_t PrintStackLeft(const char* label)
   {
     const char* name = tasks[index].pcTaskName;
     const bool ours = std::strncmp(name, "synth_", 6) == 0 || std::strncmp(name, "sample_", 7) == 0 || std::strcmp(name, "background") == 0 ||
-                      std::strcmp(name, "main") == 0;
+                      std::strcmp(name, "cc_runtime") == 0 || std::strcmp(name, "main") == 0;
     if (!ours) continue;
     if (length < static_cast<int>(sizeof(line)) - 32)
       length += std::snprintf(line + length, sizeof(line) - static_cast<std::size_t>(length), " %s %u", name,
@@ -895,7 +933,7 @@ struct TraceKeep {
 static_assert(std::is_trivially_default_constructible_v<TraceKeep>, "a constructor would clear it at every start");
 constexpr std::uint32_t kTraceKeepMagic = 0x54524331u;  // "TRC1"
 RTC_NOINIT_ATTR TraceKeep g_traceKeep;
-constexpr std::size_t kTraceGroups = 64;
+constexpr std::size_t kTraceGroups = 512;
 constexpr std::uint32_t kTraceLowBytes = 10 * 1024;
 struct TraceGroup {
   std::uint32_t key;
@@ -946,7 +984,7 @@ void TraceLine(const char* format, ...)
   g_traceKeep.text[g_traceKeep.length++] = '\n';
 }
 
-void TraceSummarize(const char* when)
+void TraceSummarize(const char* when, std::size_t lines = 8)
 {
   (void)heap_trace_stop();
   std::size_t used = 0;
@@ -990,8 +1028,9 @@ void TraceSummarize(const char* when)
             static_cast<unsigned>(otherBytes), static_cast<unsigned>(slowBytes), static_cast<unsigned>(count), static_cast<unsigned>(kTraceRecords),
             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)), cardenza_failed_allocations());
-  for (std::size_t group = 0; group < used && group < 8; ++group)
+  for (std::size_t group = 0; group < used && group < lines; ++group)
   {
+    if (lines > 8) vTaskDelay(pdMS_TO_TICKS(150));  // the USB console drops long bursts
     const TraceGroup& g = g_trace.groups[group];
     char frames[96];
     int length = 0;
@@ -1004,7 +1043,7 @@ void TraceSummarize(const char* when)
   (void)heap_trace_resume();
 }
 
-void TraceStart()
+bool TraceRoom()
 {
   if (g_trace.records == nullptr)
   {
@@ -1014,9 +1053,26 @@ void TraceStart()
         heap_trace_init_standalone(g_trace.records, kTraceRecords) != ESP_OK)
     {
       std::printf("stress: heap trace not started (no PSRAM for it)\n");
-      return;
+      return false;
     }
   }
+  return true;
+}
+
+// `STRESS_TRACE=boot`: every internal block since the start of app_main still held, by caller: idle, 15 s after
+// boot, and 12 s into each scenario (`stress: H` lines). What the internal RAM is spent on.
+constexpr std::size_t kBootTraceLines = 48;
+bool TracesBoot() { return std::string_view(CARDENZA_STRESS_TRACE) == "boot"; }
+void TraceBootReport(const char* when)
+{
+  if (g_trace.records == nullptr) return;
+  TraceClear();
+  TraceSummarize(when, kBootTraceLines);
+}
+
+void TraceStart()
+{
+  if (!TraceRoom()) return;
   TraceClear();
   g_trace.lowTaken = false;
   g_trace.seconds = 0;
@@ -1149,6 +1205,7 @@ void FinishWindow(GrooveApp& app, std::size_t index)
   PrintResult(index);
   PrintProfile(index);
   PrintNet(index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?");
+  PrintLink(index < g_runner.scenarios.size() ? g_runner.scenarios[index].name.c_str() : "?");
   PrintTaskLoad(g_runner.scenarios[index].name.c_str());
 }
 
@@ -1222,14 +1279,14 @@ void LiveOperation(GrooveApp& app)
       break;
     case 5:
       Operation([&] {
-        if (Load(app, ProjectName(Variant::JunoPads), message)) app.Sequencer().Play();
+        if (Load(app, ProjectName(Variant::JunoPads), message)) app.SetPlaying(true);
       });
       break;
     case 6:
       Operation([&] {
         groove::ProjectUiSettings settings;
         if (app.NewProject(settings, message)) app.Ui().Restore(settings, "");
-        if (Load(app, ProjectName(Variant::Dx7Chords), message)) app.Sequencer().Play();
+        if (Load(app, ProjectName(Variant::Dx7Chords), message)) app.SetPlaying(true);
       });
       break;
     case 7:
@@ -1259,6 +1316,7 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
   switch (scenario.kind)
   {
     case Kind::Idle:
+    case Kind::LinkRests:
     {
       groove::ProjectUiSettings settings;
       if (!app.NewProject(settings, message))
@@ -1302,7 +1360,7 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
         std::printf("stress: %s did not load: %s\n", scenario.project.c_str(), message.c_str());
         return true;
       }
-      app.Sequencer().Play();
+      app.SetPlaying(true);
       return true;
     }
     case Kind::Generated:
@@ -1359,7 +1417,7 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
           CopyNote(result, "load: " + message);
           return false;
         }
-        app.Sequencer().Play();
+        app.SetPlaying(true);
         return true;
       }
       const std::uint32_t start = NowMs();
@@ -1381,7 +1439,7 @@ bool SetUp(GrooveApp& app, const Scenario& scenario, Result& result)
         CopyNote(result, "load: " + message);
         return false;
       }
-      app.Sequencer().Play();
+      app.SetPlaying(true);
       return true;
     }
   }
@@ -1435,10 +1493,38 @@ void Summary(std::uint32_t now)
 
 }  // namespace
 
+#if CARDENZA_STRESS_HEAP_TRACE
+}  // namespace apps
+extern "C" void cardenza_stress_trace_boot()
+{
+  if (apps::TracesBoot() && apps::TraceRoom()) (void)heap_trace_start(HEAP_TRACE_LEAKS);
+}
+namespace apps {
+#endif
+
 void StressTestTick(GrooveApp& app)
 {
   Runner& runner = g_runner;
   runner.frames = runner.frames + 1;  // volatile: no ++ (deprecated)
+#if CARDENZA_STRESS_HEAP_TRACE
+  if (TracesBoot())
+  {
+    static bool idleTaken = false;
+    static std::size_t takenIn = SIZE_MAX;
+    if (!idleTaken && NowMs() > 15000)
+    {
+      idleTaken = true;
+      TraceBootReport("idle");
+    }
+    const std::size_t index = g_persist.next;
+    if (runner.active && index != takenIn && index < runner.scenarios.size() &&
+        NowMs() + (runner.scenarios[index].seconds - 12) * 1000 > runner.endMs)
+    {
+      takenIn = index;
+      TraceBootReport(runner.scenarios[index].name.c_str());
+    }
+  }
+#endif
   // The USB console starts after the boot banner: how this start came about, where it can be read.
   static bool bootReported = false;
   if (!bootReported && esp_timer_get_time() > 3000000)
@@ -1506,6 +1592,27 @@ void StressTestTick(GrooveApp& app)
   Result& result = g_persist.results[index];
   if (!runner.active)
   {
+#if defined(CARDENZA_STRESS_LINK)
+    // With STRESS_LOOPS the second list (`worst#2`) and every other one after it run with the link off: what being
+    // linked costs, on the same board.
+    const std::size_t loop = scenario.name.find('#');
+    const bool alone = loop != std::string::npos && std::atoi(scenario.name.c_str() + loop + 1) % 2 == 0;
+    if (alone && app.LinkOn()) app.SetLink(false);
+    // Linked first, and again when it was lost; with nobody near, on after a while with the radio up all the same
+    // (GrooveApp::LinkAlone). Each board plays its own scenario.
+    const Device::Link::Status link = app.QueryLink().status;
+    if (!alone && link.members < 2 && now - runner.linkSinceMs < (link.running ? 12000u : 60000u))
+    {
+      if (runner.linkSinceMs == 0) runner.linkSinceMs = now;
+      app.SetLinkPlay(os::storage::LinkPlay::Own);
+      if (!app.LinkOn()) app.SetLink(true);
+      if (app.Sequencer().Playing()) app.Sequencer().Stop();
+      if (link.offer != 0) app.AnswerLink(link.offer, true);
+      else if (link.waiting == 0 && link.peerCount != 0) app.AnswerLink(link.peers[0].id, true);
+      return;
+    }
+    runner.linkSinceMs = now;
+#endif
     std::printf("stress: --- %u %s (%u s)\n", static_cast<unsigned>(index), scenario.name.c_str(), static_cast<unsigned>(scenario.seconds));
     result = Result{};
     result.state = 1;  // a restart from here on is this scenario's
@@ -1543,6 +1650,14 @@ void StressTestTick(GrooveApp& app)
   if (clock.latePulses != 0)
     std::printf("stress: clock %u pulses late, the latest by %u us\n", static_cast<unsigned>(clock.latePulses), static_cast<unsigned>(clock.latestMicros));
 
+  if (scenario.kind == Kind::LinkRests && now >= runner.nextOpMs)
+  {
+    const bool play = (runner.op++ & 1) == 0;
+    if (play) std::printf("stress: link-rests: radio %s, internal RAM %u free, largest %u\n", app.QueryLink().status.running ? "on" : "off",
+                          static_cast<unsigned>(memory::FastFree()), static_cast<unsigned>(memory::FastLargest()));
+    app.SetPlaying(play);
+    runner.nextOpMs = NowMs() + 2500;
+  }
   if (scenario.kind == Kind::LiveOps && now >= runner.nextOpMs)
   {
     LiveOperation(app);

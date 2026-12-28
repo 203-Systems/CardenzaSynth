@@ -402,6 +402,8 @@ bool SamplerManager::BeginRecord(std::size_t trackIndex, bool replaceDraft)
     state.ui.statusText = "INPUT FORMAT";
     return false;
   }
+  // The microphone's ring and the take want the memory more than anything that can wait.
+  (void)memory::AskForRoom();
   // First the microphone: if it fails, an unsaved take that is there stays as it is.
   if (Device::Audio::StartInput() != Device::Audio::InputStatus::Ready)
   {

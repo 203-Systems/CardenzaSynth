@@ -161,11 +161,20 @@ void RegisterGrooveApplication()
   (void)registered;
 }
 
-GrooveApp::GrooveApp() : controller_(*this) {}
+// Whose radio memory::AskForRoom gives back.
+static GrooveApp* g_linkApp = nullptr;
+
+GrooveApp::GrooveApp() : controller_(*this)
+{
+  g_linkApp = this;
+  memory::g_giveRoom = [] { return g_linkApp != nullptr && g_linkApp->GiveLinkRoom(); };
+}
 
 GrooveApp::~GrooveApp()
 {
   // Silence the engines and hand the sample memory back before the next app starts.
+  memory::g_giveRoom = nullptr;
+  g_linkApp = nullptr;
   StopLink();
   sampler_.KeepTakesOnCard();
   sequencer_.ArpReleaseAll();
@@ -963,6 +972,7 @@ bool GrooveApp::SwitchEngine(std::size_t track, synth::SynthEngineKind kind, std
     return false;
   }
   auto engine = BuildEngine(kind, 0);
+  if (!engine && GiveLinkRoom()) engine = BuildEngine(kind, 0);
   if (!engine)
   {
     error = "NO MEMORY";
@@ -1631,6 +1641,7 @@ bool GrooveApp::ReplaceSession(const std::string& name, synth::ProjectData& proj
   // The output holds still while the project is built: building it holds the audio for 20 ms an
   // engine or preset, which ran the output dry (synth::audio::HoldOutput).
   const synth::audio::OutputHold outputHold;
+  (void)GiveLinkRoom();
   // The effects give their memory back while the project is checked and built (nothing plays then),
   // and take what the new one asks for at the end, before the next thing is checked.
   synth::audio::SuspendEffects();

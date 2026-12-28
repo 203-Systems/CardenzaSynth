@@ -24,6 +24,8 @@
 
 #include "CardenzaBuildInfo.h"
 #include "Devices/Device.h"
+#include "chip/chip.h"
+#include "system/psram_task.h"
 
 // The console log of the device (Device::Log in Devices/Device.h).
 //
@@ -272,26 +274,6 @@ void RecordCrash(const panic_info_t* info)
   g_ring.check = Check();
 }
 
-const char* ResetReasonName(esp_reset_reason_t reason)
-{
-  switch (reason)
-  {
-    case ESP_RST_POWERON: return "power on";
-    case ESP_RST_EXT: return "external";
-    case ESP_RST_SW: return "software";
-    case ESP_RST_PANIC: return "panic";
-    case ESP_RST_INT_WDT: return "interrupt watchdog";
-    case ESP_RST_TASK_WDT: return "task watchdog";
-    case ESP_RST_WDT: return "watchdog";
-    case ESP_RST_DEEPSLEEP: return "deep sleep";
-    case ESP_RST_BROWNOUT: return "brownout";
-    case ESP_RST_SDIO: return "sdio";
-    case ESP_RST_USB: return "usb";
-    case ESP_RST_JTAG: return "jtag";
-    default: return "unknown";
-  }
-}
-
 }  // namespace
 
 #if defined(CARDENZA_STRESS_TEST)
@@ -339,8 +321,13 @@ void Install()
   // version.txt, the Git commit (+: built with local changes) and the ELF's hash, which decodes a backtrace.
   std::printf("\n==== %s %s %s%s (elf %s) started, reset: %s, previous run: %s\n", app->project_name, app->version,
               cardenza::build::kHash, cardenza::build::kDirty ? "+" : "", elf,
-              ResetReasonName(esp_reset_reason()),
+              CardenzaHAL::Chip::ResetName(esp_reset_reason()),
               g_previousCrashed ? "CRASHED (the !!! lines above)" : (g_previousKept ? "ended" : "unknown (power was off)"));
+  // The board, without its ID: users send this file.
+  const CardenzaHAL::Chip::Info& chip = CardenzaHAL::Chip::Get();
+  std::printf("chip: %s v%u.%u, flash %u of %u MB, PSRAM %u MB\n", chip.part, chip.revisionMajor, chip.revisionMinor,
+              static_cast<unsigned>(chip.flashBytes >> 20), static_cast<unsigned>(chip.flashChipBytes >> 20),
+              static_cast<unsigned>(chip.psramBytes >> 20));
 }
 
 void Hook()
@@ -422,7 +409,9 @@ namespace {
 // Below the UI (5) on its core: it takes whatever time is left, and a card busy for seconds (one was,
 // streaming a sample, 2026-11-04) keeps only this task waiting. The stack holds a project file being
 // written (the log used under 2.5 KB; the stress test's autosaves, the largest project among them, 3.1 KB
-// at most, 2026-11-18: 5 KB, the rest of the 6 KB went to the community presence's Wi-Fi).
+// at most, 2026-11-18: 5 KB, the rest of the 6 KB went to the community presence's Wi-Fi). It is in PSRAM since
+// 2026-12-28 (5 KB of internal RAM for the link's radio): a job reads and writes the card and memory, never the
+// flash (system/psram_task.h), and what it hands to the card in large pieces is in internal RAM already.
 constexpr UBaseType_t kPriority = 2;
 constexpr std::uint32_t kStackBytes = 5120;
 constexpr std::size_t kMaxJobs = 4;
@@ -443,7 +432,8 @@ void Task(void*)
 bool Run(void (*job)())
 {
   if (job == nullptr) return false;
-  if (g_task == nullptr && xTaskCreatePinnedToCore(Task, "background", kStackBytes, nullptr, kPriority, &g_task, 0) != pdPASS)
+  if (g_task == nullptr &&
+      CardenzaHAL::System::StartTaskInPsram(Task, "background", kStackBytes, nullptr, kPriority, &g_task, 0) != pdPASS)
   {
     g_task = nullptr;
     return false;
