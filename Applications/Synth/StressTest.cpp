@@ -1585,11 +1585,20 @@ void StressTestTick(GrooveApp& app)
   if (index >= runner.scenarios.size())
   {
     if (app.Sequencer().Playing()) app.Sequencer().Stop();
+#if defined(CARDENZA_STRESS_LINK)
+    // The board's own settings again, as they ship: the next firmware on it finds the link on, PLAY shared.
+    if (!app.LinkOn()) app.SetLink(true);
+    if (app.LinkPlayMode() != os::storage::LinkPlay::Shared) app.SetLinkPlay(os::storage::LinkPlay::Shared);
+#endif
     Summary(now);
     return;
   }
   const Scenario& scenario = runner.scenarios[index];
   Result& result = g_persist.results[index];
+#if defined(CARDENZA_STRESS_LINK)
+  // The other board looks for this one while this one plays: yes at once.
+  if (const std::uint32_t offer = runner.active && app.LinkOn() ? app.QueryLink().status.offer : 0; offer != 0) app.AnswerLink(offer, true);
+#endif
   if (!runner.active)
   {
 #if defined(CARDENZA_STRESS_LINK)
