@@ -939,6 +939,32 @@ void Controller::ShowLinked(const std::string& name)
   ShowToast(name.empty() ? "LINKED" : "LINKED WITH " + name, ToastKind::Ok);
 }
 
+void Controller::ServiceLinkQuestion(const Device::Link::Status& link)
+{
+  const auto named = [&](std::uint32_t id) -> const Device::Link::Peer* {
+    for (std::size_t index = 0; index < link.peerCount; ++index)
+      if (link.peers[index].id == id) return &link.peers[index];
+    return nullptr;
+  };
+  // Asked, and no longer waiting without being linked: a no, or nobody there.
+  if (linkWaiting_ != 0 && link.running && link.waiting == 0)
+  {
+    const Device::Link::Peer* const peer = named(linkWaiting_);
+    if (peer == nullptr || !peer->linked)
+      ShowToast(peer != nullptr && peer->refused ? std::string(peer->name) + " SAID NO"
+                                                 : "NO ANSWER" + (peer != nullptr ? " FROM " + std::string(peer->name) : std::string()));
+  }
+  linkWaiting_ = link.waiting;
+  Modal* const modal = Top();
+  const bool open = modal != nullptr && modal->kind == ModalKind::Confirm && modal->confirmPurpose == ConfirmPurpose::Link;
+  if (open && modal->payload != std::to_string(link.offer)) CloseModal();
+  if (link.offer == 0 || !state_.modals.empty()) return;
+  const Device::Link::Peer* const peer = named(link.offer);
+  if (peer == nullptr) return;
+  linkAskedAt_ = state_.now;
+  OpenConfirm(ConfirmPurpose::Link, "PLAY WITH " + std::string(peer->name) + "?", "ONE TEMPO, ONE BEAT, ONE PLAY KEY", false, std::to_string(peer->id));
+}
+
 void Controller::ReportAutosaveProblem(const std::string& text)
 {
   ShowToast(text, ToastKind::Error);
@@ -1863,6 +1889,17 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
       {
         for (std::size_t index = 0; index < kGridCount; ++index)
           if (settings->slots[index].IsParameter()) setGrid(index, choice(index == SettingsFocus()));
+        if (page == kSetupLink)
+        {
+          // The devices nearby: half, linked full, blinking while one is asked.
+          const Device::Link::Status link = host_.QueryLink().status;
+          for (std::size_t row = 0; link.running && row < link.peerCount; ++row)
+          {
+            const Device::Link::Peer& peer = link.peers[row];
+            if (peer.id == link.waiting) setGrid(kLinkFirstCell + row, kLedFull, LedEffect::Blink);
+            else setGrid(kLinkFirstCell + row, choice(peer.linked));
+          }
+        }
       }
       break;
   }

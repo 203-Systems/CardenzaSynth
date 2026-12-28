@@ -356,12 +356,26 @@ void Controller::SettingsGrid(std::size_t index)
 {
   const InstrumentPage* page = SettingsPageShown();
   if (page == nullptr || index >= kGridCount) return;
+  if (CurrentPage() == kSetupLink && index >= kLinkFirstCell) return LinkGrid(index);
   const Slot& slot = page->slots[index];
   if (!slot.IsParameter()) return;
   auto& focus = state_.settingsFocus[(CurrentPage() - kSetupKeys) % kSettingsPageCount];
   // A second press steps a choice or flips a switch, like ENTER. When it was a tap: held, the pads pick.
   if (focus == index) state_.cellPress.stepOnRelease = true;
   focus = static_cast<std::uint8_t>(index);
+}
+
+void Controller::LinkGrid(std::size_t index)
+{
+  const LinkInfo info = host_.QueryLink();
+  const std::size_t row = index - kLinkFirstCell;
+  if (!info.status.running || row >= info.status.peerCount) return;
+  const Device::Link::Peer& peer = info.status.peers[row];
+  if (peer.linked) return ShowToast(std::string(peer.name) + " IS LINKED");
+  const bool ask = info.status.waiting != peer.id;
+  host_.AnswerLink(peer.id, ask);
+  linkWaiting_ = 0;
+  ShowToast((ask ? "ASKING " : "NOT ASKING ") + std::string(peer.name));
 }
 
 void Controller::SettingsAdjust(int delta, bool coarse)

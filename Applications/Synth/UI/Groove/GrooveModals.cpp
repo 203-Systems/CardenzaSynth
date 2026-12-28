@@ -731,6 +731,8 @@ void Controller::ModalCancel()
     default:
       break;
   }
+  if (modal->kind == ModalKind::Confirm && modal->confirmPurpose == ConfirmPurpose::Link)
+    host_.AnswerLink(static_cast<std::uint32_t>(std::strtoul(modal->payload.c_str(), nullptr, 10)), false);
   const bool presets = modal->kind == ModalKind::PresetBrowser;
   CloseModal();
   // ESC leaves the track as the browser found it: the preset on trial goes, its own sound comes back.
@@ -803,6 +805,8 @@ void Controller::Confirmed()
   Modal* modal = Top();
   if (modal == nullptr) return;
   const ConfirmPurpose purpose = modal->confirmPurpose;
+  // It came by itself: an ENTER meant for the screen under it is no answer.
+  if (purpose == ConfirmPurpose::Link && state_.now - linkAskedAt_ < kLinkAskGuardMs) return;
   const std::string payload = modal->payload;
   CloseModal();
   auto& sampler = host_.Sampler();
@@ -873,6 +877,13 @@ void Controller::Confirmed()
     case ConfirmPurpose::LyricClear:
       ClearLyric();
       break;
+    case ConfirmPurpose::Link:
+    {
+      const std::uint32_t peer = static_cast<std::uint32_t>(std::strtoul(payload.c_str(), nullptr, 10));
+      host_.AnswerLink(peer, true);
+      if (host_.QueryLink().status.waiting == peer) ShowToast("NOW YES ON THE OTHER ONE");
+      break;
+    }
     case ConfirmPurpose::Notice:
       break;  // read: closed
   }

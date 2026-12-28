@@ -310,12 +310,16 @@ private:
     while (CardenzaSim::Input::TakeDeviceApp(message)) LogApp('<', message);
   }
 
-  static void PretendLink(const std::string& text)
+  // A script's argument has no spaces: an underscore stands for one in a name.
+  static void PretendLink(std::string text)
   {
     using namespace CardenzaSim::Input;
+    std::replace(text.begin(), text.end(), '_', ' ');
     const std::size_t rssi = text.find(','), linked = text.rfind(',');
     if (text == "play" || text == "stop") NeighbourPlays(text == "play");
     else if (text.rfind("bpm=", 0) == 0) NeighbourTempo(static_cast<std::uint32_t>(std::atoi(text.c_str() + 4)) * 1000);
+    else if (text.rfind("yes=", 0) == 0) NeighbourAnswers(text.substr(4), true);
+    else if (text.rfind("no=", 0) == 0) NeighbourAnswers(text.substr(3), false);
     else if (rssi != std::string::npos && linked > rssi)
       SetLinkNeighbour(text.substr(0, rssi), std::atoi(text.c_str() + rssi + 1), text[linked + 1] == '1');
   }

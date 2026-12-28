@@ -262,16 +262,19 @@ Status GetStatus();
 }  // namespace Community
 
 // Cardenzas (and other devices of 203 Systems) near each other playing in step: one tempo, one beat, PLAY and STOP for
-// all, over the radio, with no router and no leader; laying one on another links them. CardenzaHAL's net/link.h. The
+// all, over the radio, with no router and no leader. Linked once the users of both say yes: both are asked when one is
+// laid on the other, and either may ask a device in range. CardenzaHAL's net/link.h. The
 // simulator has no radio: Start answers false there, except with its pretend neighbours (CardenzaSim::Link).
 // System loop only, but GetStatus (any task).
 namespace Link {
 inline constexpr std::size_t kMaxPeers = 7;
 struct Peer {
+  std::uint32_t id = 0;
   char name[13] = {};
   std::int8_t rssi = -127;  // dBm
   bool linked = false;      // in step with this device
   bool near = false;        // laid on it
+  bool refused = false;     // its user just said no
 };
 struct Status {
   bool running = false;
@@ -281,6 +284,8 @@ struct Status {
   std::uint32_t milliBpm = 0;
   bool playing = false;
   std::int64_t beatZeroMicros = 0;  // when beat 0 was (or will be), on this device's clock
+  std::uint32_t offer = 0;     // the peer to ask this device's user about; 0: none
+  std::uint32_t waiting = 0;   // the peer this device said yes to, whose user has not answered; 0: none
   std::size_t peerCount = 0;
   Peer peers[kMaxPeers];       // every device in range
 };
@@ -292,7 +297,9 @@ Status GetStatus();
 void SetTempo(std::uint32_t milliBpm);
 void Play();         // beat 0 is a moment from now, for everyone (alone: now)
 void StopPlaying();
-void Leave();        // not back in until the devices were apart once
+void Agree(std::uint32_t peer);   // to the offer, or to ask a peer's user; linked once both agree
+void Refuse(std::uint32_t peer);  // the offer, or takes a yes back
+void Leave();
 }  // namespace Link
 
 // One task below the UI for slow work nobody may wait for: what goes to the card while the device plays

@@ -126,6 +126,7 @@ public:
   bool LinkOn() const override;
   void SetLinkPlay(os::storage::LinkPlay play) override;
   os::storage::LinkPlay LinkPlayMode() const override;
+  void AnswerLink(std::uint32_t peer, bool yes) override;
   void LeaveLink() override;
   groove::LinkInfo QueryLink() const override;
   groove::SystemInfo QuerySystem() const override;

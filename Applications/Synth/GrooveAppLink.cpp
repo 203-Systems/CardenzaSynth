@@ -38,6 +38,12 @@ void GrooveApp::SetLinkPlay(os::storage::LinkPlay play) { os::storage::SetLinkPl
 
 os::storage::LinkPlay GrooveApp::LinkPlayMode() const { return os::storage::LinkPlayMode(); }
 
+void GrooveApp::AnswerLink(std::uint32_t peer, bool yes)
+{
+  yes ? Device::Link::Agree(peer) : Device::Link::Refuse(peer);
+  link_ = Device::Link::GetStatus();
+}
+
 void GrooveApp::LeaveLink() { Device::Link::Leave(); }
 
 groove::LinkInfo GrooveApp::QueryLink() const
@@ -72,6 +78,7 @@ void GrooveApp::StopLink()
   sequencer_.UnfollowLink();
   Device::Link::Stop();
   link_ = {};
+  controller_.ServiceLinkQuestion(link_);
   linkPlayed_ = false;
 }
 
@@ -137,11 +144,14 @@ void GrooveApp::FollowLink()
     linkJoins_ = link_.joins;
     const Device::Link::Peer* const begin = link_.peers;
     const Device::Link::Peer* const end = begin + link_.peerCount;
-    const Device::Link::Peer* const other = std::find_if(begin, end, [](const Device::Link::Peer& peer) { return peer.linked || peer.near; });
+    // The one it was about (its frame may still say it is in no group), else any of the group.
+    const Device::Link::Peer* other = std::find_if(begin, end, [&](const Device::Link::Peer& peer) { return peer.id == before.waiting; });
+    if (other == end) other = std::find_if(begin, end, [](const Device::Link::Peer& peer) { return peer.linked; });
     std::printf("Groove: linked with %s, %u devices, %u BPM\n", other != end ? other->name : "?", static_cast<unsigned>(link_.members),
                 static_cast<unsigned>(WholeBpm(link_.milliBpm)));
     controller_.ShowLinked(other != end ? other->name : "");
   }
+  controller_.ServiceLinkQuestion(link_);
   const bool own = link_.members > 1 && LinkPlayMode() == os::storage::LinkPlay::Own;
   const bool plays = sequencer_.Playing();
   if (own)

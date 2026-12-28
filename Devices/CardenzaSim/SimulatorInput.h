@@ -37,8 +37,10 @@ void SendComputerApp(const std::string& message);
 bool TakeDeviceApp(std::string& message);
 
 // A neighbour of Device::Link: there from now on (rssi in dBm), linked with this device or not; its PLAY, STOP and
-// tempo. Without one the link's radio does not start. An empty name takes them all away.
+// tempo. Without one the link's radio does not start. An empty name takes them all away. As loud as one laid on this
+// device (-18 dBm) it raises the question; NeighbourAnswers is its user's yes or no (a yes unasked asks).
 void SetLinkNeighbour(const std::string& name, int rssi, bool linked);
+void NeighbourAnswers(const std::string& name, bool yes);
 void NeighbourPlays(bool playing);
 void NeighbourTempo(std::uint32_t milliBpm);
 

@@ -49,6 +49,21 @@ namespace {
 
 Status g_link;
 bool g_linkNeighbour = false;
+bool g_neighbourAgrees[kMaxPeers] = {};
+
+Peer* LinkPeer(std::uint32_t id)
+{
+  for (std::size_t index = 0; index < g_link.peerCount; ++index)
+    if (id != 0 && g_link.peers[index].id == id) return &g_link.peers[index];
+  return nullptr;
+}
+void LinkPeers(Peer& peer)
+{
+  peer.linked = true;
+  g_neighbourAgrees[&peer - g_link.peers] = false;
+  g_link.offer = g_link.waiting = 0;
+  ++g_link.joins;
+}
 
 std::int64_t LinkNow()
 {
@@ -121,6 +136,7 @@ void SetLinkNeighbour(const std::string& name, int rssi, bool linked)
   if (name.empty())
   {
     g_link.peerCount = 0;
+    g_link.offer = g_link.waiting = 0;
     g_linkNeighbour = false;
     return;
   }
@@ -130,11 +146,29 @@ void SetLinkNeighbour(const std::string& name, int rssi, bool linked)
   if (index == kMaxPeers) return;
   g_link.peerCount = std::max(g_link.peerCount, index + 1);
   Peer& peer = g_link.peers[index];
+  if (peer.id == 0 || name != peer.name) peer = Peer{};
+  peer.id = static_cast<std::uint32_t>(index + 1);
   name.copy(peer.name, sizeof(peer.name) - 1);
   peer.rssi = static_cast<std::int8_t>(rssi);
-  peer.near = rssi >= -30;
-  if (linked && !peer.linked) ++g_link.joins;
+  const bool near = rssi >= -18;
+  if (near && !peer.near && !linked) g_link.offer = peer.id;
+  peer.near = near;
+  if (linked && !peer.linked) LinkPeers(peer);
   peer.linked = linked;
+}
+
+void NeighbourAnswers(const std::string& name, bool yes)
+{
+  using namespace Device::Link;
+  for (std::size_t index = 0; index < g_link.peerCount; ++index)
+  {
+    Peer& peer = g_link.peers[index];
+    if (name != peer.name) continue;
+    peer.refused = !yes;
+    if (g_link.waiting == peer.id) { yes ? LinkPeers(peer) : void(g_link.waiting = 0); return; }
+    g_neighbourAgrees[index] = yes;
+    g_link.offer = yes ? peer.id : 0;
+  }
 }
 
 void NeighbourPlays(bool playing) { playing ? Device::Link::Play() : Device::Link::StopPlaying(); }
@@ -268,6 +302,23 @@ void Play()
 }
 
 void StopPlaying() { g_link.playing = false; }
+
+void Agree(std::uint32_t id)
+{
+  Peer* const peer = LinkPeer(id);
+  if (peer == nullptr || peer->linked) return;
+  peer->refused = false;
+  if (g_link.offer == id) g_link.offer = 0;
+  if (g_neighbourAgrees[peer - g_link.peers]) LinkPeers(*peer);
+  else g_link.waiting = id;
+}
+
+void Refuse(std::uint32_t id)
+{
+  if (Peer* const peer = LinkPeer(id); peer != nullptr) g_neighbourAgrees[peer - g_link.peers] = false;
+  if (g_link.offer == id) g_link.offer = 0;
+  if (g_link.waiting == id) g_link.waiting = 0;
+}
 
 void Leave()
 {

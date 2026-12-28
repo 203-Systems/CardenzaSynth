@@ -2211,37 +2211,48 @@ void DrawLink(Gfx& g, const Controller& controller, Animator& animator, const Re
       else g.Dither(box, kFaint, 6);
     }
   }
+  else if (link.peerCount == 0)
+  {
+    g.Text(x, y, "NOBODY NEARBY", (now / 600) % 2 ? kInk : kDim);
+    g.Text(x, y + 11, "TURN LINK ON THERE TOO", kDim);
+  }
   else
   {
     // Two devices, one coming down on the other.
-    const int drop = link.peerCount != 0 && link.peers[0].near ? 10 : static_cast<int>(now / 90 % 24) / 2;
-    const Rect lower{x + width - 34, y + 13, 30, 5};
-    g.Fill(Rect{lower.x, lower.y - 12 + std::min(drop, 6), lower.width, lower.height}, kInk);
+    const int drop = link.peers[0].near ? 6 : std::min(static_cast<int>(now / 90 % 24) / 2, 6);
+    const Rect lower{x + width - 30, y + 13, 30, 5};
+    g.Fill(Rect{lower.x, lower.y - 12 + drop, lower.width, lower.height}, kInk);
     g.Dither(lower, kTab, 8);
-    g.Text(x, y, "LAY TWO CARDENZAS ON", kInk);
-    g.Text(x, y + 11, "EACH OTHER TO LINK THEM", kInk);
+    g.Text(x, y, "CHOOSE A DEVICE, OR LAY", kInk);
+    g.Text(x, y + 11, "ONE ON THE OTHER", kInk);
   }
-  y += 24;
-  g.DottedHLine(x, y, width, kFaint, 2);
-  y += 5;
-  if (link.peerCount == 0)
+  // The devices nearby, each on its GRID key: the name, and along the bottom how loud it is here.
+  for (std::size_t row = 0; kLinkFirstCell + row < kGridCount; ++row)
   {
-    g.Text(x, y, "NOBODY NEARBY", (now / 600) % 2 ? kDim : kFaint);
-    g.Text(x, y + 11, "TURN LINK ON THERE TOO", kFaint);
-    return;
-  }
-  const std::size_t rows = std::min<std::size_t>(link.peerCount, static_cast<std::size_t>(std::max(1, (area.y + area.height - y) / 11)));
-  for (std::size_t row = 0; row < rows; ++row, y += 11)
-  {
+    const std::size_t index = kLinkFirstCell + row;
+    const Rect cell = Cell(index / kGridColumns, index % kGridColumns);
+    if (row >= link.peerCount)
+    {
+      g.Pixel(cell.x + cell.width / 2, cell.y + cell.height / 2, kShade);
+      continue;
+    }
     const Device::Link::Peer& peer = link.peers[row];
-    const char* const state = peer.linked ? "LINKED" : peer.near ? "JOINING" : "NEARBY";
-    g.Text(x, y, peer.name, peer.linked ? kInk : kDim);
-    // How loud it is here, from the edge of hearing to laid on this one.
-    const Rect bar{x + 84, y + 1, 60, 5};
-    const int fill = std::clamp((peer.rssi + 95) * bar.width / 85, 1, bar.width);
-    g.Dither(bar, kFaint, 3);
-    g.Dither(Rect{bar.x, bar.y, fill, bar.height}, peer.linked ? kPlay : kDim, 12);
-    g.Text(x + width - Gfx::Measure(state), y, state, peer.linked ? kPlay : kDim);
+    const bool asked = peer.id == link.waiting;
+    const bool held = controller.State().gridDown[index];
+    if (held || peer.linked) g.Fill(cell, held ? kInk : kPlay);
+    else if (asked) fx::MarchingAnts(g, cell, kFn, now);
+    else g.Stroke(cell, kFaint);
+    const Color ink = held || peer.linked ? kBlack : kInk;
+    // Two lines: a name is at most 12 characters, the end of it (the board's own four) the part that tells two apart.
+    const std::string name = peer.name;
+    const std::size_t space = name.rfind(' ');
+    const std::string first = space == std::string::npos ? name.substr(0, 7) : name.substr(0, space);
+    const std::string second = space == std::string::npos ? name.substr(std::min<std::size_t>(7, name.size())) : name.substr(space + 1);
+    g.TextFit(cell.x + 3, cell.y + 2, cell.width - 5, asked ? "ASKING" : first, asked ? kFn : peer.linked || held ? ink : kDim);
+    g.TextFit(cell.x + 3, cell.y + 11, cell.width - 5, second, ink);
+    const int full = cell.width - 6;
+    const int loud = std::clamp((peer.rssi + 95) * full / 83, 1, full);
+    g.HLine(cell.x + 3, cell.y + cell.height - 3, loud, ink);
   }
 }
 

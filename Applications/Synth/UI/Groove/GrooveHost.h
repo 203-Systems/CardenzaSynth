@@ -162,6 +162,8 @@ public:
   virtual bool LinkOn() const = 0;
   virtual void SetLinkPlay(os::storage::LinkPlay play) = 0;
   virtual os::storage::LinkPlay LinkPlayMode() const = 0;
+  // To the question about a neighbour, or one chosen from the list (its user is then asked).
+  virtual void AnswerLink(std::uint32_t peer, bool yes) = 0;
   virtual void LeaveLink() = 0;
   virtual LinkInfo QueryLink() const = 0;
 };

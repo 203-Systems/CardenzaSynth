@@ -25,7 +25,8 @@ uint32_t cardenza_amy_fast_misses(void) { return g_cardenza_amy_fast_misses; }
 
 // More kept free while the synth is silent and the community presence's Wi-Fi is to come up
 // (cardenza_amy_set_fast_floor_extra, Devices/Cardenza/DevicePresence.cpp): the voices a project or a
-// preset sets up in silence leave room for Wi-Fi and a request; the voices that sound take it back.
+// preset sets up in silence leave room for Wi-Fi and a request; the voices that sound take it back. Less,
+// wrapped below 0, while the link's radio is up (Devices/Cardenza/DeviceLink.cpp).
 static volatile uint32_t g_cardenza_amy_fast_floor_extra = 0;
 
 void cardenza_amy_set_fast_floor_extra(uint32_t bytes) { g_cardenza_amy_fast_floor_extra = bytes; }

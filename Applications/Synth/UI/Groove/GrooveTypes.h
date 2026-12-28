@@ -56,6 +56,7 @@ inline constexpr std::uint8_t kSetupFiles = 1;
 inline constexpr std::uint8_t kSetupKeys = 2;
 inline constexpr std::uint8_t kSetupSystem = 3;
 inline constexpr std::uint8_t kSetupLink = 4;
+inline constexpr std::size_t kLinkFirstCell = 8;  // LINK: the first device's GRID key
 inline constexpr std::size_t kSetupPageCount = 5;
 
 // TAPE SENDS rows: the per-track effect each GRID row edits (columns are the tracks).

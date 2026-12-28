@@ -4717,9 +4717,61 @@ void TestLink(Harness& h)
   assert(!sequencer.Playing());
 
   // Linked: the other one's PLAY, STOP and tempo; a changed tempo is a change of the project.
-  SetLinkNeighbour("SYNTH E5BC", -18, true);
+  // Nothing links by itself. Laid on this device: a question, and an ENTER in the moment it appears is no answer.
+  const auto asked = [&] { return !ui.State().modals.empty() && ui.State().modals.back().confirmPurpose == groove::ConfirmPurpose::Link; };
+  const auto members = [&] { return app.QueryLink().status.members; };
+  SetLinkNeighbour("SYNTH E5BC", -25, false);
   run(30);
-  assert(app.QueryLink().status.members == 2 && ui.State().toast.text == "LINKED WITH SYNTH E5BC");
+  assert(!asked());
+  SetLinkNeighbour("SYNTH E5BC", -12, false);
+  run(30);
+  assert(asked() && ui.State().modals.back().title == "PLAY WITH SYNTH E5BC?" && members() == 0);
+  h.Tap(kEnter);
+  assert(asked() && members() == 0);
+  h.Tap(kEsc);
+  run(30);
+  assert(!asked() && members() == 0 && app.QueryLink().status.waiting == 0);
+  // Yes here waits for the yes there.
+  SetLinkNeighbour("SYNTH E5BC", -60, false);
+  SetLinkNeighbour("SYNTH E5BC", -12, false);
+  run(700);
+  h.Tap(kEnter);
+  run(30);
+  assert(!asked() && members() == 0 && app.QueryLink().status.waiting != 0);
+  NeighbourAnswers("SYNTH E5BC", false);
+  run(30);
+  assert(members() == 0 && ui.State().toast.text == "SYNTH E5BC SAID NO");
+  // From the list: its GRID key asks, again takes it back. A second device does not move the first one's key.
+  SetLinkNeighbour("SYNTH E5BC", -60, false);
+  SetLinkNeighbour("SYNTH E3FC", -70, false);
+  run(30);
+  h.Tap(Key{2, 9});
+  run(30);
+  assert(app.QueryLink().status.waiting == app.QueryLink().status.peers[0].id && ui.State().toast.text == "ASKING SYNTH E5BC");
+  h.Tap(Key{2, 9});
+  run(30);
+  assert(app.QueryLink().status.waiting == 0 && members() == 0 && ui.State().toast.text == "NOT ASKING SYNTH E5BC");
+  h.Tap(Key{3, 12});  // no device there
+  assert(app.QueryLink().status.waiting == 0);
+  // Asked by the other one, on any screen; it changes its mind: the question goes. Never over a pop-up.
+  NeighbourAnswers("SYNTH E5BC", true);
+  run(30);
+  assert(asked());
+  NeighbourAnswers("SYNTH E5BC", false);
+  run(30);
+  assert(!asked());
+  h.Tap(kFn);
+  assert(ui.State().modals.size() == 1);
+  NeighbourAnswers("SYNTH E5BC", true);
+  run(30);
+  assert(ui.State().modals.size() == 1 && !asked());
+  h.Tap(kFn);
+  run(30);
+  assert(asked());
+  run(700);
+  h.Tap(kEnter);
+  run(30);
+  assert(members() == 2 && ui.State().toast.text == "LINKED WITH SYNTH E5BC");
   NeighbourPlays(true);
   run(30);
   assert(sequencer.Playing());
