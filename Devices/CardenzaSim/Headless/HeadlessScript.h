@@ -23,6 +23,7 @@ enum class CommandType {
   Up,
   Screenshot,
   App,  // an app message to the firmware (the guide's protocol), as a page on the computer sends it
+  Link,  // a pretend neighbour of the link: NAME,rssi,linked (0 / 1), or yes=NAME, no=NAME, play, stop, bpm=N
   Quit,
 };
 

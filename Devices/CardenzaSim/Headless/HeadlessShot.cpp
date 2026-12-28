@@ -310,6 +310,19 @@ private:
     while (CardenzaSim::Input::TakeDeviceApp(message)) LogApp('<', message);
   }
 
+  // A script's argument has no spaces: an underscore stands for one in a name.
+  static void PretendLink(std::string text)
+  {
+    using namespace CardenzaSim::Input;
+    std::replace(text.begin(), text.end(), '_', ' ');
+    const std::size_t rssi = text.find(','), linked = text.rfind(',');
+    if (text == "play" || text == "stop") NeighbourPlays(text == "play");
+    else if (text.rfind("bpm=", 0) == 0) NeighbourTempo(static_cast<std::uint32_t>(std::atoi(text.c_str() + 4)) * 1000);
+    else if (text.rfind("yes=", 0) == 0) NeighbourAnswers(text.substr(4), true);
+    else if (text.rfind("no=", 0) == 0) NeighbourAnswers(text.substr(3), false);
+    else if (rssi != std::string::npos && linked > rssi)
+      SetLinkNeighbour(text.substr(0, rssi), std::atoi(text.c_str() + rssi + 1), text[linked + 1] == '1');
+  }
   void LogApp(char direction, const std::string& message)
   {
     if (!appLog_.is_open()) appLog_.open(options_.outputDirectory / "app.log", std::ios::trunc);
@@ -348,6 +361,9 @@ private:
         return true;
       case CommandType::Screenshot:
         return Screenshot(command, errorMessage);
+      case CommandType::Link:
+        PretendLink(command.name);
+        break;
       case CommandType::App:
         LogApp('>', command.name);
         CardenzaSim::Input::SendComputerApp(command.name);

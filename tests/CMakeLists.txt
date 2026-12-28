@@ -22,6 +22,18 @@ else()
 endif()
 add_test(NAME CardenzaArpTests COMMAND CardenzaArpTests)
 
+# The transport on a clock shared with other devices (the link), on the real clock.
+add_executable(CardenzaLinkClockTests
+  link_clock_test.cpp
+  ${PROJECT_SOURCE_DIR}/Applications/Synth/Runtime/Sequencer/SynthSequencer.cpp
+  ${PROJECT_SOURCE_DIR}/OS/Framework/Midi/MidiPacket.cpp
+)
+target_include_directories(CardenzaLinkClockTests PRIVATE ${PROJECT_SOURCE_DIR})
+if(NOT MSVC)
+  target_link_libraries(CardenzaLinkClockTests PRIVATE pthread)
+endif()
+add_test(NAME CardenzaLinkClockTests COMMAND CardenzaLinkClockTests)
+
 # HITS (a note fired 1..4 times in its step): playback on the hand-stepped clock, the lane edits, and
 # the project formats 7 and 8 (the storage's test hook writes format 8 before the bump).
 add_executable(CardenzaHitsTests

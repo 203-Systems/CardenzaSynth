@@ -4672,6 +4672,163 @@ void TestComputerMidi(Harness& h)
   settle(4);
 }
 
+// SETUP LINK: in step with devices nearby. The radio only starts while nothing plays; then PLAY, STOP and the tempo are
+// everyone's, OWN keeps this device's start to itself, and a lesson or OFF ends it.
+void TestLink(Harness& h)
+{
+  using namespace CardenzaSim::Input;
+  auto& app = h.App();
+  auto& ui = app.Ui();
+  auto& sequencer = app.Sequencer();
+  const auto run = [&](int ms) {
+    for (int past = 0; past < ms; past += 10)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      h.Frames(1);
+    }
+  };
+  sequencer.Stop();
+  app.SetLink(false);  // an earlier test turned every setting
+  h.Frames(2);
+  assert(!app.LinkOn() && !sequencer.Playing());
+  GoToScene(h, 0);
+  h.Chord(kCtrl, Key{1, 9});  // the fifth page
+  assert(ui.PageTab(groove::Scene::Setup, ui.CurrentPage()) == "LINK");
+  SetLinkNeighbour("SYNTH E5BC", -60, false);
+
+  // Turned on while it plays: the radio waits for the STOP.
+  h.Tap(kPlay);
+  assert(sequencer.Playing());
+  if (ui.State().settingsFocus[2] != 0) h.Tap(Key{0, 9});
+  h.Tap(kEnter);
+  assert(app.LinkOn());
+  run(100);
+  assert(!app.QueryLink().status.running && app.QueryLink().waiting == groove::LinkWait::Playing && sequencer.Playing());
+  h.Tap(kPlay);
+  run(60);
+  assert(app.QueryLink().status.running && app.QueryLink().status.members == 0 && !sequencer.Playing());
+
+  // By itself PLAY and STOP are as ever: at once.
+  h.Tap(kPlay);
+  run(30);
+  assert(sequencer.Playing());
+  h.Tap(kPlay);
+  run(30);
+  assert(!sequencer.Playing());
+
+  // Linked: the other one's PLAY, STOP and tempo; a changed tempo is a change of the project.
+  // Nothing links by itself. Laid on this device: a question, and an ENTER in the moment it appears is no answer.
+  const auto asked = [&] { return !ui.State().modals.empty() && ui.State().modals.back().confirmPurpose == groove::ConfirmPurpose::Link; };
+  const auto members = [&] { return app.QueryLink().status.members; };
+  SetLinkNeighbour("SYNTH E5BC", -25, false);
+  run(30);
+  assert(!asked());
+  SetLinkNeighbour("SYNTH E5BC", -2, false);
+  run(30);
+  assert(asked() && ui.State().modals.back().title == "PLAY WITH SYNTH E5BC?" && members() == 0);
+  h.Tap(kEnter);
+  assert(asked() && members() == 0);
+  h.Tap(kEsc);
+  run(30);
+  assert(!asked() && members() == 0 && app.QueryLink().status.waiting == 0);
+  // Yes here waits for the yes there.
+  SetLinkNeighbour("SYNTH E5BC", -60, false);
+  SetLinkNeighbour("SYNTH E5BC", -2, false);
+  run(700);
+  h.Tap(kEnter);
+  run(30);
+  assert(!asked() && members() == 0 && app.QueryLink().status.waiting != 0);
+  NeighbourAnswers("SYNTH E5BC", false);
+  run(30);
+  assert(members() == 0 && ui.State().toast.text == "SYNTH E5BC SAID NO");
+  // From the list: its GRID key asks, again takes it back. A second device does not move the first one's key.
+  SetLinkNeighbour("SYNTH E5BC", -60, false);
+  SetLinkNeighbour("SYNTH E3FC", -70, false);
+  run(30);
+  h.Tap(Key{2, 9});
+  run(30);
+  assert(app.QueryLink().status.waiting == app.QueryLink().status.peers[0].id && ui.State().toast.text == "ASKING SYNTH E5BC");
+  h.Tap(Key{2, 9});
+  run(30);
+  assert(app.QueryLink().status.waiting == 0 && members() == 0 && ui.State().toast.text == "NOT ASKING SYNTH E5BC");
+  h.Tap(Key{3, 12});  // no device there
+  assert(app.QueryLink().status.waiting == 0);
+  // Asked by the other one, on any screen; it changes its mind: the question goes. Never over a pop-up.
+  NeighbourAnswers("SYNTH E5BC", true);
+  run(30);
+  assert(asked());
+  NeighbourAnswers("SYNTH E5BC", false);
+  run(30);
+  assert(!asked());
+  h.Tap(kFn);
+  assert(ui.State().modals.size() == 1);
+  NeighbourAnswers("SYNTH E5BC", true);
+  run(30);
+  assert(ui.State().modals.size() == 1 && !asked());
+  h.Tap(kFn);
+  run(30);
+  assert(asked());
+  run(700);
+  h.Tap(kEnter);
+  run(30);
+  assert(members() == 2 && ui.State().toast.text == "LINKED WITH SYNTH E5BC");
+  NeighbourPlays(true);
+  run(30);
+  assert(sequencer.Playing());
+  NeighbourTempo(97000);
+  run(30);
+  assert(sequencer.Tempo() == 97 && ui.State().dirty);
+  NeighbourPlays(false);
+  run(30);
+  assert(!sequencer.Playing());
+  h.Tap(kPlay);
+  run(30);
+  assert(sequencer.Playing() && app.QueryLink().status.playing);
+  sequencer.SetTempo(120);
+  run(30);
+  assert(app.QueryLink().status.milliBpm == 120000);
+  // Everything silenced here is a STOP for all.
+  h.Chord(kFn, kEsc);
+  run(30);
+  assert(!sequencer.Playing() && !app.QueryLink().status.playing);
+
+  // OWN: the others' STOP and PLAY pass by; this device starts on the shared bar line.
+  app.SetLinkPlay(os::storage::LinkPlay::Own);
+  NeighbourPlays(true);
+  run(30);
+  assert(!sequencer.Playing());
+  h.Tap(kPlay);
+  run(30);
+  assert(sequencer.Playing());
+  NeighbourPlays(false);
+  run(30);
+  assert(sequencer.Playing());
+  h.Tap(kPlay);
+  run(30);
+  assert(!sequencer.Playing());
+  app.SetLinkPlay(os::storage::LinkPlay::Shared);
+
+  // LEAVE (the FN menu), then OFF: this device's own clock again.
+  h.Chord(kFn, Key{0, 10});
+  run(30);
+  assert(app.QueryLink().status.running && app.QueryLink().status.members == 0);
+  app.SetLink(false);
+  run(30);
+  assert(!app.QueryLink().status.running && app.QueryLink().waiting == groove::LinkWait::None);
+  h.Tap(kPlay);
+  run(30);
+  assert(sequencer.Playing());
+  h.Tap(kPlay);
+  SetLinkNeighbour("", 0, false);
+  // No radio: said so, nothing else happens.
+  app.SetLink(true);
+  run(30);
+  assert(app.QueryLink().waiting == groove::LinkWait::NoRadio);
+  app.SetLink(false);
+  run(30);
+  GoToScene(h, 1);
+}
+
 // The guide: a lesson page sets the working state aside in a practice project, drives the device,
 // follows its keys and state, and the working state comes back however the lesson ends.
 void TestGuide(Harness& h)
@@ -5989,6 +6146,7 @@ int main()
   TestWave(h);
   TestVocal(h);
   TestComputerMidi(h);
+  TestLink(h);
   TestGuide(h);
   TestEveryParameter(h);
   TestClearDeletesEmptyPattern(h);

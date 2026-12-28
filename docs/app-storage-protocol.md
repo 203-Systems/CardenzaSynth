@@ -232,6 +232,8 @@ pending edits: for tests, not for a card coming back.
 | `sys.log` | `1` writes the console log to `Logs/` (OS/System/Log.h), `0` stops it; default 1 |
 | `sys.theme` | the screen's colors: `dark` (light on black, the default), `light` (ink on white paper) or `retro` (a backlit green LCD), in any case; any other value reads as `dark` |
 | `sys.output` | what the output carries, on the 3.5 mm jack and in USB recording alike: `stereo` (the default) or `mono` (the mean of the two sides on both, for a mono cable or one earbud), in any case; any other value reads as `stereo` |
+| `sys.link` | `1` plays in step with devices nearby (SETUP LINK), `0` does not; default 0 |
+| `sys.link.play` | whose PLAY and STOP are while devices are linked: `shared` (the default, everyone's) or `own` (this device's alone, its start on the shared bar line) |
 | `boot.app` | last non-system app; started at boot when it is still registered |
 
 The log and the theme are device settings: the OS reads them at boot (the theme is applied by the

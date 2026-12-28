@@ -439,6 +439,7 @@ void DrawFxChain(Gfx& g, const Controller& controller, Animator& animator, const
 }
 
 void DrawSystemInfo(Gfx& g, const Controller& controller, Animator& animator, const Rect& panel);
+void DrawLink(Gfx& g, const Controller& controller, Animator& animator, const Rect& area);
 
 // The chop's file. SAMPLE (and VOICE): all of it, its slices in play laid over it, the one the pads chose
 // in the track's colour. SLICE: that slice magnified (the window the controller keeps, ChopView), its
@@ -1200,6 +1201,9 @@ void DrawGraphic(Gfx& g, const Controller& controller, Animator& animator, const
     }
     case PageGraphic::System:
       DrawSystemInfo(g, controller, animator, area);
+      break;
+    case PageGraphic::Link:
+      DrawLink(g, controller, animator, area);
       break;
     case PageGraphic::Waveform:
     {
@@ -2160,6 +2164,96 @@ void DrawSystemInfo(Gfx& g, const Controller& controller, Animator& animator, co
   // The Git hash (+ when built with local changes) and the UTC time of the build, month to minute.
   const std::string built = cardenza::build::kTimeUtc;
   row("BUILD", std::string(cardenza::build::kHash) + (cardenza::build::kDirty ? "+ " : " ") + built.substr(5, 11), kDim);
+}
+
+// SETUP LINK: what to do to link two devices, then the beat they share (the same box lit on every device at the same
+// moment) and who is nearby.
+void DrawLink(Gfx& g, const Controller& controller, Animator& animator, const Rect& area)
+{
+  const Host& host = controller.HostView();
+  const LinkInfo info = host.QueryLink();
+  const Device::Link::Status& link = info.status;
+  const std::uint32_t now = animator.Now();
+  const int x = area.x + 2;
+  const int width = area.width - 4;
+  int y = area.y + 4;
+  const auto lines = [&](const char* title, Color color, const char* first, const char* second) {
+    g.Text(x, y, title, color, Font::Large);
+    g.Text(x, y + 22, first, kInk);
+    g.Text(x, y + 33, second, kDim);
+  };
+  if (!link.running)
+  {
+    switch (info.waiting)
+    {
+      case LinkWait::Playing: return lines("WAITING", kFn, "STOP PLAYING TO TURN IT ON", "THE RADIO'S START WOULD BE HEARD");
+      case LinkWait::Memory: return lines("NO MEMORY", kRec, "THIS PROJECT NEEDS IT ALL", "TRIED AGAIN WHEN SOME IS FREE");
+      case LinkWait::NoRadio: return lines("NO RADIO", kRec, "THE RADIO DOES NOT START", "TURN LINK OFF AND ON AGAIN");
+      case LinkWait::Guide: return lines("LATER", kDim, "AFTER THE LESSON", "");
+      case LinkWait::None:
+      default: return lines("LINK IS OFF", kDim, "ONE TEMPO, ONE BEAT, ONE PLAY KEY", "FOR ALL THE DEVICES NEARBY");
+    }
+  }
+  const bool linked = link.members > 1;
+  if (linked)
+  {
+    const std::string title = std::to_string(link.members) + " LINKED";
+    g.Text(x, y, title, link.inStep ? kInk : kDim, Font::Large);
+    // The bar the devices share, a box a beat.
+    const std::int64_t since = static_cast<std::int64_t>(synth::SynthSequencer::ClockMicros()) - link.beatZeroMicros;
+    const std::int64_t beatMicros = 60000000000LL / static_cast<std::int64_t>(std::max<std::uint32_t>(1000, link.milliBpm));
+    const int beat = link.playing && since >= 0 ? static_cast<int>(since / beatMicros % 4) : -1;
+    constexpr int kBox = 14;
+    for (int index = 0; index < 4; ++index)
+    {
+      const Rect box{x + width - (4 - index) * (kBox + 3) + 3, y, kBox, kBox};
+      if (index == beat) g.Fill(box, index == 0 ? kPlay : kInk);
+      else g.Dither(box, kFaint, 6);
+    }
+  }
+  else if (link.peerCount == 0)
+  {
+    g.Text(x, y, "NOBODY NEARBY", (now / 600) % 2 ? kInk : kDim);
+    g.Text(x, y + 11, "TURN LINK ON THERE TOO", kDim);
+  }
+  else
+  {
+    // Two devices, one coming down on the other.
+    const int drop = link.peers[0].near ? 6 : std::min(static_cast<int>(now / 90 % 24) / 2, 6);
+    const Rect lower{x + width - 30, y + 13, 30, 5};
+    g.Fill(Rect{lower.x, lower.y - 12 + drop, lower.width, lower.height}, kInk);
+    g.Dither(lower, kTab, 8);
+    g.Text(x, y, "CHOOSE A DEVICE, OR LAY", kInk);
+    g.Text(x, y + 11, "ONE ON THE OTHER", kInk);
+  }
+  // The devices nearby, each on its GRID key: the name, and along the bottom how loud it is here.
+  for (std::size_t row = 0; kLinkFirstCell + row < kGridCount; ++row)
+  {
+    const std::size_t index = kLinkFirstCell + row;
+    const Rect cell = Cell(index / kGridColumns, index % kGridColumns);
+    if (row >= link.peerCount)
+    {
+      g.Pixel(cell.x + cell.width / 2, cell.y + cell.height / 2, kShade);
+      continue;
+    }
+    const Device::Link::Peer& peer = link.peers[row];
+    const bool asked = peer.id == link.waiting;
+    const bool held = controller.State().gridDown[index];
+    if (held || peer.linked) g.Fill(cell, held ? kInk : kPlay);
+    else if (asked) fx::MarchingAnts(g, cell, kFn, now);
+    else g.Stroke(cell, kFaint);
+    const Color ink = held || peer.linked ? kBlack : kInk;
+    // Two lines: a name is at most 12 characters, the end of it (the board's own four) the part that tells two apart.
+    const std::string name = peer.name;
+    const std::size_t space = name.rfind(' ');
+    const std::string first = space == std::string::npos ? name.substr(0, 7) : name.substr(0, space);
+    const std::string second = space == std::string::npos ? name.substr(std::min<std::size_t>(7, name.size())) : name.substr(space + 1);
+    g.TextFit(cell.x + 3, cell.y + 2, cell.width - 5, asked ? "ASKING" : first, asked ? kFn : peer.linked || held ? ink : kDim);
+    g.TextFit(cell.x + 3, cell.y + 11, cell.width - 5, second, ink);
+    const int full = cell.width - 6;
+    const int loud = std::clamp((peer.rssi + 90) * full / 80, 1, full);
+    g.HLine(cell.x + 3, cell.y + cell.height - 3, loud, ink);
+  }
 }
 
 void ProjectScene(Gfx& g, const Controller& controller, Animator& animator, std::uint8_t page)

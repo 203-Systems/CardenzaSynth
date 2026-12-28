@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 
 namespace {
 
@@ -41,6 +42,38 @@ std::deque<std::string> g_appToDevice, g_appFromDevice;
 constexpr std::size_t kAppQueue = 64;
 
 }  // namespace
+
+namespace Device::Link {
+
+namespace {
+
+Status g_link;
+bool g_linkNeighbour = false;
+bool g_neighbourAgrees[kMaxPeers] = {};
+
+Peer* LinkPeer(std::uint32_t id)
+{
+  for (std::size_t index = 0; index < g_link.peerCount; ++index)
+    if (id != 0 && g_link.peers[index].id == id) return &g_link.peers[index];
+  return nullptr;
+}
+void LinkPeers(Peer& peer)
+{
+  peer.linked = true;
+  g_neighbourAgrees[&peer - g_link.peers] = false;
+  g_link.offer = g_link.waiting = 0;
+  ++g_link.joins;
+}
+
+std::int64_t LinkNow()
+{
+  const auto now = std::chrono::steady_clock::now().time_since_epoch();
+  return std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+}
+
+}  // namespace
+
+}  // namespace Device::Link
 
 namespace CardenzaSim::Input {
 
@@ -96,6 +129,50 @@ bool TakeDeviceMidi(std::uint8_t packet[4])
   g_fromDevice.pop_front();
   return true;
 }
+
+void SetLinkNeighbour(const std::string& name, int rssi, bool linked)
+{
+  using namespace Device::Link;
+  if (name.empty())
+  {
+    g_link.peerCount = 0;
+    g_link.offer = g_link.waiting = 0;
+    g_linkNeighbour = false;
+    return;
+  }
+  g_linkNeighbour = true;
+  std::size_t index = 0;
+  while (index < g_link.peerCount && name != g_link.peers[index].name) ++index;
+  if (index == kMaxPeers) return;
+  g_link.peerCount = std::max(g_link.peerCount, index + 1);
+  Peer& peer = g_link.peers[index];
+  if (peer.id == 0 || name != peer.name) peer = Peer{};
+  peer.id = static_cast<std::uint32_t>(index + 1);
+  name.copy(peer.name, sizeof(peer.name) - 1);
+  peer.rssi = static_cast<std::int8_t>(rssi);
+  const bool near = rssi >= -8;
+  if (near && !peer.near && !linked) g_link.offer = peer.id;
+  peer.near = near;
+  if (linked && !peer.linked) LinkPeers(peer);
+  peer.linked = linked;
+}
+
+void NeighbourAnswers(const std::string& name, bool yes)
+{
+  using namespace Device::Link;
+  for (std::size_t index = 0; index < g_link.peerCount; ++index)
+  {
+    Peer& peer = g_link.peers[index];
+    if (name != peer.name) continue;
+    peer.refused = !yes;
+    if (g_link.waiting == peer.id) { yes ? LinkPeers(peer) : void(g_link.waiting = 0); return; }
+    g_neighbourAgrees[index] = yes;
+    g_link.offer = yes ? peer.id : 0;
+  }
+}
+
+void NeighbourPlays(bool playing) { playing ? Device::Link::Play() : Device::Link::StopPlaying(); }
+void NeighbourTempo(std::uint32_t milliBpm) { Device::Link::SetTempo(milliBpm); }
 
 }  // namespace CardenzaSim::Input
 
@@ -181,6 +258,74 @@ bool WriteAppMessage(const char* data, std::size_t length)
 }
 
 }  // namespace USB
+
+// No radio in the simulator: the neighbours are pretended (CardenzaSim::Input::SetLinkNeighbour).
+namespace Link {
+
+bool Start()
+{
+  if (!g_linkNeighbour) return false;
+  g_link.running = true;
+  g_link.milliBpm = 120000;
+  g_link.beatZeroMicros = LinkNow();
+  return true;
+}
+
+void Stop() { g_link.running = false; g_link.playing = false; }
+void Tick() {}
+
+Status GetStatus()
+{
+  Status status = g_link;
+  if (!status.running) return Status{};
+  std::size_t linked = 0;
+  for (std::size_t index = 0; index < status.peerCount; ++index) linked += status.peers[index].linked ? 1 : 0;
+  status.members = linked != 0 ? linked + 1 : 0;
+  status.inStep = linked != 0;
+  return status;
+}
+
+void SetTempo(std::uint32_t milliBpm)
+{
+  if (milliBpm == 0 || milliBpm == g_link.milliBpm) return;
+  const std::int64_t now = LinkNow();
+  const double beat = static_cast<double>(now - g_link.beatZeroMicros) * g_link.milliBpm / 60e9;
+  g_link.milliBpm = milliBpm;
+  g_link.beatZeroMicros = now - static_cast<std::int64_t>(beat * 60e9 / milliBpm);
+}
+
+void Play()
+{
+  if (g_link.playing) return;
+  g_link.playing = true;
+  g_link.beatZeroMicros = LinkNow();
+}
+
+void StopPlaying() { g_link.playing = false; }
+
+void Agree(std::uint32_t id)
+{
+  Peer* const peer = LinkPeer(id);
+  if (peer == nullptr || peer->linked) return;
+  peer->refused = false;
+  if (g_link.offer == id) g_link.offer = 0;
+  if (g_neighbourAgrees[peer - g_link.peers]) LinkPeers(*peer);
+  else g_link.waiting = id;
+}
+
+void Refuse(std::uint32_t id)
+{
+  if (Peer* const peer = LinkPeer(id); peer != nullptr) g_neighbourAgrees[peer - g_link.peers] = false;
+  if (g_link.offer == id) g_link.offer = 0;
+  if (g_link.waiting == id) g_link.waiting = 0;
+}
+
+void Leave()
+{
+  for (Peer& peer : g_link.peers) peer.linked = false;
+}
+
+}  // namespace Link
 
 // No community in the simulator.
 namespace Community {

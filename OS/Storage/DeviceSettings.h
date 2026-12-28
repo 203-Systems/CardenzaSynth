@@ -5,8 +5,8 @@
 
 #include "Devices/Device.h"
 
-// Device-wide settings of this firmware: kept in Settings/system.cfg (sys.log, sys.theme, sys.output), applied at
-// boot and shared by every app. Apps change them only through these functions; projects never carry
+// Device-wide settings of this firmware: kept in Settings/system.cfg (sys.log, sys.theme, sys.output, sys.link,
+// sys.link.play), applied at boot and shared by every app. Apps change them only through these functions; projects never carry
 // them.
 //
 // The output volume, the key lights' master level and the screen's backlight are the board's, not ours
@@ -44,6 +44,16 @@ enum class AudioOutput : std::uint8_t {
 inline constexpr std::size_t kAudioOutputCount = 2;
 inline constexpr AudioOutput kDefaultAudioOutput = AudioOutput::Stereo;
 
+// Playing in step with devices nearby (Device::Link): off unless someone turns it on, for the radio takes 22 KB of
+// internal RAM. PLAY and STOP are everyone's (`shared`) or this device's alone, on the shared beat (`own`).
+inline constexpr bool kDefaultLinkEnabled = false;
+enum class LinkPlay : std::uint8_t {
+  Shared,
+  Own,
+};
+inline constexpr std::size_t kLinkPlayCount = 2;
+inline constexpr LinkPlay kDefaultLinkPlay = LinkPlay::Shared;
+
 // Reads the system settings again (boot, a card that came back).
 void ApplyDeviceSettings();
 
@@ -60,5 +70,10 @@ Theme ScreenTheme();
 // The output's channels. The app that renders applies it.
 void SetAudioOutput(AudioOutput output);
 AudioOutput AudioOutputMode();
+// The link with devices nearby. The app runs it.
+void SetLinkEnabled(bool enabled);
+bool LinkEnabled();
+void SetLinkPlay(LinkPlay play);
+LinkPlay LinkPlayMode();
 
 }  // namespace os::storage

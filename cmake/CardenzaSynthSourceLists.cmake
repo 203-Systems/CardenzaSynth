@@ -31,6 +31,7 @@ function(cardenza_collect_synth_app_cpp_sources root_dir out_var)
             ${runtime_sources}
             ${root_dir}/Applications/Synth/GrooveApp.cpp
             ${root_dir}/Applications/Synth/GrooveAppGuide.cpp
+            ${root_dir}/Applications/Synth/GrooveAppLink.cpp
             ${root_dir}/Applications/Synth/StressTest.cpp
             ${root_dir}/Applications/Synth/Runtime/FirstRunDemo.cpp
             ${root_dir}/Applications/Synth/Runtime/SessionStore.cpp
@@ -263,6 +264,7 @@ function(cardenza_collect_firmware_device_cpp_sources root_dir out_var)
     set(sources
         ${root_dir}/Devices/Cardenza/Device.cpp
         ${root_dir}/Devices/Cardenza/DeviceLog.cpp
+        ${root_dir}/Devices/Cardenza/DeviceLink.cpp
         ${root_dir}/Devices/Cardenza/DevicePresence.cpp
     )
     set(${out_var} ${sources} PARENT_SCOPE)

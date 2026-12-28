@@ -138,6 +138,7 @@ enum class ConfirmPurpose : std::uint8_t {
   ChangeEngine,  // the same for another engine (payload: its SynthEngineKind as a number)
   ChopEven,      // chop: the slices laid out evenly again, over their edits
   LyricClear,    // vocal: every word of the track's lyric taken out
+  Link,    // play in step with a device nearby (payload: its id)? Comes and goes with the link's offer
   Notice,  // only says something (title, and the detail's lines): ENTER or ESC closes it
 };
 
@@ -365,6 +366,7 @@ enum class MenuAction : std::uint8_t {
   LoadProject,
   SaveProjectAs,
   RenameProject,  // PROJECT: the open project; FILES: the one under the cursor
+  LeaveLink,      // LINK: out of the group of linked devices
 };
 
 struct MenuItem {
@@ -647,6 +649,12 @@ public:
   void ResumeTake(std::size_t track);
   // The autosave could not be written.
   void ReportAutosaveProblem(const std::string& text);
+  // The link with devices nearby: this device was linked, and another one changed the tempo, which is project data.
+  void ShowLinked(const std::string& name);
+  void ProjectChangedByLink() { MarkDirty(); }
+  // Every tick of the link: its question opens over a screen without a pop-up (never over one: the question lapses, the
+  // LINK page still has the device) and closes with it, and the other user's no, or none, is told.
+  void ServiceLinkQuestion(const Device::Link::Status& link);
   // The device started without a card: nothing will be saved. A notice until ENTER or ESC closes it,
   // so it is still there to read after the boot animation.
   void ShowNoCardNotice();
@@ -865,6 +873,8 @@ private:
   void AuditionStep(std::size_t index, std::size_t step);
   void StopStepAudition();
   void AdjustPatternLength(int delta, bool coarse);
+  // LINK: the devices nearby stand on the GRID's lower half; a press asks one (again: takes it back).
+  void LinkGrid(std::size_t index);
   void SettingsGrid(std::size_t index);
   void SettingsAdjust(int delta, bool coarse);
   void SettingsEnter();
@@ -909,6 +919,9 @@ private:
   // A take that came back while a pop-up was open (ResumeTake): its screen opens once none is
   // (kTrackCount: none waits).
   std::size_t takeBack_ = kTrackCount;
+  static constexpr std::uint32_t kLinkAskGuardMs = 600;
+  std::uint32_t linkAskedAt_ = 0;   // when the link's question opened
+  std::uint32_t linkWaiting_ = 0;   // the device asked, at the last tick
   void OpenTakeBack(std::size_t track);
   void ApplyEngine(synth::SynthEngineKind kind);
   bool PadForSequence(std::size_t pad, int key, const std::uint8_t* notes, std::size_t count, std::uint8_t velocity = 0);
