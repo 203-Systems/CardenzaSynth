@@ -2186,7 +2186,8 @@ void DrawLink(Gfx& g, const Controller& controller, Animator& animator, const Re
   {
     switch (info.waiting)
     {
-      case LinkWait::Playing: return lines("WAITING", kFn, "STOP PLAYING TO TURN IT ON", "THE RADIO'S START WOULD BE HEARD");
+      case LinkWait::Starting: return lines("STARTING", kDim, "ONE TEMPO, ONE BEAT, ONE PLAY KEY", "FOR ALL THE DEVICES NEARBY");
+      case LinkWait::Playing: return lines("RESTS", kFn, "NOT WHILE THIS DEVICE PLAYS ALONE", "STOP, THEN LAY ONE ON THE OTHER");
       case LinkWait::Memory: return lines("NO MEMORY", kRec, "THIS PROJECT NEEDS IT ALL", "TRIED AGAIN WHEN SOME IS FREE");
       case LinkWait::NoRadio: return lines("NO RADIO", kRec, "THE RADIO DOES NOT START", "TURN LINK OFF AND ON AGAIN");
       case LinkWait::Guide: return lines("LATER", kDim, "AFTER THE LESSON", "");
@@ -2211,10 +2212,15 @@ void DrawLink(Gfx& g, const Controller& controller, Animator& animator, const Re
       else g.Dither(box, kFaint, 6);
     }
   }
+  else if (link.members == 1)
+  {
+    g.Text(x, y, "OUT OF REACH", (now / 600) % 2 ? kInk : kDim);
+    g.Text(x, y + 11, "THE OTHER ONE COMES BACK BY ITSELF", kDim);
+  }
   else if (link.peerCount == 0)
   {
     g.Text(x, y, "NOBODY NEARBY", (now / 600) % 2 ? kInk : kDim);
-    g.Text(x, y + 11, "TURN LINK ON THERE TOO", kDim);
+    g.Text(x, y + 11, "LINK ON THERE, AND NOT PLAYING?", kDim);
   }
   else
   {

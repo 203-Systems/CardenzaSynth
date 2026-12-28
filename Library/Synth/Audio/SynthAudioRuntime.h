@@ -190,6 +190,8 @@ bool FxBusAvailable(std::size_t bus);
 // returns. Calls nest. For building a project, while nothing plays.
 void SuspendEffects();
 void ResumeEffects();
+// Memory came free: an effect that got none tries again.
+void RetryEffects();
 // While a project is built (load, NEW): the output fades out and stays silent, so building it may
 // hold the audio for as long as it takes (setting up an engine or a preset is some 20 ms) without the
 // output running dry or clicking; the first block after fades in. HoldOutput waits until the output

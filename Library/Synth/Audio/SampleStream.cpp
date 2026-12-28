@@ -12,6 +12,7 @@
 
 #if defined(ESP_PLATFORM)
 #include <freertos/FreeRTOS.h>
+#include <freertos/idf_additions.h>
 #include <freertos/task.h>
 #elif !defined(__EMSCRIPTEN__)
 #include <condition_variable>
@@ -359,7 +360,13 @@ void EnsureWorker(Pool& pool)
 {
 #if defined(ESP_PLATFORM)
   // Above the UI, which also runs on this core: voices cannot wait for a frame to finish drawing.
-  if (pool.worker == nullptr) xTaskCreatePinnedToCore(WorkerTask, "sample_stream", 6144, &pool, 6, &pool.worker, 0);
+  // Its stack is in PSRAM (6 KB of internal RAM back): it waits for the card, and what the card writes into are the
+  // blocks, which are internal.
+  if (pool.worker != nullptr) return;
+#if CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY
+  if (xTaskCreatePinnedToCoreWithCaps(WorkerTask, "sample_stream", 6144, &pool, 6, &pool.worker, 0, memory::kSlowCaps) == pdPASS) return;
+#endif
+  xTaskCreatePinnedToCore(WorkerTask, "sample_stream", 6144, &pool, 6, &pool.worker, 0);
 #elif !defined(__EMSCRIPTEN__)
   if (pool.workerStarted) return;
   pool.workerStarted = true;
@@ -404,6 +411,8 @@ std::shared_ptr<SampleStream> SampleStream::Open(const std::string& path, std::u
   // Longer than a key can number: not from the card (no sample here is that long).
   if (free == nullptr || frameCount == 0 || frameCount / kStreamBlockFrames + 1 > kKeyBlockMask) return nullptr;
   GrowCache(pool, live * kBlocksPerStream);
+  if (pool.blockCount.load(std::memory_order_relaxed) < std::min(live * kMinBlocks, kMaxBlocks) && memory::AskForRoom())
+    GrowCache(pool, live * kBlocksPerStream);
   if (pool.blockCount.load(std::memory_order_relaxed) < kMinBlocks) return nullptr;
   EnsureWorker(pool);
 

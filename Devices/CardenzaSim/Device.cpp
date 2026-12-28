@@ -48,7 +48,7 @@ namespace Device::Link {
 namespace {
 
 Status g_link;
-bool g_linkNeighbour = false;
+bool g_linkRadio = true;
 bool g_neighbourAgrees[kMaxPeers] = {};
 
 Peer* LinkPeer(std::uint32_t id)
@@ -130,6 +130,8 @@ bool TakeDeviceMidi(std::uint8_t packet[4])
   return true;
 }
 
+void SetLinkRadio(bool starts) { Device::Link::g_linkRadio = starts; }
+
 void SetLinkNeighbour(const std::string& name, int rssi, bool linked)
 {
   using namespace Device::Link;
@@ -137,10 +139,8 @@ void SetLinkNeighbour(const std::string& name, int rssi, bool linked)
   {
     g_link.peerCount = 0;
     g_link.offer = g_link.waiting = 0;
-    g_linkNeighbour = false;
     return;
   }
-  g_linkNeighbour = true;
   std::size_t index = 0;
   while (index < g_link.peerCount && name != g_link.peers[index].name) ++index;
   if (index == kMaxPeers) return;
@@ -259,12 +259,12 @@ bool WriteAppMessage(const char* data, std::size_t length)
 
 }  // namespace USB
 
-// No radio in the simulator: the neighbours are pretended (CardenzaSim::Input::SetLinkNeighbour).
+// The simulator's radio starts and hears nobody: the neighbours are pretended (CardenzaSim::Input::SetLinkNeighbour).
 namespace Link {
 
 bool Start()
 {
-  if (!g_linkNeighbour) return false;
+  if (!g_linkRadio) return false;
   g_link.running = true;
   g_link.milliBpm = 120000;
   g_link.beatZeroMicros = LinkNow();

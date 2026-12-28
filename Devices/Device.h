@@ -275,6 +275,7 @@ struct Peer {
   bool linked = false;      // in step with this device
   bool near = false;        // laid on it
   bool refused = false;     // its user just said no
+  std::uint32_t silentMs = 0;  // since it was last heard; gone after 3000
 };
 struct Status {
   bool running = false;
@@ -292,7 +293,7 @@ struct Status {
 // Starts the radio: some 50 ms, during which a playing sequencer would stumble, and 22 KB of internal RAM.
 bool Start();
 void Stop();
-void Tick();
+void Tick();  // may stand still for a while: the link's own task goes on
 Status GetStatus();
 void SetTempo(std::uint32_t milliBpm);
 void Play();         // beat 0 is a moment from now, for everyone (alone: now)

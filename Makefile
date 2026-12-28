@@ -152,9 +152,13 @@ endif
 # in a row is off in it.
 # STRESS_ONLY=card:DEMO-2,sampler (scenario names, comma separated) and STRESS_SECONDS=60 run those alone;
 # STRESS_START=3 begins 3 s after boot, STRESS_REPEAT=1 runs a scenario again after a restart
-# instead of going on to the next. STRESS_TRACE=worst traces the heap during that
+# instead of going on to the next. STRESS_TRACE=boot lists, after each scenario, who holds internal RAM since the start
+# (`stress: H`). STRESS_TRACE=worst traces the heap during that
 # scenario (internal RAM still held, by caller: `stress: H` lines; the RAM left each second: `stress: M`).
 # STRESS_LOOPS=4 runs the list four times over; with STRESS_TRACE the run ends at the first one that got low.
+# STRESS_LINK=1, on two boards near each other: they link by themselves and stay linked through every scenario
+# (`stress: link` lines: the longest silence from the other one, how often it was lost). With nobody near, the radio
+# stays up all the same: what it costs. With STRESS_LOOPS every second list (`worst#2`) runs with the link off.
 STRESS_BUILD := build/Cardenza-stress
 stress:
 ifeq ($(DEVICE),Cardenza)
@@ -173,7 +177,7 @@ ifeq ($(DEVICE),Cardenza)
 	  printf 'CONFIG_HEAP_TRACING_STACK_DEPTH=8\nCONFIG_HEAP_TRACE_HASH_MAP=y\nCONFIG_HEAP_TRACE_HASH_MAP_IN_EXT_RAM=y\nCONFIG_HEAP_TRACE_HASH_MAP_SIZE=1024\n' >> $(STRESS_BUILD)/sdkconfig.next; \
 	fi
 	@cmp -s $(STRESS_BUILD)/sdkconfig.next $(STRESS_BUILD)/sdkconfig.stress || cp $(STRESS_BUILD)/sdkconfig.next $(STRESS_BUILD)/sdkconfig.stress
-	$(call RUN_IDF,-B '$(abspath $(STRESS_BUILD))' -DSDKCONFIG='$(abspath $(STRESS_BUILD))/sdkconfig.stress' -DCARDENZA_STRESS_TEST=ON -DCARDENZA_STRESS_ONLY='$(STRESS_ONLY)' -DCARDENZA_STRESS_SECONDS='$(STRESS_SECONDS)' -DCARDENZA_STRESS_START='$(STRESS_START)' -DCARDENZA_STRESS_REPEAT='$(STRESS_REPEAT)' -DCARDENZA_STRESS_TRACE='$(STRESS_TRACE)' -DCARDENZA_STRESS_LOOPS='$(STRESS_LOOPS)' build)
+	$(call RUN_IDF,-B '$(abspath $(STRESS_BUILD))' -DSDKCONFIG='$(abspath $(STRESS_BUILD))/sdkconfig.stress' -DCARDENZA_STRESS_TEST=ON -DCARDENZA_STRESS_ONLY='$(STRESS_ONLY)' -DCARDENZA_STRESS_SECONDS='$(STRESS_SECONDS)' -DCARDENZA_STRESS_START='$(STRESS_START)' -DCARDENZA_STRESS_REPEAT='$(STRESS_REPEAT)' -DCARDENZA_STRESS_TRACE='$(STRESS_TRACE)' -DCARDENZA_STRESS_LOOPS='$(STRESS_LOOPS)' -DCARDENZA_STRESS_LINK='$(STRESS_LINK)' build)
 	@echo "stress firmware in $(STRESS_BUILD): cd $(STRESS_BUILD) && esptool.py --chip esp32s3 -p <port> write_flash @flash_args, then read the stress: lines"
 else
 	@echo stress is only supported for DEVICE=Cardenza

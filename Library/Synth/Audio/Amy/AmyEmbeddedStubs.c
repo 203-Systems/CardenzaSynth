@@ -84,19 +84,14 @@ void midi_local(uint8_t *bytes, uint16_t len) { (void)bytes; (void)len; }
 void delay_ms(uint32_t ms) { (void)ms; }
 // AMY's event pool (amy_external_delta_alloc_hook): every note, preset and parameter goes to the
 // oscillators as deltas, drawn from blocks of 256 (4 KB) that are never given back, and a preset's
-// load queues a few hundred for every voice. Each note inserts its deltas into a time-sorted list,
-// walked node by node: in PSRAM a note-on cost some 180 us (the stress test's profile, 2026-11-04).
-// So internal RAM while that leaves the same floor as the oscillators' state, PSRAM after (the pool
-// grows with every voice loaded).
+// load queues a few hundred for every voice. In PSRAM (2026-12-28, the user: internal RAM for what needs
+// it): 12-20 KB of internal RAM more for the oscillators' state, which gains more than the walk along the
+// time-sorted list loses (the stress test: delivering events 841 -> 879 us a block at its worst, live-ops,
+// the whole block the same). On 2026-11-04 it was in internal RAM for the 180 us a note-on had cost in PSRAM.
 void *cardenza_amy_pool_malloc(uint32_t size) {
 #if defined(ESP_PLATFORM)
-    const uint32_t fast = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-    void *block = NULL;
-    const uint32_t avail = heap_caps_get_free_size(fast);
-    if (avail >= size + CARDENZA_AMY_OSC_FAST_FLOOR_BYTES + g_cardenza_amy_fast_floor_extra) block = heap_caps_malloc(size, fast);
-    else if (avail < size + CARDENZA_AMY_OSC_FAST_FLOOR_BYTES) g_cardenza_amy_fast_misses = g_cardenza_amy_fast_misses + 1;
-    if (block == NULL) block = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (block == NULL) block = heap_caps_malloc(size, fast);
+    void *block = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (block == NULL) block = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     return block;
 #else
     return malloc(size);

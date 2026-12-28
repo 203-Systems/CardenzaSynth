@@ -147,11 +147,18 @@ void CardenzaRuntimeTask(void*)
 
 }  // namespace
 
+#if defined(CARDENZA_STRESS_TRACE) && defined(CONFIG_HEAP_TRACING_STANDALONE)
+extern "C" void cardenza_stress_trace_boot();  // Applications/Synth/StressTest.cpp
+#endif
+
 extern "C" void app_main(void)
 {
     // Before any task exists: what the previous run left in the log ring, and the console through it.
     Device::Log::Install();
     AddPsramToHeap();
+#if defined(CARDENZA_STRESS_TRACE) && defined(CONFIG_HEAP_TRACING_STANDALONE)
+    cardenza_stress_trace_boot();
+#endif
     heap_caps_register_failed_alloc_callback(LogFailedAllocation);
     BaseType_t created = pdFAIL;
 #if portNUM_PROCESSORS > 1

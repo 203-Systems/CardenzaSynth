@@ -46,7 +46,7 @@ inline constexpr AudioOutput kDefaultAudioOutput = AudioOutput::Stereo;
 
 // Playing in step with devices nearby (Device::Link): off unless someone turns it on, for the radio takes 22 KB of
 // internal RAM. PLAY and STOP are everyone's (`shared`) or this device's alone, on the shared beat (`own`).
-inline constexpr bool kDefaultLinkEnabled = false;
+inline constexpr bool kDefaultLinkEnabled = true;
 enum class LinkPlay : std::uint8_t {
   Shared,
   Own,

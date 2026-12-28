@@ -943,7 +943,9 @@ void EnsureAmyInitialized()
     // AmyEmbeddedStubs.c); an oscillator's state is given back when its voice is released.
     constexpr std::uint32_t kAmyFastCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     config.ram_caps_synth = kAmyFastCaps;
-    config.ram_caps_block = kAmyFastCaps;
+    // AMY's int16 output and its line inputs, which nothing of ours reads: amy_fill_buffer writes them when AMY must
+    // process its bus itself (cardenza_amy_finish_block), and that is rare.
+    config.ram_caps_block = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     config.ram_caps_fbl = kAmyFastCaps;
     config.ram_caps_events = kAmyFastCaps;
     config.ram_caps_oscs = kAmyFastCaps;
@@ -4945,6 +4947,12 @@ void SuspendEffects()
   g_fx.insertRouted.fill(false);
   for (auto& bus : g_fx.bus) bus.reset();
   g_fx.core.reset();
+}
+
+void RetryEffects()
+{
+  std::lock_guard<std::mutex> lock(g_renderMutex);
+  g_fx.dirty = true;
 }
 
 // While the output holds nothing renders, so a patch waiting for its track's voices to fade would wait
