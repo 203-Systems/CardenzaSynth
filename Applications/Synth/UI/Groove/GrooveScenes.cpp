@@ -372,10 +372,10 @@ void Controller::LinkGrid(std::size_t index)
   if (!info.status.running || row >= info.status.peerCount) return;
   const Device::Link::Peer& peer = info.status.peers[row];
   if (peer.linked) return ShowToast(std::string(peer.name) + " IS LINKED");
-  const bool ask = info.status.waiting != peer.id;
-  host_.AnswerLink(peer.id, ask);
-  linkWaiting_ = 0;
-  ShowToast((ask ? "ASKING " : "NOT ASKING ") + std::string(peer.name));
+  host_.AnswerLink(peer.id, true);
+  if (host_.QueryLink().status.waiting != peer.id) return;  // linked at once: it had asked
+  linkWaiting_ = peer.id;
+  OpenLink(peer, LinkStage::Waiting);
 }
 
 void Controller::SettingsAdjust(int delta, bool coarse)

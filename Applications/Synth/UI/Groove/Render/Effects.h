@@ -32,6 +32,8 @@ void Ripple(Gfx& g, const Rect& rect, float t, Color color);
 void ScanLine(Gfx& g, int x, int width, int y, int trail, Color color);
 // Vertical seam with a dithered motion trail on the side it came from.
 void Seam(Gfx& g, int x, int top, int height, int direction, Color color);
+// Diagonal stripes `width` pixels wide, as many between them; `shift` moves them to the left.
+void Stripes(Gfx& g, const Rect& rect, Color color, int width, int shift = 0);
 // Dithered black mask: level 16 hides everything, 0 shows everything.
 void Fade(Gfx& g, const Rect& rect, int level);
 

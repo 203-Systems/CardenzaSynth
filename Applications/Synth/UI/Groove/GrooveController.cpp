@@ -936,7 +936,9 @@ void Controller::OpenTakeBack(std::size_t track)
 
 void Controller::ShowLinked(const std::string& name)
 {
-  ShowToast(name.empty() ? "LINKED" : "LINKED WITH " + name, ToastKind::Ok);
+  if (const Modal* const modal = Top(); modal != nullptr && modal->kind == ModalKind::Link) CloseModal();
+  state_.linkedAt = state_.now == 0 ? 1 : state_.now;
+  state_.linkedWith = name;
 }
 
 void Controller::ServiceLinkQuestion(const Device::Link::Status& link)
@@ -950,19 +952,24 @@ void Controller::ServiceLinkQuestion(const Device::Link::Status& link)
   if (linkWaiting_ != 0 && link.running && link.waiting == 0)
   {
     const Device::Link::Peer* const peer = named(linkWaiting_);
-    if (peer == nullptr || !peer->linked)
-      ShowToast(peer != nullptr && peer->refused ? std::string(peer->name) + " SAID NO"
-                                                 : "NO ANSWER" + (peer != nullptr ? " FROM " + std::string(peer->name) : std::string()));
+    if (Modal* const modal = Top(); (peer == nullptr || !peer->linked) && modal != nullptr && modal->kind == ModalKind::Link)
+    {
+      modal->linkStage = peer != nullptr && peer->refused ? LinkStage::SaidNo : LinkStage::NoAnswer;
+      modal->linkStageAt = state_.now;
+    }
   }
   linkWaiting_ = link.waiting;
-  Modal* const modal = Top();
-  const bool open = modal != nullptr && modal->kind == ModalKind::Confirm && modal->confirmPurpose == ConfirmPurpose::Link;
-  if (open && modal->payload != std::to_string(link.offer)) CloseModal();
+  if (const Modal* const modal = Top(); modal != nullptr && modal->kind == ModalKind::Link)
+  {
+    const std::string about = modal->payload;
+    const bool stays = modal->linkStage == LinkStage::Asked     ? about == std::to_string(link.offer)
+                       : modal->linkStage == LinkStage::Waiting ? about == std::to_string(link.waiting)
+                                                                : state_.now - modal->linkStageAt < kLinkEndMs;
+    if (!stays) CloseModal();
+    return;
+  }
   if (link.offer == 0 || !state_.modals.empty()) return;
-  const Device::Link::Peer* const peer = named(link.offer);
-  if (peer == nullptr) return;
-  linkAskedAt_ = state_.now;
-  OpenConfirm(ConfirmPurpose::Link, "PLAY WITH " + std::string(peer->name) + "?", "ONE TEMPO, ONE BEAT, ONE PLAY KEY", false, std::to_string(peer->id));
+  if (const Device::Link::Peer* const peer = named(link.offer); peer != nullptr) OpenLink(*peer, LinkStage::Asked);
 }
 
 void Controller::ReportAutosaveProblem(const std::string& text)
@@ -1444,6 +1451,8 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
 
   // Right keys: ADD / SUB when there is something to change, ENTER when it does something, PLAY
   // the transport (half stopped, full playing, blinking while recording is armed).
+  // A question has its yes on ENTER and its no on ESC, nothing else.
+  const bool question = modal != nullptr && IsQuestion(modal->kind);
   bool adjustable = modal != nullptr;
   bool enterAction = modal != nullptr;
   switch (state_.scene)
@@ -1477,10 +1486,11 @@ void Controller::ComputeSceneLeds(LedFrame& frame) const
   }
   // A chop's take has no trim: ADD / SUB do nothing there (AdjustKeysMean).
   const bool chopTake = modal != nullptr && modal->kind == ModalKind::SampleRecord && ChopTrack() && host_.Sampler().BuildUiState(state_.track).hasDraft;
-  if (chopTake) adjustable = false;
+  if (chopTake || question) adjustable = false;
   set(addKey, adjustable ? kLedHalf : kLedOff);
   set(subKey, adjustable ? kLedHalf : kLedOff);
-  if (modal != nullptr && modal->kind == ModalKind::Confirm) set(enterKey, kLedFull, LedEffect::Blink);
+  if (question && modal->kind == ModalKind::Link && modal->linkStage != LinkStage::Asked) set(enterKey, kLedOff);
+  else if (question) set(enterKey, kLedFull, LedEffect::Blink);
   else if (modal == nullptr && state_.scene == Scene::Sequence && page == 0) set(enterKey, choice(View() == SeqView::Step));
   else set(enterKey, enterAction ? kLedHalf : kLedOff);
   if (presetBrowser) set(playKey, kLedHalf);  // Space types into the preset filter.

@@ -74,6 +74,8 @@ public:
   int TextAligned(const Rect& rect, std::string_view text, Color color, Font font, Align align);
   // Draws text and clips it to `maxWidth`, ending with '.' when truncated. Returns the end x.
   int TextFit(int x, int y, int maxWidth, std::string_view text, Color color, Font font = Font::Micro);
+  // The font drawn `scaleX` pixels wide and `scaleY` high for each of its own: headline type. Returns the end x.
+  int TextScaled(int x, int y, std::string_view text, Color color, Font font, int scaleX, int scaleY);
   static int Measure(std::string_view text, Font font = Font::Micro);
   static int Advance(Font font);
   static int LineHeight(Font font);

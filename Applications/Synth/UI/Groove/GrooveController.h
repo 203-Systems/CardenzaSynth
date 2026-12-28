@@ -71,7 +71,16 @@ enum class ModalKind : std::uint8_t {
   VoiceBrowser,  // Vocal: the singer, the built-in voice or a pack on the card
   Menu,    // a tap on FN: the menu of the screen underneath, kept open
   Record,  // SEQ: hold OK. Live recording, the note view and the captured takes
+  Link,    // 203 Link: play in step with a device nearby? Comes and goes with the link's question
 };
+
+// A question with a yes on ENTER and a no on ESC: it takes the whole screen between the edge keys
+// (render::Question).
+constexpr bool IsQuestion(ModalKind kind) { return kind == ModalKind::Confirm || kind == ModalKind::Link; }
+
+// Where the link's screen is: this device's user is asked, has said yes (the other one's has not), or
+// the other one said no, or nothing in time.
+enum class LinkStage : std::uint8_t { Asked, Waiting, SaidNo, NoAnswer };
 
 // SEQ note page views, for melodic and drum tracks alike: ROLL draws a piano roll, STEP a machine
 // (the drum machine's look: a row per drum or note over the page's steps, beside the GRID). Melodic
@@ -138,7 +147,6 @@ enum class ConfirmPurpose : std::uint8_t {
   ChangeEngine,  // the same for another engine (payload: its SynthEngineKind as a number)
   ChopEven,      // chop: the slices laid out evenly again, over their edits
   LyricClear,    // vocal: every word of the track's lyric taken out
-  Link,    // play in step with a device nearby (payload: its id)? Comes and goes with the link's offer
   Notice,  // only says something (title, and the detail's lines): ENTER or ESC closes it
 };
 
@@ -169,6 +177,9 @@ struct ModalFields {
   bool danger = false;
   std::size_t cursor = 0;
   std::string search;
+  // Link (title: the other device's name, payload: its id)
+  LinkStage linkStage = LinkStage::Asked;
+  std::uint32_t linkStageAt = 0;
   // Sample take editing: 0 = start marker, 1 = end marker.
   std::uint8_t trimMarker = 0;
   // Text entry: insertion point (FN + , / move it, FN + ; . jump to the ends).
@@ -584,7 +595,8 @@ struct UiState {
   std::array<std::uint32_t, kKeyCount> keyPressedAt{};
   std::uint32_t panicAt = 0;
   std::uint32_t sessionAt = 0;
-
+  std::uint32_t linkedAt = 0;  // linked with another device, and its name
+  std::string linkedWith;
 };
 
 class Controller {
@@ -920,7 +932,7 @@ private:
   // (kTrackCount: none waits).
   std::size_t takeBack_ = kTrackCount;
   static constexpr std::uint32_t kLinkAskGuardMs = 600;
-  std::uint32_t linkAskedAt_ = 0;   // when the link's question opened
+  static constexpr std::uint32_t kLinkEndMs = 1600;  // SAID NO, NO ANSWER: then the screen goes
   std::uint32_t linkWaiting_ = 0;   // the device asked, at the last tick
   void OpenTakeBack(std::size_t track);
   void ApplyEngine(synth::SynthEngineKind kind);
@@ -1030,6 +1042,9 @@ private:
   void ModalCancel();
   void CommitText();
   void Confirmed();
+  void OpenLink(const Device::Link::Peer& peer, LinkStage stage);
+  void LinkEnter();
+  void LinkCancel();
   void SampleRecordEnter();
   void SampleRecordGrid(std::size_t index);
 

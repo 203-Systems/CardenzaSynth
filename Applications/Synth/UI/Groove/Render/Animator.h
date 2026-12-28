@@ -25,6 +25,12 @@ inline constexpr std::uint32_t kToastExitMs = 220;
 inline constexpr std::uint32_t kRewindMs = 320;
 inline constexpr std::uint32_t kPanicMs = 650;
 inline constexpr std::uint32_t kSessionSweepMs = 420;
+inline constexpr std::uint32_t kQuestionOpenMs = 200;
+// Linked (render::Linked): the two devices meet, one word over both, and the screen under it comes back.
+inline constexpr std::uint32_t kLinkMeetMs = 250;
+inline constexpr std::uint32_t kLinkWordMs = 300;
+inline constexpr std::uint32_t kLinkOpenMs = 1250;
+inline constexpr std::uint32_t kLinkedMs = 1510;
 
 
 // Render-side motion state. It diffs the controller once per frame and keeps the timestamps of

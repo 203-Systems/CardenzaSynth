@@ -231,6 +231,32 @@ int Gfx::Text(int x, int y, std::string_view text, Color color, Font font)
   return cursor;
 }
 
+int Gfx::TextScaled(int x, int y, std::string_view text, Color color, Font font, int scaleX, int scaleY)
+{
+  const ui::RasterFont& atlas = FontAtlas(font);
+  const int baseOffset = GlyphFor(atlas, 'A').yOffset;
+  int cursor = x;
+  for (const char value : text)
+  {
+    const ui::RasterGlyph& glyph = GlyphFor(atlas, value);
+    const std::uint8_t* row = atlas.bitmap + glyph.bitmapOffset;
+    const int left = cursor + glyph.xOffset * scaleX;
+    for (int line = 0; line < glyph.height; ++line, row += glyph.width)
+    {
+      const int top = y + (glyph.yOffset - baseOffset + line) * scaleY;
+      if (top + originY_ >= clip_.y + clip_.height || top + scaleY + originY_ <= clip_.y) continue;
+      for (int column = 0; column < glyph.width; ++column)
+      {
+        const int start = column;
+        while (column < glyph.width && row[column] > 127) ++column;
+        if (column > start) Fill(Rect{left + start * scaleX, top, (column - start) * scaleX, scaleY}, color);
+      }
+    }
+    cursor += glyph.xAdvance * scaleX;
+  }
+  return cursor;
+}
+
 int Gfx::TextAligned(const Rect& rect, std::string_view text, Color color, Font font, Align align)
 {
   const int width = Measure(text, font);

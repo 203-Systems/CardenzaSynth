@@ -104,85 +104,6 @@ void DrawTextEntry(Gfx& g, const Controller& controller, Animator& animator, con
   g.Text(kContentX, kContentY + 80, "FN + , / MOVE   FN + ; . START / END   FN + DEL DELETE", kFaint);
 }
 
-// A confirm or a notice keeps clear of the edge strips: its words and buttons sit this far inside the
-// content area on both sides, and its two buttons share the width between.
-constexpr int kPanelPad = 6;
-constexpr int kPanelX = kContentX + kPanelPad;
-constexpr int kPanelWidth = kContentWidth - 2 * kPanelPad;
-constexpr int kButtonGap = 10;
-constexpr int kButtonWidth = (kPanelWidth - kButtonGap) / 2;
-
-// A notice: the title, the first line of the detail as the warning it is, the rest dim, and one way out.
-// A notice with rows (MISSING FILES) lists them instead, a track and its file a row: a name too long
-// for the row scrolls, holding still a moment at either end, `age` after the notice opened.
-void DrawNotice(Gfx& g, const Modal& modal, std::uint32_t age)
-{
-  int buttonY = kContentY + 56;
-  if (!modal.items.empty())
-  {
-    g.TextFit(kPanelX, kContentY + 5, kPanelWidth, modal.title, kRec, Font::Small);
-    const int nameX = kPanelX + 4 * Gfx::Advance(Font::Micro);
-    const std::size_t fit = static_cast<std::size_t>((kPanelX + kPanelWidth - nameX) / Gfx::Advance(Font::Micro));
-    int y = kContentY + 23;
-    for (const ListItem& row : modal.items)
-    {
-      g.Text(kPanelX, y, row.id, kDim);
-      std::string_view name = row.label;
-      if (name.size() > fit)
-      {
-        const std::size_t last = name.size() - fit;
-        const std::size_t tick = (age / 125) % (last + 17);
-        name.remove_prefix((std::min)(last, tick > 8 ? tick - 8 : 0));
-      }
-      g.Text(nameX, y, name.substr(0, fit), kInk);
-      y += 12;
-    }
-    buttonY = y + 5;
-  }
-  else
-  {
-    g.TextFit(kPanelX, kContentY + 14, kPanelWidth, modal.title, kInk, Font::Small);
-    std::string_view detail = modal.detail;
-    for (int line = 0; !detail.empty() && line < 2; ++line)
-    {
-      const std::size_t end = detail.find('\n');
-      g.TextFit(kPanelX, kContentY + 30 + line * 10, kPanelWidth, detail.substr(0, end), line == 0 ? kRec : kDim);
-      detail = end == std::string_view::npos ? std::string_view() : detail.substr(end + 1);
-    }
-  }
-  const Rect ok{kPanelX, buttonY, kButtonWidth, 26};
-  g.Fill(ok, kInk);
-  g.DrawGlyph(ok.x + 8, ok.y + 10, Glyph::Enter, kBlack);
-  g.Text(ok.x + 20, ok.y + 9, "ENTER  OK", kBlack, Font::Micro);
-  // Beside the button, what the rows mean for the project (MISSING FILES: not loaded, or waiting).
-  if (!modal.items.empty() && !modal.detail.empty())
-    g.TextFit(ok.x + ok.width + kButtonGap, ok.y + 9, kPanelWidth - kButtonWidth - kButtonGap, modal.detail, kDim);
-}
-
-void DrawConfirm(Gfx& g, Animator& animator, const Modal& modal)
-{
-  if (modal.confirmPurpose == ConfirmPurpose::Notice)
-  {
-    DrawNotice(g, modal, animator.Now() - animator.ModalOpenedAt());
-    return;
-  }
-  const Color accent = modal.danger ? kRec : kInk;
-  g.TextFit(kPanelX, kContentY + 14, kPanelWidth, modal.title, kInk, Font::Small);
-  g.TextFit(kPanelX, kContentY + 30, kPanelWidth, modal.detail, modal.danger ? kRec : kDim);
-  const Rect yes{kPanelX, kContentY + 56, kButtonWidth, 26};
-  const Rect no{kPanelX + kButtonWidth + kButtonGap, kContentY + 56, kButtonWidth, 26};
-  g.Fill(yes, accent);
-  if (modal.danger)
-  {
-    const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(animator.Now()) / 120.0f);
-    fx::Ripple(g, yes, 0.2f + pulse * 0.5f, kRec);
-  }
-  g.DrawGlyph(yes.x + 8, yes.y + 10, Glyph::Enter, kBlack);
-  g.Text(yes.x + 20, yes.y + 9, "ENTER  YES", kBlack, Font::Micro);
-  g.Stroke(no, kDim);
-  g.Text(no.x + 20, no.y + 9, "ESC  NO", kInk, Font::Micro);
-}
-
 void DrawEnginePicker(Gfx& g, Animator& animator, const Modal& modal)
 {
   // Four to a row, each tile on its GRID key; what the one under the cursor is, and the warning, below:
@@ -500,7 +421,6 @@ void ModalContent(Gfx& g, const Controller& controller, Animator& animator, cons
   switch (modal.kind)
   {
     case ModalKind::TextEntry: DrawTextEntry(g, controller, animator, modal); break;
-    case ModalKind::Confirm: DrawConfirm(g, animator, modal); break;
     case ModalKind::PresetBrowser:
     case ModalKind::SampleBrowser: DrawList(g, controller, animator, modal, true); break;
     case ModalKind::SampleOptions: DrawList(g, controller, animator, modal, false); break;
@@ -510,6 +430,8 @@ void ModalContent(Gfx& g, const Controller& controller, Animator& animator, cons
     case ModalKind::SampleRecord: DrawSampleRecord(g, controller); break;
     case ModalKind::Menu: MenuContent(g, controller, animator, 1.0f); break;
     case ModalKind::Record: DrawRecord(g, controller, animator); break;
+    case ModalKind::Confirm:  // Question
+    case ModalKind::Link:
     case ModalKind::None:
     default: break;
   }
@@ -529,9 +451,6 @@ const char* ModalHint(const Controller& controller, const Modal& modal)
         case TextPurpose::Search: return "ENTER SEARCH  ESC CANCEL";
       }
       return "";
-    case ModalKind::Confirm:
-      if (modal.confirmPurpose == ConfirmPurpose::Notice) return "ENTER OR ESC CLOSES";
-      return modal.danger ? "ENTER CONFIRM   ESC KEEP" : "ENTER YES   ESC NO";
     case ModalKind::PresetBrowser:
     {
       // A SoundFont patch on trial is read from the card first.
@@ -554,6 +473,8 @@ const char* ModalHint(const Controller& controller, const Modal& modal)
       if (sampler.hasDraft) return controller.ChopTrack() ? "ENTER SAVE   ESC DISCARD" : "ENTER START/END   ESC DISCARD";
       return "ENTER RECORD   ESC CLOSE";
     }
+    case ModalKind::Confirm:
+    case ModalKind::Link:
     case ModalKind::None:
     default: return "";
   }

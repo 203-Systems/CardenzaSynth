@@ -125,7 +125,8 @@ void Animator::Update(const Controller& controller, std::uint32_t now)
   const Modal* modal = controller.TopModal();
   const std::size_t depth = state.modals.size();
   const ModalKind kind = modal != nullptr ? modal->kind : ModalKind::None;
-  if (depth > modalDepth_ || (depth > 0 && kind != modalKind_)) modalOpenedAt_ = now;
+  // The list under a question was open all along: it does not unfold again when the question goes.
+  if (depth > modalDepth_ || (depth > 0 && kind != modalKind_ && !IsQuestion(modalKind_))) modalOpenedAt_ = now;
   // The closing modal is no longer in the controller, so keep a copy of the top one whenever it
   // changes; when it goes away, that copy folds shut.
   if ((depth < modalDepth_ || (depth == modalDepth_ && kind != modalKind_)) && lastModalValid_)
@@ -138,7 +139,7 @@ void Animator::Update(const Controller& controller, std::uint32_t now)
     const std::uint32_t signature = static_cast<std::uint32_t>(depth) ^ static_cast<std::uint32_t>(modal->kind) << 4 ^
                                     static_cast<std::uint32_t>(modal->cursor) << 8 ^ static_cast<std::uint32_t>(modal->text.size()) << 16 ^
                                     static_cast<std::uint32_t>(modal->search.size()) << 21 ^ static_cast<std::uint32_t>(modal->items.size()) << 24 ^
-                                    static_cast<std::uint32_t>(modal->trimMarker) << 31;
+                                    static_cast<std::uint32_t>(modal->linkStage) << 28 ^ static_cast<std::uint32_t>(modal->trimMarker) << 31;
     if (!lastModalValid_ || signature != lastModalSignature_ || depth != modalDepth_)
     {
       // What the fold needs: the rows on screen, not a copy of a long list.
@@ -362,6 +363,19 @@ void Animator::DecorateLeds(const Controller& controller, const LedFrame& frame,
   const float panic = fx::Decay(now, state.panicAt, kPanicMs);
   if (panic > 0.0f)
     for (std::size_t index = 0; index < kKeyCount; ++index) levels[index] = static_cast<std::uint8_t>(std::lround(15.0f * panic * panic));
+
+  // Linked: light runs in from both ends of the keyboard, meets in the middle, and goes out from there.
+  if (const std::uint32_t age = now - state.linkedAt; state.linkedAt != 0 && age < kLinkOpenMs)
+  {
+    const float lit = 7.0f * static_cast<float>(age) / static_cast<float>(kLinkMeetMs);
+    const float dark = (static_cast<float>(age) - static_cast<float>(kLinkMeetMs) - 150.0f) / 100.0f;
+    for (std::size_t row = 0; row < kRows; ++row)
+      for (std::size_t column = 0; column < kColumns; ++column)
+      {
+        const int fromEnd = static_cast<int>(std::min(column, kColumns - 1 - column));
+        levels[KeyIndex(row, column)] = static_cast<float>(fromEnd) < lit && static_cast<float>(6 - fromEnd) >= dark ? 15 : 0;
+      }
+  }
 
   // Session replaced: a bright row wipe top to bottom.
   const float session = fx::Progress(now, state.sessionAt, kSessionSweepMs);

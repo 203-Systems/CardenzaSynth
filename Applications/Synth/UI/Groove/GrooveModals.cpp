@@ -543,6 +543,9 @@ void Controller::ModalEnter()
     case ModalKind::Confirm:
       Confirmed();
       return;
+    case ModalKind::Link:
+      LinkEnter();
+      return;
     case ModalKind::PresetBrowser:
     {
       synth::ISynthEngine* engine = ActiveEngine();
@@ -728,11 +731,12 @@ void Controller::ModalCancel()
       }
       break;
     }
+    case ModalKind::Link:
+      LinkCancel();
+      return;
     default:
       break;
   }
-  if (modal->kind == ModalKind::Confirm && modal->confirmPurpose == ConfirmPurpose::Link)
-    host_.AnswerLink(static_cast<std::uint32_t>(std::strtoul(modal->payload.c_str(), nullptr, 10)), false);
   const bool presets = modal->kind == ModalKind::PresetBrowser;
   CloseModal();
   // ESC leaves the track as the browser found it: the preset on trial goes, its own sound comes back.
@@ -805,8 +809,6 @@ void Controller::Confirmed()
   Modal* modal = Top();
   if (modal == nullptr) return;
   const ConfirmPurpose purpose = modal->confirmPurpose;
-  // It came by itself: an ENTER meant for the screen under it is no answer.
-  if (purpose == ConfirmPurpose::Link && state_.now - linkAskedAt_ < kLinkAskGuardMs) return;
   const std::string payload = modal->payload;
   CloseModal();
   auto& sampler = host_.Sampler();
@@ -877,16 +879,47 @@ void Controller::Confirmed()
     case ConfirmPurpose::LyricClear:
       ClearLyric();
       break;
-    case ConfirmPurpose::Link:
-    {
-      const std::uint32_t peer = static_cast<std::uint32_t>(std::strtoul(payload.c_str(), nullptr, 10));
-      host_.AnswerLink(peer, true);
-      if (host_.QueryLink().status.waiting == peer) ShowToast("NOW YES ON THE OTHER ONE");
-      break;
-    }
     case ConfirmPurpose::Notice:
       break;  // read: closed
   }
+}
+
+void Controller::OpenLink(const Device::Link::Peer& peer, LinkStage stage)
+{
+  Modal modal;
+  modal.kind = ModalKind::Link;
+  modal.title = peer.name;
+  modal.payload = std::to_string(peer.id);
+  modal.linkStage = stage;
+  modal.linkStageAt = state_.now;
+  OpenModal(std::move(modal));
+}
+
+void Controller::LinkEnter()
+{
+  Modal* const modal = Top();
+  if (modal->linkStage == LinkStage::Waiting) return;  // said already: it is the other one's turn
+  if (modal->linkStage != LinkStage::Asked) return CloseModal();
+  // It came by itself: an ENTER meant for the screen under it is no answer.
+  if (state_.now - modal->linkStageAt < kLinkAskGuardMs) return;
+  const std::uint32_t peer = static_cast<std::uint32_t>(std::strtoul(modal->payload.c_str(), nullptr, 10));
+  host_.AnswerLink(peer, true);
+  // Linked at once when the other one had said yes: ShowLinked closes this.
+  if (host_.QueryLink().status.waiting != peer) return;
+  linkWaiting_ = peer;
+  modal->linkStage = LinkStage::Waiting;
+  modal->linkStageAt = state_.now;
+}
+
+void Controller::LinkCancel()
+{
+  const Modal* const modal = Top();
+  if (modal->linkStage == LinkStage::Asked || modal->linkStage == LinkStage::Waiting)
+  {
+    host_.AnswerLink(static_cast<std::uint32_t>(std::strtoul(modal->payload.c_str(), nullptr, 10)), false);
+    linkWaiting_ = 0;  // taken back here: no answer is missing
+  }
+  CloseModal();
 }
 
 void Controller::SampleRecordEnter()

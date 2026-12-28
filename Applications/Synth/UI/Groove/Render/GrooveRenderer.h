@@ -21,6 +21,10 @@ void MenuContent(Gfx& g, const Controller& controller, Animator& animator, float
 // Modal content replaces the content area (ModalRender.cpp).
 void ModalContent(Gfx& g, const Controller& controller, Animator& animator, const Modal& modal);
 const char* ModalHint(const Controller& controller, const Modal& modal);
+// A question (IsQuestion) over the whole screen between the edge keys; `t` 0..1 closes it over what is there, and the
+// moment two devices are linked, over everything (QuestionRender.cpp).
+void Question(Gfx& g, const Controller& controller, Animator& animator, const Modal& modal, float t);
+void Linked(Gfx& g, const Controller& controller, std::uint32_t now);
 
 }  // namespace render
 

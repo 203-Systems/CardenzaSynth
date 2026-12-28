@@ -4732,14 +4732,18 @@ void TestLink(Harness& h)
 
   // Linked: the other one's PLAY, STOP and tempo; a changed tempo is a change of the project.
   // Nothing links by itself. Laid on this device: a question, and an ENTER in the moment it appears is no answer.
-  const auto asked = [&] { return !ui.State().modals.empty() && ui.State().modals.back().confirmPurpose == groove::ConfirmPurpose::Link; };
+  const auto screen = [&](groove::LinkStage stage) {
+    return h.Modal() != nullptr && h.Modal()->kind == ModalKind::Link && h.Modal()->linkStage == stage;
+  };
+  const auto asked = [&] { return screen(groove::LinkStage::Asked); };
+  const auto waits = [&] { return screen(groove::LinkStage::Waiting); };
   const auto members = [&] { return app.QueryLink().status.members; };
   SetLinkNeighbour("SYNTH E5BC", -25, false);
   run(30);
   assert(!asked());
   SetLinkNeighbour("SYNTH E5BC", -2, false);
   run(30);
-  assert(asked() && ui.State().modals.back().title == "PLAY WITH SYNTH E5BC?" && members() == 0);
+  assert(asked() && h.Modal()->title == "SYNTH E5BC" && members() == 0);
   h.Tap(kEnter);
   assert(asked() && members() == 0);
   h.Tap(kEsc);
@@ -4751,26 +4755,48 @@ void TestLink(Harness& h)
   run(700);
   h.Tap(kEnter);
   run(30);
-  assert(!asked() && members() == 0 && app.QueryLink().status.waiting != 0);
+  assert(waits() && members() == 0 && app.QueryLink().status.waiting != 0);
+  Settle(h);
+  assert(Led(h, kEnter) == kOff && Led(h, kAdd) == kOff && Led(h, kSub) == kOff && Led(h, kEsc) != kOff);
+  // It is the other one's turn: ENTER says nothing more. Its no stands for a moment, then the screen is back.
+  h.Tap(kEnter);
+  assert(waits());
   NeighbourAnswers("SYNTH E5BC", false);
   run(30);
-  assert(members() == 0 && ui.State().toast.text == "SYNTH E5BC SAID NO");
-  // From the list: its GRID key asks, again takes it back. A second device does not move the first one's key.
+  assert(members() == 0 && screen(groove::LinkStage::SaidNo));
+  run(1700);
+  assert(h.Modal() == nullptr);
+  // From the list: its GRID key asks, on the same screen, and ESC takes it back. A second device does not move the
+  // first one's key.
   SetLinkNeighbour("SYNTH E5BC", -60, false);
   SetLinkNeighbour("SYNTH E3FC", -70, false);
   run(30);
   h.Tap(Key{2, 9});
   run(30);
-  assert(app.QueryLink().status.waiting == app.QueryLink().status.peers[0].id && ui.State().toast.text == "ASKING SYNTH E5BC");
+  assert(app.QueryLink().status.waiting == app.QueryLink().status.peers[0].id && waits() && h.Modal()->title == "SYNTH E5BC");
+  h.Tap(kEsc);
+  run(30);
+  assert(app.QueryLink().status.waiting == 0 && members() == 0 && h.Modal() == nullptr);
+  // No answer will come from one that is gone: it says so, and any key puts it away.
   h.Tap(Key{2, 9});
   run(30);
-  assert(app.QueryLink().status.waiting == 0 && members() == 0 && ui.State().toast.text == "NOT ASKING SYNTH E5BC");
+  assert(waits());
+  SetLinkNeighbour("", 0, false);
+  run(30);
+  assert(screen(groove::LinkStage::NoAnswer) && app.QueryLink().status.waiting == 0);
+  h.Tap(kEnter);
+  assert(h.Modal() == nullptr && members() == 0);
+  SetLinkNeighbour("SYNTH E5BC", -60, false);
+  SetLinkNeighbour("SYNTH E3FC", -70, false);
+  run(30);
   h.Tap(Key{3, 12});  // no device there
-  assert(app.QueryLink().status.waiting == 0);
+  assert(app.QueryLink().status.waiting == 0 && h.Modal() == nullptr);
   // Asked by the other one, on any screen; it changes its mind: the question goes. Never over a pop-up.
   NeighbourAnswers("SYNTH E5BC", true);
   run(30);
   assert(asked());
+  Settle(h);
+  assert(Led(h, kAdd) == kOff && Led(h, kSub) == kOff);
   NeighbourAnswers("SYNTH E5BC", false);
   run(30);
   assert(!asked());
@@ -4785,7 +4811,7 @@ void TestLink(Harness& h)
   run(700);
   h.Tap(kEnter);
   run(30);
-  assert(members() == 2 && ui.State().toast.text == "LINKED WITH SYNTH E5BC");
+  assert(members() == 2 && h.Modal() == nullptr && ui.State().linkedAt != 0 && ui.State().linkedWith == "SYNTH E5BC");
   // From here on the radio comes first: neither PLAY nor whoever needs memory takes it.
   assert(!memory::AskForRoom() && app.QueryLink().status.running && members() == 2);
   NeighbourPlays(true);

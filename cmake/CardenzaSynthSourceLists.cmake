@@ -47,6 +47,7 @@ function(cardenza_collect_synth_app_cpp_sources root_dir out_var)
             ${root_dir}/Applications/Synth/UI/Groove/Render/Gfx.cpp
             ${root_dir}/Applications/Synth/UI/Groove/Render/GrooveRenderer.cpp
             ${root_dir}/Applications/Synth/UI/Groove/Render/ModalRender.cpp
+            ${root_dir}/Applications/Synth/UI/Groove/Render/QuestionRender.cpp
             ${root_dir}/Applications/Synth/UI/Groove/Render/SceneRender.cpp
             ${root_dir}/Applications/Synth/UI/Groove/Render/Widgets.cpp
             PARENT_SCOPE)

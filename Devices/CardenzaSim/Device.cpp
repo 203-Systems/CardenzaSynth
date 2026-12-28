@@ -282,6 +282,19 @@ Status GetStatus()
   for (std::size_t index = 0; index < status.peerCount; ++index) linked += status.peers[index].linked ? 1 : 0;
   status.members = linked != 0 ? linked + 1 : 0;
   status.inStep = linked != 0;
+  std::string("SYNTH E3FC").copy(status.name, sizeof(status.name) - 1);
+  // A question and a yes without an answer end by themselves, as on the board.
+  static std::uint32_t offer = 0, waiting = 0;
+  static std::int64_t offerAt = 0, waitingAt = 0;
+  const std::int64_t now = LinkNow();
+  const auto left = [&](std::uint32_t id, std::uint32_t& last, std::int64_t& at) {
+    if (id != last) { last = id; at = now; }
+    return id == 0 ? 0u : static_cast<std::uint32_t>(std::max<std::int64_t>(0, kAskMs - (now - at) / 1000));
+  };
+  status.offerLeftMs = left(status.offer, offer, offerAt);
+  status.waitingLeftMs = left(status.waiting, waiting, waitingAt);
+  if (status.offer != 0 && status.offerLeftMs == 0) status.offer = g_link.offer = 0;
+  if (status.waiting != 0 && status.waitingLeftMs == 0) status.waiting = g_link.waiting = 0;
   return status;
 }
 

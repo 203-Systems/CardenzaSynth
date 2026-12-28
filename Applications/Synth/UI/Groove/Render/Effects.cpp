@@ -152,6 +152,22 @@ void Seam(Gfx& g, int x, int top, int height, int direction, Color color)
   }
 }
 
+void Stripes(Gfx& g, const Rect& rect, Color color, int width, int shift)
+{
+  const int pitch = width * 2;
+  for (int row = 0; row < rect.height; ++row)
+  {
+    // Down a row, a pixel to the left: 45 degrees.
+    int x = -(((shift + row) % pitch + pitch) % pitch);
+    for (; x < rect.width; x += pitch)
+    {
+      const int left = std::max(0, x);
+      const int right = std::min(rect.width, x + width);
+      if (right > left) g.HLine(rect.x + left, rect.y + row, right - left, color);
+    }
+  }
+}
+
 void Fade(Gfx& g, const Rect& rect, int level)
 {
   if (level <= 0) return;

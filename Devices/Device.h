@@ -268,6 +268,7 @@ Status GetStatus();
 // System loop only, but GetStatus (any task).
 namespace Link {
 inline constexpr std::size_t kMaxPeers = 7;
+inline constexpr std::uint32_t kAskMs = 15000;
 struct Peer {
   std::uint32_t id = 0;
   char name[13] = {};
@@ -279,6 +280,7 @@ struct Peer {
 };
 struct Status {
   bool running = false;
+  char name[13] = {};          // this device's, as the others see it
   std::size_t members = 0;     // linked devices, this one among them; 0: none
   bool inStep = false;         // linked, and on the others' time
   std::uint32_t joins = 0;     // goes up when this device is linked with others
@@ -287,6 +289,8 @@ struct Status {
   std::int64_t beatZeroMicros = 0;  // when beat 0 was (or will be), on this device's clock
   std::uint32_t offer = 0;     // the peer to ask this device's user about; 0: none
   std::uint32_t waiting = 0;   // the peer this device said yes to, whose user has not answered; 0: none
+  std::uint32_t offerLeftMs = 0;    // until the question goes away by itself, kAskMs at first
+  std::uint32_t waitingLeftMs = 0;  // and until this device's yes does
   std::size_t peerCount = 0;
   Peer peers[kMaxPeers];       // every device in range
 };

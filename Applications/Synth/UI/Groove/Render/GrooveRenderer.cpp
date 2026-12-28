@@ -352,6 +352,20 @@ void DrawTabs(Gfx& g, const Controller& controller, Animator& animator)
   }
 }
 
+// The pop-up in the content area. A question is none: it lies over the whole screen, and what is below it stays.
+const Modal* PanelModal(const Controller& controller)
+{
+  const auto& modals = controller.State().modals;
+  const auto panel = std::find_if(modals.rbegin(), modals.rend(), [](const Modal& modal) { return !IsQuestion(modal.kind); });
+  return panel != modals.rend() ? &*panel : nullptr;
+}
+
+const Modal* ClosingPanel(const Animator& animator)
+{
+  const Modal* const closing = animator.ClosingModal();
+  return closing != nullptr && !IsQuestion(closing->kind) ? closing : nullptr;
+}
+
 void DrawFooter(Gfx& g, const Controller& controller, Animator& animator)
 {
   const UiState& state = controller.State();
@@ -380,7 +394,7 @@ void DrawFooter(Gfx& g, const Controller& controller, Animator& animator)
   }
   const float toastExit = fx::Progress(now, animator.ToastEndedAt(), kToastExitMs);
   const bool exiting = animator.ToastEndedAt() != 0 && toastExit < 1.0f;
-  if (const Modal* modal = controller.TopModal())
+  if (const Modal* modal = PanelModal(controller))
   {
     if (modal->kind == ModalKind::Menu)
     {
@@ -743,7 +757,7 @@ void DrawContent(Gfx& g, const Controller& controller, Animator& animator)
   const UiState& state = controller.State();
   const std::uint32_t now = animator.Now();
   g.SetClip(kContentArea);
-  if (const Modal* modal = controller.TopModal())
+  if (const Modal* modal = PanelModal(controller))
   {
     render::ModalContent(g, controller, animator, *modal);
     // Modals unfold from the centre line between two bright scan lines.
@@ -757,7 +771,7 @@ void DrawContent(Gfx& g, const Controller& controller, Animator& animator)
       g.HLine(kContentArea.x, middle - half, kContentArea.width, kInk);
       g.HLine(kContentArea.x, middle + half, kContentArea.width, kInk);
     }
-    if (const Modal* closing = animator.ClosingModal(); closing != nullptr && closing != modal)
+    if (const Modal* closing = ClosingPanel(animator); closing != nullptr && closing != modal)
     {
       const float fold = fx::EaseInOutCubic(fx::Progress(now, animator.ClosingModalAt(), kModalCloseMs));
       const int middle = kContentArea.y + kContentArea.height / 2;
@@ -827,7 +841,7 @@ void DrawContent(Gfx& g, const Controller& controller, Animator& animator)
   }
 
   // Ending: a closed modal folds shut toward the centre line over whatever lies beneath.
-  if (const Modal* closing = animator.ClosingModal())
+  if (const Modal* closing = ClosingPanel(animator))
   {
     const float t = fx::EaseInOutCubic(fx::Progress(now, animator.ClosingModalAt(), kModalCloseMs));
     const int middle = kContentArea.y + kContentArea.height / 2;
@@ -917,10 +931,21 @@ void RenderFrame(Gfx& g, const Controller& controller, Animator& animator)
     DrawStrips(g, controller, animator);
     DrawGlyphColumn(g, controller, animator);
   }
-  DrawHeader(g, controller, animator);
-  DrawContent(g, controller, animator);
-  DrawRecordVignette(g, controller, animator);
-  DrawFooter(g, controller, animator);
+  const Modal* question = top != nullptr && IsQuestion(top->kind) ? top : nullptr;
+  float asks = question != nullptr ? fx::EaseOutCubic(fx::Progress(now, animator.ModalOpenedAt(), kQuestionOpenMs)) : 0.0f;
+  if (const Modal* closing = animator.ClosingModal(); question == nullptr && closing != nullptr && IsQuestion(closing->kind))
+  {
+    question = closing;
+    asks = 1.0f - fx::EaseInOutCubic(fx::Progress(now, animator.ClosingModalAt(), kModalCloseMs));
+  }
+  if (asks < 1.0f)
+  {
+    DrawHeader(g, controller, animator);
+    DrawContent(g, controller, animator);
+    DrawRecordVignette(g, controller, animator);
+    DrawFooter(g, controller, animator);
+  }
+  if (question != nullptr && asks > 0.0f) render::Question(g, controller, animator, *question, asks);
 
   // Hold maps grow out of their strip while held and shrink back into it on release.
   const std::array<bool, 4> active{{controller.EscOverlay(), controller.TabOverlay(), controller.FnOverlay(), controller.CtrlOverlay()}};
@@ -959,6 +984,8 @@ void RenderFrame(Gfx& g, const Controller& controller, Animator& animator)
     g.Stroke(stamp, kRec);
     g.TextAligned(stamp, "ALL STOP", panic > 0.5f || (now / 60) % 2 ? kRec : kInk, Font::Large, Align::Center);
   }
+
+  render::Linked(g, controller, now);
 
   // Boot hand-off: the interface resolves out of black through the Bayer thresholds.
   if (sinceBoot < kBootMs)
